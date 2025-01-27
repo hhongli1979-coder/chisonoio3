@@ -176,7 +176,3 @@ def async_tensor_h2d(
         t = torch.tensor(data, dtype=dtype, pin_memory=pin_memory, device="CPU")
     return t
 
-
-def get_dtype_size(dtype: torch.dtype) -> int:
-    """Get the size of the data type in bytes."""
-    return torch.tensor([1], dtype=dtype).itemsize

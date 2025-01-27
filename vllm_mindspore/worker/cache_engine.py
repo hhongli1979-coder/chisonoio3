@@ -39,11 +39,8 @@ STR_DTYPE_TO_MS_DTYPE = {
 
 
 def create_block(shape, dtype, name=None, device=None):
-    # from mindspore.ops.function.array_func import empty as empty_tensor
-    # blocks = empty_tensor(shape, dtype=dtype, device=device)
-    blocks = ms.Parameter(
-        ms.Tensor(shape=shape, dtype=dtype, init=Zero()), name=name, requires_grad=False
-    )
+    from mindspore.ops.function.array_func import empty as empty_tensor
+    blocks = empty_tensor(shape, dtype=dtype, device=device)
     return blocks
 
 

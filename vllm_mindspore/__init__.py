@@ -51,14 +51,12 @@ from vllm_mindspore.utils import (
     memory_profiling,
     make_tensor_with_pad,
     async_tensor_h2d,
-    get_dtype_size,
 )
 
 vllm.utils.direct_register_custom_op = direct_register_custom_op
 vllm.utils.memory_profiling = memory_profiling
 vllm.utils.make_tensor_with_pad = make_tensor_with_pad
 vllm.utils.async_tensor_h2d = async_tensor_h2d
-vllm.utils.get_dtype_size = get_dtype_size
 
 from vllm_mindspore.model_executor.models.registry import (
     MindSporeModelRegistry,
@@ -79,11 +77,6 @@ vllm.model_executor.model_loader.loader.get_model_architecture = (
     get_ms_model_architecture
 )
 vllm.model_executor.models.registry._run_in_subprocess = _run_in_subprocess
-
-from vllm_mindspore.model_executor.model_loader import get_ms_model_loader, get_ms_model
-
-vllm.model_executor.model_loader.get_model_loader = get_ms_model_loader
-vllm.model_executor.model_loader.get_model = get_ms_model
 
 from vllm_mindspore.model_executor.sampling_metadata import (
     SequenceGroupToSample,
@@ -155,16 +148,17 @@ vllm.distributed.ensure_kv_transfer_initialized = ensure_kv_transfer_initialized
 vllm.distributed.model_parallel_is_initialized = model_parallel_is_initialized
 vllm.distributed.ensure_model_parallel_initialized = ensure_model_parallel_initialized
 
+from vllm_mindspore.model_executor.model_loader import safetensors_weights_iterator
+vllm.model_executor.model_loader.loader.safetensors_weights_iterator = safetensors_weights_iterator
+
 from vllm_mindspore.worker.worker import (
     _warm_up_model,
     determine_num_available_blocks,
-    prepare_worker_input,
 )
 from vllm.worker.worker import Worker
 
 Worker._warm_up_model = _warm_up_model
 Worker.determine_num_available_blocks = determine_num_available_blocks
-Worker.prepare_worker_input = prepare_worker_input
 vllm.worker.worker_base.get_pp_group = get_pp_group
 
 from vllm_mindspore.worker.model_runner import _get_cuda_graph_pad_size
