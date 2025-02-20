@@ -1,3 +1,6 @@
 [submodule "vllm_mindspore/msadapter"]
 	path = vllm_mindspore/msadapter
 	url = https://gitee.com/mindspore/msadapter.git
+[submodule "vllm_mindspore/mindformers"]
+	path = vllm_mindspore/mindformers
+	url = https://gitee.com/erpim/mindformers_deepseek.git

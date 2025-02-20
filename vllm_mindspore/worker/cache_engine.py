@@ -42,6 +42,7 @@ def ms_allocate_kv_cache(
     kv_cache_shape = self.attn_backend.get_kv_cache_shape(
         num_blocks, self.block_size, self.num_kv_heads, self.head_size
     )
+    kv_cache_shape = (2, 512, 16, 1, 576)
     kv_cache: List[MsKVCache] = []
 
     self.dtype = get_valid_dtype(self.dtype)
