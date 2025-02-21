@@ -244,7 +244,7 @@ def _parse_visible_ascend_device() -> List[str]:
 
     output = subprocess.check_output(["npu-smi", "info"], encoding="utf-8")
     res = re.findall(
-        r"\|\s+(\d+)\s+\w+\s+\|\s+OK\s+\|\s+[0-9\.]+\s+[0-9\.]+\s+\d+\s+\/\s+\d+\s+\|",
+        r"\|\s+(\d+)\s+\w+\s+\|\s+OK\s+\|\s+(?:[0-9\.]+|-)\s+[0-9\.]+\s+\d+\s+\/\s+\d+\s+\|",
         output,
     )
     return res

@@ -44,7 +44,7 @@ def init_worker_distributed_environment(
     """Initialize the distributed environment."""
     parallel_config = vllm_config.parallel_config
     import mindspore as ms
-    ms.set_context(mode=0, device_targets="Ascend",
+    ms.set_context(mode=0, device_target="Ascend",
                    max_call_depth=10000)
     set_custom_all_reduce(not parallel_config.disable_custom_all_reduce)
 
