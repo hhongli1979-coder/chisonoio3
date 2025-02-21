@@ -1,0 +1,67 @@
+diff --git a/mindformers/core/context/build_context.py b/mindformers/core/context/build_context.py
+index 206dd02f..a0e38079 100644
+--- a/mindformers/core/context/build_context.py
++++ b/mindformers/core/context/build_context.py
+@@ -183,7 +183,7 @@ class MSContextOperator:
+ 
+     def set_context(self, **kwargs):
+         """Set ms context value according to the input key words."""
+-        ms_context.set_context(**kwargs)
++        #ms_context.set_context(**kwargs)
+ 
+     def get_context(self, attr_key):
+         """Get ms context attribute value according to the input key."""
+@@ -333,7 +333,7 @@ def set_ms_affinity(affinity_config):
+         if not isinstance(affinity_config, dict):
+             logger.warning(f'custom bind policy affinity_cpu_list must be dict, but got {affinity_config}.')
+             return
+-        ms.runtime.set_cpu_affinity(True, affinity_config)
++        #ms.runtime.set_cpu_affinity(True, affinity_config)
+ 
+ 
+ def set_cpu_affinity(rank_id, rank_size):
+diff --git a/mindformers/core/context/parallel.py b/mindformers/core/context/parallel.py
+index aed8eaee..048ac170 100644
+--- a/mindformers/core/context/parallel.py
++++ b/mindformers/core/context/parallel.py
+@@ -82,15 +82,6 @@ class ParallelOperator:
+ 
+     def init_communication(self):
+         """Init communication services."""
+-        try:
+-            init()
+-        except Exception:
+-            logger.error(
+-                'Notice: if you are trying to run with a single device, '
+-                'please set use_parallel=False. '
+-                'If not, please check the error message above.'
+-            )
+-            raise
+         device_num = get_group_size()
+         self.parallel_ctx['device_num'] = device_num
+         context.reset_auto_parallel_context()
+diff --git a/research/deepseek3/deepseek3_model.py b/research/deepseek3/deepseek3_model.py
+index 1e7775d4..bb2d4651 100644
+--- a/research/deepseek3/deepseek3_model.py
++++ b/research/deepseek3/deepseek3_model.py
+@@ -865,3 +865,7 @@ class DeepseekV3ForCausalLM(DeepseekV3PreTrainedModel):
+             logits = self.reshape(logits, (-1, logits.shape[-1]))
+             return logits
+         return logits, tokens, input_mask
++
++    def kvcache(self, layer_idx):
++        key_cache = self.model.layers[layer_idx].attention.infer_attention.paged_attention_mgr.key_cache
++        return key_cache, None
+diff --git a/research/visualglm/run_visualglm_pipeline.py b/research/visualglm/run_visualglm_pipeline.py
+index 0749470f..77928b7f 100644
+--- a/research/visualglm/run_visualglm_pipeline.py
++++ b/research/visualglm/run_visualglm_pipeline.py
+@@ -30,7 +30,7 @@ from visualglm_processor import VisualGLMProcessor
+ 
+ def init_context(device_id):
+     """ init context """
+-    ms.set_context(mode=0, device_target="Ascend", device_id=device_id, max_device_memory="59GB")  # Ascend, CPU
++    #ms.set_context(mode=0, device_target="Ascend", device_id=device_id, max_device_memory="59GB")  # Ascend, CPU
+ 
+ 
+ def main(args):

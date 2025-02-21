@@ -27,6 +27,7 @@ from vllm.model_executor.models.registry import _ModelRegistry, _LazyRegisteredM
 
 _MINDSPORE_MODELS = {
     "LlamaForCausalLM": ("llama", "LlamaForCausalLM"),
+    "DeepseekV3ForCausalLM": ("deepseek_v3", "DeepseekV3ForCausalLM"),
 }
 
 MindSporeModelRegistry = _ModelRegistry(

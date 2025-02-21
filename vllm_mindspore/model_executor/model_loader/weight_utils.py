@@ -19,8 +19,10 @@ from tqdm.auto import tqdm
 from typing import Generator, List, Tuple
 
 import torch
+from torch import nn
 
 import mindspore as ms
+from vllm.config import ModelConfig
 
 
 def safetensors_weights_iterator(
@@ -43,3 +45,11 @@ def safetensors_weights_iterator(
             for name in f.keys():
                 param = f.get_tensor(name)
                 yield name, ms.tensor(param)
+
+
+def _get_all_weights(
+    self,
+    model_config: ModelConfig,
+    model: nn.Module,
+) -> Generator[Tuple[str, torch.Tensor], None, None]:
+    return None
