@@ -41,18 +41,9 @@ index aed8eaee..048ac170 100644
          self.parallel_ctx['device_num'] = device_num
          context.reset_auto_parallel_context()
 diff --git a/research/deepseek3/deepseek3_model.py b/research/deepseek3/deepseek3_model.py
-index 1e7775d4..a4d79895 100644
+index 1e7775d4..bb2d4651 100644
 --- a/research/deepseek3/deepseek3_model.py
 +++ b/research/deepseek3/deepseek3_model.py
-@@ -167,7 +167,7 @@ class MLAInferAttention(nn.Cell):
-         value = self.reshape(value, (-1, self.n_head * head_dim))
-         output = self.flash_attention(query, key, value, attn_mask, alibi_mask, None, None,
-                                       actual_seq_qlen, actual_seq_kvlen)
--        output = self.reshape(output, (bs, seq_len, self.n_head * self.head_dim))
-+        output = self.reshape(output, (bs, seq_len, self.n_head * head_dim))
-         return output
- 
-     def _incre_attention(self, query, batch_valid_length, block_tables):
 @@ -865,3 +865,7 @@ class DeepseekV3ForCausalLM(DeepseekV3PreTrainedModel):
              logits = self.reshape(logits, (-1, logits.shape[-1]))
              return logits
