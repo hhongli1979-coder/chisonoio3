@@ -109,13 +109,32 @@ def prepare_submodules() -> None:
         _run_cmd("touch __init__.py")
         _run_cmd("touch mindtorch/__init__.py")
 
+    os.chdir(ROOT_DIR)
+
+    mindformers_path = Path() / "vllm_mindspore" / "mindformers"
+    if not any(mindformers_path.iterdir()):
+        # Fetch source codes.
+        _run_cmd("git submodule update --init vllm_mindspore/mindformers", check=False)
+        os.chdir(get_path("vllm_mindspore", "mindformers"))
+        _run_cmd("git reset --hard HEAD")
+        _run_cmd("git checkout deepseek_v3_infer_v1.2")
+
+        patch_dir = Path(ROOT_DIR) / "patch" / "mindformers"
+        for p in patch_dir.glob("*.patch"):
+            _run_cmd("git apply {}".format(p))
+
+        # Add __init__.py for packing.
+        _run_cmd("touch __init__.py")
+        _run_cmd("touch research/__init__.py")
+        _run_cmd("touch research/deepseek3/__init__.py")
+        _run_cmd("touch research/deepseek3/deepseek3_671b/__init__.py")
     os.chdir(old_dir)
 
 
 prepare_submodules()
 
 setup(
-    name="vllm_mindspore",
+    name="vllm-mindspore",
     use_scm_version=True,
     setup_requires=["setuptools_scm"],
     author="MindSpore Team",
@@ -145,9 +164,9 @@ setup(
     packages=find_packages(),
     python_requires=">=3.9",
     install_requires=get_requirements(),
-    # entry_points={
-    #     "console_scripts": [
-    #         "vllm_mindspore=vllm_mindspore.scripts:main",
-    #     ],
-    # },
+    entry_points={
+        "console_scripts": [
+            "vllm_mindspore=vllm_mindspore.scripts:main",
+        ],
+    },
 )

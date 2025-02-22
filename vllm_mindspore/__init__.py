@@ -24,6 +24,11 @@ msadapter_path = os.path.abspath(
 )
 sys.path.insert(0, msadapter_path)
 
+mindformers_path = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "mindformers")
+)
+sys.path.insert(0, mindformers_path)
+
 from .version import __version__
 
 if "vllm" in sys.modules:
@@ -129,16 +134,23 @@ vllm.worker.cache_engine.CacheEngine.swap_out = ms_swap_out
 
 from vllm_mindspore.model_executor.model_loader.weight_utils import (
     safetensors_weights_iterator,
+    _get_all_weights,
 )
 
 vllm.model_executor.model_loader.loader.safetensors_weights_iterator = (
     safetensors_weights_iterator
 )
+vllm.model_executor.model_loader.loader.DefaultModelLoader._get_all_weights = _get_all_weights
 
-from vllm_mindspore.worker.worker import _warm_up_model
+from vllm_mindspore.worker.worker import (
+    _warm_up_model,
+    determine_num_available_blocks,
+    init_worker_distributed_environment,
+)
 from vllm.worker.worker import Worker
-
+vllm.worker.worker.init_worker_distributed_environment = init_worker_distributed_environment
 Worker._warm_up_model = _warm_up_model
+Worker.determine_num_available_blocks = determine_num_available_blocks
 
 from vllm_mindspore.worker.model_runner import _get_cuda_graph_pad_size, profile_run
 
@@ -163,3 +175,10 @@ from vllm_mindspore.executor.multiproc_worker_utils import (
 from vllm.executor.multiproc_worker_utils import get_mp_context
 
 vllm.executor.multiproc_worker_utils.get_mp_context = ms_get_mp_context
+
+from vllm.executor.ray_gpu_executor import RayGPUExecutor
+from vllm_mindspore.executor.ray_gpu_executor import _init_workers_ray
+RayGPUExecutor._init_workers_ray = _init_workers_ray
+
+from vllm_mindspore.executor.ray_gpu_executor import initialize_ray_cluster as ms_init_workers_ray 
+vllm.executor.ray_utils.initialize_ray_cluster = ms_init_workers_ray

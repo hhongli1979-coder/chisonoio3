@@ -15,6 +15,12 @@
 # limitations under the License.
 # ============================================================================
 """Worker functions"""
+from typing import Tuple, Optional
+from vllm.config import VllmConfig
+from vllm.distributed import (ensure_kv_transfer_initialized,
+                              ensure_model_parallel_initialized,
+                              init_distributed_environment,
+                              set_custom_all_reduce)
 
 
 def _warm_up_model(self) -> None:
@@ -23,3 +29,28 @@ def _warm_up_model(self) -> None:
     from vllm.model_executor import set_random_seed
 
     set_random_seed(self.model_config.seed)
+
+
+def determine_num_available_blocks(self) -> Tuple[int, int]:
+    return 512, 1024
+
+
+def init_worker_distributed_environment(
+    vllm_config: VllmConfig,
+    rank: int,
+    distributed_init_method: Optional[str] = None,
+    local_rank: int = -1,
+) -> None:
+    """Initialize the distributed environment."""
+    parallel_config = vllm_config.parallel_config
+    import mindspore as ms
+    ms.set_context(mode=0, device_target="Ascend",
+                   max_call_depth=10000)
+    set_custom_all_reduce(not parallel_config.disable_custom_all_reduce)
+
+    init_distributed_environment(parallel_config.world_size, rank,
+                                 distributed_init_method, local_rank)
+    ensure_model_parallel_initialized(parallel_config.tensor_parallel_size,
+                                      parallel_config.pipeline_parallel_size)
+
+    ensure_kv_transfer_initialized(vllm_config)
