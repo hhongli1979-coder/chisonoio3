@@ -42,6 +42,7 @@ def env_setup():
         "DEVICE_NUM_PER_NODE": "16",
         "HCCL_OP_EXPANSION_MODE": "AIV",
         # "MS_SUBMODULE_LOG_v": "{DISTRIBUTED: 3}",
+        "MS_JIT_MODULES": "vllm_mindspore,research"
     }
 
     for key, value in default_env_dict.items():
