@@ -180,5 +180,9 @@ from vllm.executor.ray_gpu_executor import RayGPUExecutor
 from vllm_mindspore.executor.ray_gpu_executor import _init_workers_ray
 RayGPUExecutor._init_workers_ray = _init_workers_ray
 
-from vllm_mindspore.executor.ray_gpu_executor import initialize_ray_cluster as ms_init_workers_ray 
-vllm.executor.ray_utils.initialize_ray_cluster = ms_init_workers_ray
+from vllm_mindspore.executor.ray_gpu_executor import initialize_ray_cluster as ms_initialize_ray_cluster
+vllm.executor.ray_utils.initialize_ray_cluster = ms_initialize_ray_cluster
+import vllm.engine.llm_engine
+vllm.engine.llm_engine.initialize_ray_cluster = ms_initialize_ray_cluster
+import vllm.engine.async_llm_engine
+vllm.engine.async_llm_engine.initialize_ray_cluster = ms_initialize_ray_cluster
