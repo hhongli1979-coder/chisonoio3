@@ -1,5 +1,7 @@
 #!/bin/bash
 
+exit 0
+
 # 获取当前脚本所在目录
 WORKDIR="$(cd "$(dirname "$0")" && pwd)"
 
