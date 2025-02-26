@@ -30,7 +30,7 @@ import torch
 import torch.nn as nn
 
 import vllm.envs as envs
-from vllm.model_executor.layers.utils import apply_penalties
+from vllm_mindspore.model_executor.layers.utils import apply_penalties
 from vllm.sampling_params import SamplingType
 from vllm.sequence import (
     VLLM_INVALID_TOKEN_ID,
