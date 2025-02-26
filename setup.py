@@ -38,7 +38,6 @@ def load_module_from_path(module_name, path):
 ROOT_DIR = os.path.dirname(__file__)
 logger = logging.getLogger(__name__)
 
-
 if not sys.platform.startswith("linux"):
     logger.warning(
         "vllm_mindspore only supports Linux platform."
@@ -85,14 +84,15 @@ def get_requirements() -> List[str]:
 
 
 def prepare_submodules() -> None:
+    """prepare submodules for vllm_mindspore."""
     def _run_cmd(args: str, check: bool = True) -> None:
         cmds = args.split(" ")
         returned = subprocess.run(cmds, stderr=subprocess.STDOUT)
         if check:
             returned.check_returncode()
         elif returned.returncode != 0:
-            logger.warning("Run %s error, please check!" % args)
-
+            # 将参数直接传递给 logger.warning
+            logger.warning("Run %s error, please check!", args)
     old_dir = os.getcwd()
     os.chdir(ROOT_DIR)
 
