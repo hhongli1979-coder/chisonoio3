@@ -15,36 +15,39 @@
 # limitations under the License.
 # ============================================================================
 
+"""
+sampling_metadata
+"""
+
 from array import array
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
-
+import mindspore as ms
+from mindspore import Tensor
 from vllm.sampling_params import SamplingParams, SamplingType
-from vllm.sequence import VLLM_TOKEN_ID_ARRAY_TYPE, SequenceData, SequenceGroupMetadata
-from vllm.utils import (
-    PyObjectCache,
-    async_tensor_h2d,
-    is_pin_memory_available,
-    make_tensor_with_pad,
-)
+from vllm.sequence import (VLLM_TOKEN_ID_ARRAY_TYPE, SequenceData,
+                           SequenceGroupMetadata)
+from vllm.utils import (PyObjectCache, async_tensor_h2d,
+                        is_pin_memory_available, make_tensor_with_pad)
 
 _SAMPLING_EPS = 1e-5
 
-from mindspore import Tensor
-import mindspore as ms
 
-# TODO(tronzhang): use vllm's SequenceGroupToSample. (now for tensor create pin/device and tensor.to)
+# TODO(tronzhang): use vllm's SequenceGroupToSample. (now for tensor
+# create pin/device and tensor.to)
 
 
 @dataclass
 class SequenceGroupToSample:
+    """
     # |---------- N-1 iteration --------|
     # |---------------- N iteration ---------------------|
     # |- tokenA -|......................|-- newTokens ---|
     # |---------- context_len ----------|
     # |-------------------- seq_len ----------------------|
     #                                   |-- query_len ---|
+    """
 
     # Sequence ids for the sequence group in a previous step.
     seq_ids: List[int]
@@ -75,7 +78,7 @@ class SequenceGroupToSample:
         return len(self.sample_indices) > 0
 
     def __post_init__(self):
-        if len(self.prompt_logprob_indices) > 0:
+        if not self.prompt_logprob_indices:
             assert self.sampling_params.prompt_logprobs is not None
         if self.is_prompt:
             assert self.seq_len is not None
@@ -152,13 +155,13 @@ class SamplingMetadata:
     """
 
     def __init__(
-        self,
-        seq_groups: List[SequenceGroupToSample],
-        selected_token_indices: Tensor,
-        categorized_sample_indices: Dict[SamplingType, Tensor],
-        num_prompts: int,
-        skip_sampler_cpu_output: bool = False,
-        reuse_sampling_tensors: bool = False,
+            self,
+            seq_groups: List[SequenceGroupToSample],
+            selected_token_indices: Tensor,
+            categorized_sample_indices: Dict[SamplingType, Tensor],
+            num_prompts: int,
+            skip_sampler_cpu_output: bool = False,
+            reuse_sampling_tensors: bool = False,
     ) -> None:
         self.seq_groups = seq_groups
         self.selected_token_indices = selected_token_indices
@@ -169,22 +172,38 @@ class SamplingMetadata:
 
     @staticmethod
     def prepare(
-        seq_group_metadata_list: List[SequenceGroupMetadata],
-        seq_lens: List[int],
-        query_lens: List[int],
-        device: str,
-        pin_memory: bool,
-        generators: Optional[Dict[str, ms.Generator]] = None,
-        cache: Optional[SamplingMetadataCache] = None,
+            seq_group_metadata_list: List[SequenceGroupMetadata],
+            seq_lens: List[int],
+            query_lens: List[int],
+            device: str,
+            pin_memory: bool,
+            generators: Optional[Dict[str, ms.Generator]] = None,
+            cache: Optional[SamplingMetadataCache] = None,
     ) -> "SamplingMetadata":
-        (
-            seq_groups,
-            selected_token_indices,
-            categorized_sample_indices,
-            num_prompts,
-        ) = _prepare_seq_groups(
-            seq_group_metadata_list, seq_lens, query_lens, device, generators, cache
-        )
+        """
+
+        Args:
+            seq_group_metadata_list:
+            seq_lens:
+            query_lens:
+            device:
+            pin_memory:
+            generators:
+            cache:
+
+        Returns:
+
+        """
+        (seq_groups,
+         selected_token_indices,
+         categorized_sample_indices,
+         num_prompts,
+         ) = _prepare_seq_groups(seq_group_metadata_list,
+                                 seq_lens,
+                                 query_lens,
+                                 device,
+                                 generators,
+                                 cache)
         selected_token_indices = async_tensor_h2d(
             selected_token_indices,
             dtype=ms.int64,
@@ -219,12 +238,12 @@ class SamplingMetadata:
 
 
 def _prepare_seq_groups(
-    seq_group_metadata_list,  #: List[SequenceGroupMetadata],
-    seq_lens: List[int],
-    query_lens: List[int],
-    device: str,
-    generators: Optional[Dict[str, ms.Generator]] = None,
-    cache: Optional[SamplingMetadataCache] = None,
+        seq_group_metadata_list,  #: List[SequenceGroupMetadata],
+        seq_lens: List[int],
+        query_lens: List[int],
+        device: str,
+        generators: Optional[Dict[str, ms.Generator]] = None,
+        cache: Optional[SamplingMetadataCache] = None,
 ) -> Tuple[
     List[SequenceGroupToSample],
     List[int],
@@ -319,7 +338,7 @@ def _prepare_seq_groups(
             # Decode
             prompt_logprob_len = 0
             query_len = (
-                query_lens[i] if query_lens is not None and len(query_lens) > 0 else 1
+                query_lens[i] if query_lens is not None else 1
             )
             sample_len = len(seq_ids) * query_len if do_sample else 0
 
@@ -396,7 +415,11 @@ def _prepare_seq_groups(
     if cache is not None:
         cache.reset()
 
-    return (seq_groups, selected_token_indices, categorized_sample_indices, num_prompts)
+    return (
+        seq_groups,
+        selected_token_indices,
+        categorized_sample_indices,
+        num_prompts)
 
 
 @dataclass
@@ -415,12 +438,23 @@ class SamplingTensors:
 
     @classmethod
     def from_sampling_metadata(
-        cls,
-        sampling_metadata: "SamplingMetadata",
-        vocab_size: int,
-        device,  #: torch.device,
-        dtype,  #: torch.dtype,
+            cls,
+            sampling_metadata: "SamplingMetadata",
+            vocab_size: int,
+            device,  #: torch.device,
+            dtype,  #: torch.dtype,
     ) -> Tuple["SamplingTensors", bool, bool, bool]:
+        """
+
+        Args:
+            sampling_metadata:
+            vocab_size:
+            device:
+            dtype:
+
+        Returns:
+
+        """
         prompt_tokens: List[array] = []
         output_tokens: List[array] = []
         top_ks: List[int] = []
@@ -454,15 +488,15 @@ class SamplingTensors:
                 # Set the temperature to 1 to avoid division by zero.
                 temperature = 1.0
             if not do_top_p_top_k and (
-                top_p < 1.0 - _SAMPLING_EPS or top_k != vocab_size
+                    top_p < 1.0 - _SAMPLING_EPS or top_k != vocab_size
             ):
                 do_top_p_top_k = True
             if not do_min_p and min_p > _SAMPLING_EPS:
                 do_min_p = True
             if not do_penalties and (
-                abs(p) >= _SAMPLING_EPS
-                or abs(f) >= _SAMPLING_EPS
-                or abs(r - 1.0) >= _SAMPLING_EPS
+                    abs(p) >= _SAMPLING_EPS
+                    or abs(f) >= _SAMPLING_EPS
+                    or abs(r - 1.0) >= _SAMPLING_EPS
             ):
                 do_penalties = True
 
@@ -499,11 +533,9 @@ class SamplingTensors:
                 if seq_group.is_prompt and sampling_params.prompt_logprobs is not None:
                     prefill_len = len(seq_group.prompt_logprob_indices)
                     prompt_tokens.extend(
-                        array(VLLM_TOKEN_ID_ARRAY_TYPE) for _ in range(prefill_len)
-                    )
+                        array(VLLM_TOKEN_ID_ARRAY_TYPE) for _ in range(prefill_len))
                     output_tokens.extend(
-                        array(VLLM_TOKEN_ID_ARRAY_TYPE) for _ in range(prefill_len)
-                    )
+                        array(VLLM_TOKEN_ID_ARRAY_TYPE) for _ in range(prefill_len))
                 if seq_group.do_sample:
                     for seq_id in seq_ids:
                         seq_data = seq_group.seq_data[seq_id]
@@ -528,20 +560,39 @@ class SamplingTensors:
 
     @classmethod
     def from_lists(
-        cls,
-        temperatures: List[float],
-        top_ps: List[float],
-        top_ks: List[int],
-        min_ps: List[float],
-        presence_penalties: List[float],
-        frequency_penalties: List[float],
-        repetition_penalties: List[float],
-        prompt_tokens: List[array],
-        output_tokens: List[array],
-        vocab_size: int,
-        device,
-        dtype,
+            cls,
+            temperatures: List[float],
+            top_ps: List[float],
+            top_ks: List[int],
+            min_ps: List[float],
+            presence_penalties: List[float],
+            frequency_penalties: List[float],
+            repetition_penalties: List[float],
+            prompt_tokens: List[array],
+            output_tokens: List[array],
+            vocab_size: int,
+            _device,
+            dtype,
     ) -> "SamplingTensors":
+        """
+
+        Args:
+            temperatures:
+            top_ps:
+            top_ks:
+            min_ps:
+            presence_penalties:
+            frequency_penalties:
+            repetition_penalties:
+            prompt_tokens:
+            output_tokens:
+            vocab_size:
+            _:
+            dtype:
+
+        Returns:
+
+        """
         # Note that the performance will be very bad without
         # pinned memory.
         pin_memory = is_pin_memory_available()
@@ -601,7 +652,8 @@ class SamplingTensors:
         # Because the memory is pinned, we can do non-blocking
         # transfer to device.
 
-        # TODO(tronzhang): mindspore tensor donot support tensor.to(device=xxx, non_blocking=xxx), but tensor.move_to(to, blocking=xxx).
+        # TODO(tronzhang): mindspore tensor donot support tensor.to(device=xxx,
+        # non_blocking=xxx), but tensor.move_to(to, blocking=xxx).
         return cls(
             temperatures=temperatures_t,
             top_ps=top_ps_t,

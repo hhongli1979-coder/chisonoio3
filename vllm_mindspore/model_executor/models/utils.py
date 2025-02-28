@@ -17,12 +17,11 @@
 
 from typing import List, Tuple
 
+import mindspore as ms
+from mindspore import mint
 from vllm.sequence import IntermediateTensors
 
 from vllm_mindspore.utils import get_valid_dtype
-
-import mindspore as ms
-from mindspore import mint
 
 
 class PPMissingLayer(ms.nn.Cell):
@@ -78,9 +77,9 @@ def extract_layer_index(layer_name: str) -> int:
 
 
 def make_layers(
-    num_hidden_layers: int,
-    layer_fn,
-    prefix: str,
+        num_hidden_layers: int,
+        layer_fn,
+        prefix: str,
 ) -> Tuple[int, int, ms.nn.CellList]:
     """Make a list of layers with the given layer function, taking
     pipeline parallelism into account.
@@ -89,8 +88,7 @@ def make_layers(
     from vllm.distributed.utils import get_pp_indices
 
     start_layer, end_layer = get_pp_indices(
-        num_hidden_layers, get_pp_group().rank_in_group, get_pp_group().world_size
-    )
+        num_hidden_layers, get_pp_group().rank_in_group, get_pp_group().world_size)
     modules = ms.nn.CellList(
         [PPMissingLayer() for _ in range(start_layer)]
         + [
@@ -103,11 +101,10 @@ def make_layers(
 
 
 def make_empty_intermediate_tensors_factory(keys: List[str], hidden_size: int):
-
     def make_empty_intermediate_tensors(
-        batch_size: int,
-        dtype,
-        device,
+            batch_size: int,
+            dtype,
+            device,
     ) -> IntermediateTensors:
         dtype = get_valid_dtype(dtype)
         return IntermediateTensors(

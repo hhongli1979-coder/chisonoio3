@@ -15,29 +15,21 @@
 # limitations under the License.
 # ============================================================================
 
-from typing import List, Optional
 from abc import abstractmethod
+from typing import List, Optional
 
-import numpy as np
 import mindspore as ms
-from mindspore import mint, ops, Tensor
-from mindspore import Parameter
+from mindspore import Parameter, Tensor, mint, ops
+from vllm.distributed import (divide, get_tensor_model_parallel_rank,
+                              get_tensor_model_parallel_world_size,
+                              split_tensor_along_last_dim,
+                              tensor_model_parallel_all_gather)
 
-from vllm.distributed import (
-    divide,
-    get_tensor_model_parallel_rank,
-    get_tensor_model_parallel_world_size,
-    split_tensor_along_last_dim,
-    tensor_model_parallel_all_gather,
-    tensor_model_parallel_all_reduce,
-)
+from vllm_mindspore.distributed.communication_op import \
+    ReduceFromModelParallelRegion
 from vllm_mindspore.model_executor.layers.quantization.base_config import (
-    QuantizationConfig,
-    QuantizeMethodBase,
-)
+    QuantizationConfig, QuantizeMethodBase)
 from vllm_mindspore.model_executor.utils import set_weight_attrs
-from vllm_mindspore.distributed.communication_op import ReduceFromModelParallelRegion
-
 
 WEIGHT_LOADER_V2_SUPPORTED = [
     "CompressedTensorsLinearMethod",
@@ -63,14 +55,14 @@ class LinearMethodBase(QuantizeMethodBase):
 
     @abstractmethod
     def create_weights(
-        self,
-        layer: ms.nn.Cell,
-        input_size_per_partition: int,
-        output_partition_sizes: List[int],
-        input_size: int,
-        output_size: int,
-        params_dtype,
-        **extra_weight_attrs
+            self,
+            layer: ms.nn.Cell,
+            input_size_per_partition: int,
+            output_partition_sizes: List[int],
+            input_size: int,
+            output_size: int,
+            params_dtype,
+            **extra_weight_attrs
     ):
         """Create weights for a linear layer.
            The weights will be set as attributes of the layer.
@@ -88,9 +80,8 @@ class LinearMethodBase(QuantizeMethodBase):
         raise NotImplementedError
 
     @abstractmethod
-    def apply(
-        self, layer: ms.nn.Cell, x: ms.Tensor, bias: Optional[ms.Tensor] = None
-    ) -> ms.Tensor:
+    def apply(self, layer: ms.nn.Cell, x: ms.Tensor,
+              bias: Optional[ms.Tensor] = None) -> ms.Tensor:
         """Apply the weights in layer to the input tensor.
         Expects create_weights to have been called before on the layer."""
         raise NotImplementedError
@@ -100,14 +91,14 @@ class UnquantizedLinearMethod(LinearMethodBase):
     """Linear method without quantization."""
 
     def create_weights(
-        self,
-        layer: ms.nn.Cell,
-        input_size_per_partition: int,
-        output_partition_sizes: List[int],
-        input_size: int,
-        output_size: int,
-        params_dtype,
-        **extra_weight_attrs
+            self,
+            layer: ms.nn.Cell,
+            input_size_per_partition: int,
+            output_partition_sizes: List[int],
+            input_size: int,
+            output_size: int,
+            params_dtype,
+            **extra_weight_attrs
     ):
         weight = Parameter(
             mint.zeros(
@@ -151,13 +142,13 @@ class LinearBase(ms.nn.Cell):
     """
 
     def __init__(
-        self,
-        input_size: int,
-        output_size: int,
-        skip_bias_add: bool = False,
-        params_dtype=None,
-        quant_config: Optional[QuantizationConfig] = None,
-        prefix: str = "",
+            self,
+            input_size: int,
+            output_size: int,
+            skip_bias_add: bool = False,
+            params_dtype=None,
+            quant_config: Optional[QuantizationConfig] = None,
+            prefix: str = "",
     ):
         super().__init__()
 
@@ -170,9 +161,11 @@ class LinearBase(ms.nn.Cell):
             params_dtype = ms.float16
         self.params_dtype = params_dtype
         if quant_config is None:
-            self.quant_method: Optional[QuantizeMethodBase] = UnquantizedLinearMethod()
+            self.quant_method: Optional[QuantizeMethodBase] = UnquantizedLinearMethod(
+            )
         else:
-            self.quant_method = quant_config.get_quant_method(self, prefix=prefix)
+            self.quant_method = quant_config.get_quant_method(
+                self, prefix=prefix)
 
     def construct(self, x: ms.Tensor) -> ms.Tensor:
         raise NotImplementedError
@@ -183,20 +176,24 @@ class LinearBase(ms.nn.Cell):
 
 class ColumnParallelLinear(LinearBase):
     def __init__(
-        self,
-        input_size: int,
-        output_size: int,
-        bias: bool = True,
-        gather_output: bool = False,
-        skip_bias_add: bool = False,
-        params_dtype=None,
-        quant_config: Optional[QuantizationConfig] = None,
-        output_sizes: Optional[List[int]] = None,
-        prefix: str = "",
+            self,
+            input_size: int,
+            output_size: int,
+            bias: bool = True,
+            gather_output: bool = False,
+            skip_bias_add: bool = False,
+            params_dtype=None,
+            quant_config: Optional[QuantizationConfig] = None,
+            output_sizes: Optional[List[int]] = None,
+            prefix: str = "",
     ):
         super().__init__(
-            input_size, output_size, skip_bias_add, params_dtype, quant_config, prefix
-        )
+            input_size,
+            output_size,
+            skip_bias_add,
+            params_dtype,
+            quant_config,
+            prefix)
 
         self.gather_output = gather_output
 
@@ -208,12 +205,14 @@ class ColumnParallelLinear(LinearBase):
         # If QKV or MergedColumn, use output size of each partition.
         if hasattr(self, "output_sizes"):
             self.output_partition_sizes = [
-                divide(output_size, tp_size) for output_size in self.output_sizes
-            ]
+                divide(
+                    output_size,
+                    tp_size) for output_size in self.output_sizes]
 
         if output_sizes is None:
             output_sizes = [output_size]
-        # vllm 中变量名称与megatron相似度高， 然后mindspeed 与 megatron的变量命名相似度高， 所以以vllm为基准， 可以最大可能保证变量命名一致性， 方便load。
+        # vllm 中变量名称与megatron相似度高， 然后mindspeed 与 megatron的变量命名相似度高， 所以以vllm为基准，
+        # 可以最大可能保证变量命名一致性， 方便load。
         self.quant_method.create_weights(
             layer=self,
             input_size_per_partition=self.input_size,
@@ -278,7 +277,8 @@ class ColumnParallelLinear(LinearBase):
         if output_dim is not None and not use_bitsandbytes_4bit:
             shard_size = param_data.shape[output_dim]
             start_idx = tp_rank * shard_size
-            loaded_weight = loaded_weight.narrow(output_dim, start_idx, shard_size)
+            loaded_weight = loaded_weight.narrow(
+                output_dim, start_idx, shard_size)
 
         # Special case for loading scales off disk, which often do not
         # have a shape (such as in the case of AutoFP8).
@@ -316,15 +316,15 @@ class MergedColumnParallelLinear(ColumnParallelLinear):
     """
 
     def __init__(
-        self,
-        input_size: int,
-        output_sizes: List[int],
-        bias: bool = True,
-        gather_output: bool = False,
-        skip_bias_add: bool = False,
-        params_dtype=None,
-        quant_config: Optional[QuantizationConfig] = None,
-        prefix: str = "",
+            self,
+            input_size: int,
+            output_sizes: List[int],
+            bias: bool = True,
+            gather_output: bool = False,
+            skip_bias_add: bool = False,
+            params_dtype=None,
+            quant_config: Optional[QuantizationConfig] = None,
+            prefix: str = "",
     ):
         self.output_sizes = output_sizes
         tp_size = get_tensor_model_parallel_world_size()
@@ -341,7 +341,7 @@ class MergedColumnParallelLinear(ColumnParallelLinear):
         )
 
     def weight_loader(
-        self, param, loaded_weight, loaded_shard_id: Optional[int] = None
+            self, param, loaded_weight, loaded_shard_id: Optional[int] = None
     ):
         use_bitsandbytes_4bit = getattr(param, "use_bitsandbytes_4bit", False)
         param_data = param.data
@@ -371,12 +371,14 @@ class MergedColumnParallelLinear(ColumnParallelLinear):
             #         loaded_shard_id
 
             param_data = param.data
-            param_data = param_data.narrow(output_dim, shard_offset, shard_size)
+            param_data = param_data.narrow(
+                output_dim, shard_offset, shard_size)
             start_idx = tp_rank * shard_size
             # bitsandbytes loads the weights of the specific portion
             # no need to narrow here
             if not use_bitsandbytes_4bit:
-                loaded_weight = loaded_weight.narrow(output_dim, start_idx, shard_size)
+                loaded_weight = loaded_weight.narrow(
+                    output_dim, start_idx, shard_size)
             assert param_data.shape == loaded_weight.shape
             # param_data.copy_(loaded_weight)
             # param_data.set_data(loaded_weight)
@@ -385,16 +387,16 @@ class MergedColumnParallelLinear(ColumnParallelLinear):
 
 class QKVParallelLinear(ColumnParallelLinear):
     def __init__(
-        self,
-        hidden_size: int,
-        head_size: int,
-        total_num_heads: int,
-        total_num_kv_heads: Optional[int] = None,
-        bias: bool = True,
-        skip_bias_add: bool = False,
-        params_dtype=None,
-        quant_config: Optional[QuantizationConfig] = None,
-        prefix: str = "",
+            self,
+            hidden_size: int,
+            head_size: int,
+            total_num_heads: int,
+            total_num_kv_heads: Optional[int] = None,
+            bias: bool = True,
+            skip_bias_add: bool = False,
+            params_dtype=None,
+            quant_config: Optional[QuantizationConfig] = None,
+            prefix: str = "",
     ):
         self.hidden_size = hidden_size
         self.head_size = head_size
@@ -407,7 +409,8 @@ class QKVParallelLinear(ColumnParallelLinear):
         self.num_heads = divide(self.total_num_heads, tp_size)
         if tp_size >= self.total_num_kv_heads:
             self.num_kv_heads = 1
-            self.num_kv_head_replicas = divide(tp_size, self.total_num_kv_heads)
+            self.num_kv_head_replicas = divide(
+                tp_size, self.total_num_kv_heads)
         else:
             self.num_kv_heads = divide(self.total_num_kv_heads, tp_size)
             self.num_kv_head_replicas = 1
@@ -448,10 +451,12 @@ class QKVParallelLinear(ColumnParallelLinear):
                 shard_offset = self.num_heads * self.head_size
                 shard_size = self.num_kv_heads * self.head_size
             elif loaded_shard_id == "v":
-                shard_offset = (self.num_heads + self.num_kv_heads) * self.head_size
+                shard_offset = (
+                   self.num_heads + self.num_kv_heads) * self.head_size
                 shard_size = self.num_kv_heads * self.head_size
 
-            param_data = param_data.narrow(output_dim, shard_offset, shard_size)
+            param_data = param_data.narrow(
+                output_dim, shard_offset, shard_size)
             if loaded_shard_id == "q":
                 shard_id = tp_rank
             else:
@@ -459,7 +464,8 @@ class QKVParallelLinear(ColumnParallelLinear):
             start_idx = shard_id * shard_size
 
             if not use_bitsandbytes_4bit:
-                loaded_weight = loaded_weight.narrow(output_dim, start_idx, shard_size)
+                loaded_weight = loaded_weight.narrow(
+                    output_dim, start_idx, shard_size)
             assert param_data.shape == loaded_weight.shape
             if param.name.endswith("weight"):
                 self.weight[shard_offset: shard_offset + shard_size, :] = loaded_weight
@@ -483,20 +489,24 @@ class QKVParallelLinear(ColumnParallelLinear):
 
 class RowParallelLinear(LinearBase):
     def __init__(
-        self,
-        input_size: int,
-        output_size: int,
-        bias: bool = True,
-        input_is_parallel: bool = True,
-        skip_bias_add: bool = False,
-        params_dtype=None,
-        reduce_results: bool = True,
-        quant_config: Optional[QuantizationConfig] = None,
-        prefix: str = "",
+            self,
+            input_size: int,
+            output_size: int,
+            bias: bool = True,
+            input_is_parallel: bool = True,
+            skip_bias_add: bool = False,
+            params_dtype=None,
+            reduce_results: bool = True,
+            quant_config: Optional[QuantizationConfig] = None,
+            prefix: str = "",
     ):
         super().__init__(
-            input_size, output_size, skip_bias_add, params_dtype, quant_config, prefix
-        )
+            input_size,
+            output_size,
+            skip_bias_add,
+            params_dtype,
+            quant_config,
+            prefix)
 
         self.input_is_parallel = input_is_parallel
         self.reduce_results = reduce_results
@@ -527,7 +537,10 @@ class RowParallelLinear(LinearBase):
             )
 
         if bias:
-            self.bias = Parameter(mint.zeros(self.output_size), dtype=params_dtype)
+            self.bias = Parameter(
+                mint.zeros(
+                    self.output_size),
+                dtype=params_dtype)
             set_weight_attrs(
                 self.bias,
                 {
@@ -556,7 +569,8 @@ class RowParallelLinear(LinearBase):
         # Only fuse bias add into GEMM for rank 0 (this ensures that
         # bias will not get added more than once in TP>1 case)
         bias_ = None if (self.tp_rank > 0 or self.skip_bias_add) else self.bias
-        output_parallel = self.quant_method.apply(self, input_parallel, bias=bias_)
+        output_parallel = self.quant_method.apply(
+            self, input_parallel, bias=bias_)
         if self.reduce_results and self.tp_size > 1:
             output = self.tensor_model_parallel_all_reduce(output_parallel)
         else:
@@ -578,7 +592,8 @@ class RowParallelLinear(LinearBase):
         if input_dim is not None and not use_bitsandbytes_4bit:
             shard_size = param_data.shape[input_dim]
             start_idx = tp_rank * shard_size
-            loaded_weight = loaded_weight.narrow(input_dim, start_idx, shard_size)
+            loaded_weight = loaded_weight.narrow(
+                input_dim, start_idx, shard_size)
 
         # Special case for loading scales off disk, which often do not
         # have a shape (such as in the case of AutoFP8).

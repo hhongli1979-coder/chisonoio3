@@ -15,17 +15,17 @@
 # limitations under the License.
 # ============================================================================
 
-from typing import Dict, List, Optional
 from collections import defaultdict
+from typing import Dict, List, Optional
 
 import vllm.envs as envs
-from vllm.utils import (get_distributed_init_method, get_ip, get_open_port)
-from vllm.logger import init_logger
 from vllm.config import ParallelConfig
-from vllm.platforms import current_platform
-from vllm.executor.ray_utils import RayWorkerWrapper, ray, available_resources_per_node
 from vllm.executor.ray_gpu_executor import PlacementGroupSchedulingStrategy
-
+from vllm.executor.ray_utils import (RayWorkerWrapper,
+                                     available_resources_per_node, ray)
+from vllm.logger import init_logger
+from vllm.platforms import current_platform
+from vllm.utils import get_distributed_init_method, get_ip, get_open_port
 
 logger = init_logger(__name__)
 
@@ -36,7 +36,7 @@ class MsRayWorkerWrapper(RayWorkerWrapper):
 
 
 def ms_init_workers_ray(self, placement_group: "PlacementGroup",
-                      **ray_remote_kwargs):
+                        **ray_remote_kwargs):
     if (self.parallel_config.tensor_parallel_size == 1
             and self.parallel_config.pipeline_parallel_size == 1):
         # For single GPU case, we use a ray worker with constrained memory.
@@ -145,8 +145,8 @@ def ms_init_workers_ray(self, placement_group: "PlacementGroup",
             # driver_dummy_worker can be None when using ray spmd worker.
             continue
         worker_node_and_gpu_ids.append(
-            ray.get(worker.get_node_and_gpu_ids.remote()) \
-        ) # type: ignore
+            ray.get(worker.get_node_and_gpu_ids.remote())
+        )  # type: ignore
 
     node_workers = defaultdict(list)  # node id -> list of worker ranks
     node_gpus = defaultdict(list)  # node id -> list of gpu ids
@@ -178,14 +178,14 @@ def ms_init_workers_ray(self, placement_group: "PlacementGroup",
 
     # Set environment variables for the driver and workers.
     all_args_to_update_environment_variables = [({
-        "CUDA_VISIBLE_DEVICES":
-        ",".join(map(str, node_gpus[node_id])),
-        "VLLM_TRACE_FUNCTION":
-        str(envs.VLLM_TRACE_FUNCTION),
-        **({
-            "VLLM_ATTENTION_BACKEND": envs.VLLM_ATTENTION_BACKEND
-        } if envs.VLLM_ATTENTION_BACKEND is not None else {})
-    }, ) for (node_id, _) in worker_node_and_gpu_ids]
+                                                     "CUDA_VISIBLE_DEVICES":
+                                                         ",".join(map(str, node_gpus[node_id])),
+                                                     "VLLM_TRACE_FUNCTION":
+                                                         str(envs.VLLM_TRACE_FUNCTION),
+                                                     **({
+                                                            "VLLM_ATTENTION_BACKEND": envs.VLLM_ATTENTION_BACKEND
+                                                        } if envs.VLLM_ATTENTION_BACKEND is not None else {})
+                                                 },) for (node_id, _) in worker_node_and_gpu_ids]
 
     self._env_vars_for_all_workers = (
         all_args_to_update_environment_variables)
@@ -254,8 +254,8 @@ def ms_init_workers_ray(self, placement_group: "PlacementGroup",
 
 
 def initialize_ray_cluster(
-    parallel_config: ParallelConfig,
-    ray_address: Optional[str] = None,
+        parallel_config: ParallelConfig,
+        ray_address: Optional[str] = None,
 ):
     """Initialize the distributed cluster with Ray.
 
@@ -274,7 +274,8 @@ def initialize_ray_cluster(
 
     # Connect to a ray cluster.
     if current_platform.is_rocm() or current_platform.is_xpu():
-        # Try to connect existing ray instance and create a new one if not found
+        # Try to connect existing ray instance and create a new one if not
+        # found
         try:
             ray.init("auto", ignore_reinit_error=True)
         except ConnectionError:
@@ -285,8 +286,8 @@ def initialize_ray_cluster(
                      ignore_reinit_error=True,
                      num_gpus=parallel_config.world_size)
     else:
-        ray.init(address=ray_address, ignore_reinit_error=True,
-                 runtime_env={"env_vars":{"RAY_EXPERIMENTAL_NOSET_ASCEND_RT_VISIBLE_DEVICES": "1"}})
+        ray.init(address=ray_address, ignore_reinit_error=True, runtime_env={
+            "env_vars": {"RAY_EXPERIMENTAL_NOSET_ASCEND_RT_VISIBLE_DEVICES": "1"}})
 
     if parallel_config.placement_group:
         # Placement group is already set.

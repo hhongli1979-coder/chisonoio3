@@ -31,8 +31,8 @@ if __name__ == "__main__":
         module = importlib.import_module(module_name)
     except Exception as e:
         raise ValueError(
-            "Invalid entrypoint(%s) for vllm, error: %s!" % (module_name, str(e))
-        )
+            "Invalid entrypoint(%s) for vllm, error: %s!" %
+            (module_name, str(e)))
 
     module_code = inspect.getsource(module)
     vllm_mindspore_enable_line = "import vllm_mindspore\n"

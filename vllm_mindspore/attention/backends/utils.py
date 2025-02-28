@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 
 class MsAttentionState(AttentionState):
+    """Get attention-specific input buffers for CUDA graph capture."""
 
     def __init__(self, runner: "ModelRunnerBase"):
         self.runner = runner
@@ -35,13 +36,13 @@ class MsAttentionState(AttentionState):
         return
 
     def get_graph_input_buffers(
-        self, attn_metadata, is_encoder_decoder_model: bool = False
+            self, attn_metadata, is_encoder_decoder_model: bool = False
     ):
         """Get attention-specific input buffers for CUDA graph capture."""
         ...
 
     @contextmanager
-    def graph_capture(self, max_batch_size: int):
+    def graph_capture(self, _max_batch_size: int):
         """Context manager used when capturing CUDA graphs."""
         yield
 
@@ -52,7 +53,9 @@ class MsAttentionState(AttentionState):
     def graph_clone(self, batch_size: int): ...
 
     def prepare_graph_input_buffers(
-        self, input_buffers, attn_metadata, is_encoder_decoder_model: bool = False
-    ) -> None:
+            self,
+            input_buffers,
+            attn_metadata,
+            is_encoder_decoder_model: bool = False) -> None:
         """In-place modify input buffers dict for CUDA graph replay."""
         ...

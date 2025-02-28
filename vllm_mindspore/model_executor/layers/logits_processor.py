@@ -19,18 +19,15 @@ import inspect
 from typing import Optional
 
 import mindspore.nn as nn
-from mindspore import Tensor
-from mindspore import mint
-
-from vllm.distributed import (
-    tensor_model_parallel_all_gather,
-    tensor_model_parallel_gather,
-)
-from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import (
-    VocabParallelEmbedding,
-)
-from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
+from mindspore import Tensor, mint
+from vllm.distributed import (tensor_model_parallel_all_gather,
+                              tensor_model_parallel_gather)
 from vllm.platforms import current_platform
+
+from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import \
+    VocabParallelEmbedding
+from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
+
 
 # TODO(tronzhang): Use vllm's logits_processor.py latter...
 
@@ -45,12 +42,12 @@ class LogitsProcessor(nn.Cell):
     """
 
     def __init__(
-        self,
-        vocab_size: int,
-        org_vocab_size: Optional[int] = None,
-        scale: float = 1.0,
-        logits_as_input: bool = False,
-        soft_cap: Optional[float] = None,
+            self,
+            vocab_size: int,
+            org_vocab_size: Optional[int] = None,
+            scale: float = 1.0,
+            logits_as_input: bool = False,
+            soft_cap: Optional[float] = None,
     ) -> None:
         """
         Args:
@@ -69,17 +66,18 @@ class LogitsProcessor(nn.Cell):
         self.use_gather = not current_platform.is_tpu()
 
     def construct(
-        self,
-        lm_head: VocabParallelEmbedding,
-        hidden_states: Tensor,
-        sampling_metadata: Optional[SamplingMetadata] = None,
-        embedding_bias: Optional[Tensor] = None,
+            self,
+            lm_head: VocabParallelEmbedding,
+            hidden_states: Tensor,
+            sampling_metadata: Optional[SamplingMetadata] = None,
+            embedding_bias: Optional[Tensor] = None,
     ) -> Optional[Tensor]:
         if self.logits_as_input:
             logits = hidden_states
         else:
             if sampling_metadata is not None:
-                hidden_states = _prune_hidden_states(hidden_states, sampling_metadata)
+                hidden_states = _prune_hidden_states(
+                    hidden_states, sampling_metadata)
 
             # Get the logits for the next tokens.
             logits = self._get_logits(hidden_states, lm_head, embedding_bias)
@@ -99,10 +97,10 @@ class LogitsProcessor(nn.Cell):
         return logits
 
     def _get_logits(
-        self,
-        hidden_states: Tensor,
-        lm_head: VocabParallelEmbedding,
-        embedding_bias: Optional[Tensor],
+            self,
+            hidden_states: Tensor,
+            lm_head: VocabParallelEmbedding,
+            embedding_bias: Optional[Tensor],
     ) -> Optional[Tensor]:
         # Get the logits for the next tokens.
         logits = lm_head.linear_method.apply(
@@ -131,21 +129,22 @@ class LogitsProcessor(nn.Cell):
 
 
 def _prune_hidden_states(
-    hidden_states: Tensor,
-    sampling_metadata: SamplingMetadata,
+        hidden_states: Tensor,
+        sampling_metadata: SamplingMetadata,
 ) -> Tensor:
     # NOTE(kzawora): The if guard is needed for Gaudi - in some scenarios
     # (warmup, profile_run) we might not have selected_token_indices,
     # so we skip pruning.
     if sampling_metadata.selected_token_indices is not None:
-        return hidden_states.index_select(0, sampling_metadata.selected_token_indices)
+        return hidden_states.index_select(
+            0, sampling_metadata.selected_token_indices)
     else:
         return hidden_states
 
 
 def _apply_logits_processors(
-    logits: Tensor,
-    sampling_metadata: SamplingMetadata,
+        logits: Tensor,
+        sampling_metadata: SamplingMetadata,
 ) -> Tensor:
     found_logits_processors = False
     logits_processed = 0
@@ -156,7 +155,8 @@ def _apply_logits_processors(
         if logits_processors:
             found_logits_processors = True
 
-            for seq_id, logits_row_idx in zip(seq_ids, seq_group.sample_indices):
+            for seq_id, logits_row_idx in zip(
+                    seq_ids, seq_group.sample_indices):
                 logits_row = logits[logits_row_idx]
                 past_tokens_ids = seq_group.seq_data[seq_id].output_token_ids
                 prompt_tokens_ids = seq_group.seq_data[seq_id].prompt_token_ids
@@ -168,7 +168,8 @@ def _apply_logits_processors(
                             prompt_tokens_ids, past_tokens_ids, logits_row
                         )
                     else:
-                        logits_row = logits_processor(past_tokens_ids, logits_row)
+                        logits_row = logits_processor(
+                            past_tokens_ids, logits_row)
 
                 logits[logits_row_idx] = logits_row
 
