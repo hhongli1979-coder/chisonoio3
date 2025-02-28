@@ -16,20 +16,15 @@
 # ============================================================================
 """CacheEngine class for managing the KV cache."""
 
+from vllm_mindspore.utils import (MsKVCache, get_valid_dtype,
+                                  is_mindformers_model_backend)
+from mindspore import mutable
+import mindspore as ms
 from typing import List
 
 from vllm.logger import init_logger
 
 logger = init_logger(__name__)
-
-from vllm_mindspore.utils import (
-    MsKVCache,
-    get_valid_dtype,
-    is_mindformers_model_backend,
-)
-
-import mindspore as ms
-from mindspore import mutable
 
 
 def create_block(shape, dtype, name=None, device=None):
@@ -40,9 +35,9 @@ def create_block(shape, dtype, name=None, device=None):
 
 
 def ms_allocate_kv_cache(
-    self,
-    num_blocks: int,
-    device: str,
+        self,
+        num_blocks: int,
+        device: str,
 ) -> List[MsKVCache]:
     """Allocates KV cache on the specified device."""
     kv_cache_shape = self.attn_backend.get_kv_cache_shape(
@@ -52,7 +47,8 @@ def ms_allocate_kv_cache(
 
     self.dtype = get_valid_dtype(self.dtype)
 
-    # TODO(tronzhang): A shape with (2, ...) for a kv tensor cannot support in mindspore's tensor and block operation, so split it to two tensor.
+    # TODO(tronzhang): A shape with (2, ...) for a kv tensor cannot support in
+    # mindspore's tensor and block operation, so split it to two tensor.
     for _ in range(self.num_attention_layers):
         device_type = "CPU" if device == "cpu" else "Ascend"
         current_cache = []
@@ -80,15 +76,14 @@ def ms_swap_out(self, src_to_dst: ms.Tensor) -> None:
 
 
 def cache_engine_init(
-    self,
-    cache_config,
-    model_config,
-    parallel_config,
-    device_config,
+        self,
+        cache_config,
+        model_config,
+        parallel_config,
+        device_config,
 ) -> None:
-
-    from vllm.utils import STR_DTYPE_TO_TORCH_DTYPE, LayerBlockType
     from vllm.attention import get_attn_backend
+    from vllm.utils import STR_DTYPE_TO_TORCH_DTYPE, LayerBlockType
 
     self.cache_config = cache_config
     self.model_config = model_config
@@ -116,9 +111,9 @@ def cache_engine_init(
         self.dtype = STR_DTYPE_TO_TORCH_DTYPE[cache_config.cache_dtype]
 
     if (
-        is_mindformers_model_backend()
-        and hasattr(model_config.hf_text_config, "model_type")
-        and (model_config.hf_text_config.model_type in ("deepseek_v3",))
+            is_mindformers_model_backend()
+            and hasattr(model_config.hf_text_config, "model_type")
+            and (model_config.hf_text_config.model_type in ("deepseek_v3",))
     ):
         is_mla = True
     else:

@@ -16,14 +16,16 @@
 # ============================================================================
 
 from typing import Any, Dict, Optional
+
 from mindspore import Tensor
+
 
 # TODO(tronzhang): Use vllm's latter...
 
 
 def set_weight_attrs(
-    weight: Tensor,
-    weight_attrs: Optional[Dict[str, Any]],
+        weight: Tensor,
+        weight_attrs: Optional[Dict[str, Any]],
 ):
     if weight_attrs is None:
         return

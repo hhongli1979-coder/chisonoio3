@@ -1,20 +1,17 @@
-import vllm_mindspore
-import itertools
 import random
-from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
-from unittest.mock import Mock, patch
+from typing import List, Tuple
 
-import pytest
 import torch
 
 from vllm_mindspore.model_executor.layers.sampler import Sampler
 from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
 # from vllm_mindspore.model_executor.utils import set_random_seed
-from vllm_mindspore.sequence import SamplingParams, SequenceData, SequenceGroupMetadata
+from vllm_mindspore.sequence import (SamplingParams, SequenceData,
+                                     SequenceGroupMetadata)
 
 VOCAB_SIZE = 32000
 RANDOM_SEEDS = list(range(128))
+
 
 class MockLogitsSampler(Sampler):
 
@@ -24,6 +21,7 @@ class MockLogitsSampler(Sampler):
 
     def forward(self, *args, **kwargs):
         return super().forward(*args, **kwargs)
+
 
 def _prepare_test(
         batch_size: int
@@ -35,12 +33,13 @@ def _prepare_test(
     sampler = MockLogitsSampler(fake_logits)
     return input_tensor, fake_logits, sampler
 
+
 def _do_sample(
-    batch_size: int,
-    input_tensor: torch.Tensor,
-    sampler: MockLogitsSampler,
-    sampling_params: SamplingParams,
-    device: str,
+        batch_size: int,
+        input_tensor: torch.Tensor,
+        sampler: MockLogitsSampler,
+        sampling_params: SamplingParams,
+        device: str,
 ):
     seq_group_metadata_list: List[SequenceGroupMetadata] = []
     seq_lens: List[int] = []
@@ -63,9 +62,10 @@ def _do_sample(
         pin_memory=False)
     return sampler(logits=input_tensor, sampling_metadata=sampling_metadata)
 
+
 def test_sampler_all_greedy():
     # set_random_seed(seed)
-    device='cuda'
+    device = 'cuda'
     # torch.set_default_device(device)
     batch_size = random.randint(1, 256)
     input_tensor, fake_logits, sampler = _prepare_test(batch_size)
@@ -82,7 +82,7 @@ def test_sampler_all_greedy():
 def test_sampler_all_random():
     # set_random_seed(seed)
     # torch.set_default_device(device)
-    device='cuda'
+    device = 'cuda'
     batch_size = random.randint(1, 256)
     _, fake_logits, sampler = _prepare_test(batch_size)
 
@@ -101,9 +101,8 @@ def test_sampler_all_random():
             assert nth_output.output_token == i
 
 
-
 def test_sampler_repetition_penalty_mixed():
-    device='cuda'
+    device = 'cuda'
     vocab_size = 8
 
     def test_sampling_params(sampling_params: List[SamplingParams]):
@@ -136,7 +135,7 @@ def test_sampler_repetition_penalty_mixed():
         fake_logits[:, 1] = 1.2e-2
 
         sampler = MockLogitsSampler(fake_logits)
-        print(f'fake_logits is: {fake_logits}', flush = True)
+        print(f'fake_logits is: {fake_logits}', flush=True)
 
         sampler_output = sampler(logits=fake_logits,
                                  sampling_metadata=sampling_metadata)

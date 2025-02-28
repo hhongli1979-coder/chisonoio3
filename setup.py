@@ -37,7 +37,6 @@ def load_module_from_path(module_name, path):
 ROOT_DIR = os.path.dirname(__file__)
 logger = logging.getLogger(__name__)
 
-
 if not sys.platform.startswith("linux"):
     logger.warning(
         "vllm_mindspore only supports Linux platform."
@@ -84,19 +83,23 @@ def get_requirements() -> List[str]:
 
 
 def prepare_submodules() -> None:
+    """prepare submodules for vllm_mindspore."""
+
     def _run_cmd(args: str, check: bool = True) -> None:
         cmds = args.split(" ")
         returned = subprocess.run(cmds, stderr=subprocess.STDOUT)
         if check:
             returned.check_returncode()
         elif returned.returncode != 0:
-            logger.warning("Run %s error, please check!" % args)
+            # 将参数直接传递给 logger.warning
+            logger.warning("Run %s error, please check!", args)
 
     old_dir = os.getcwd()
     os.chdir(ROOT_DIR)
 
     _run_cmd("rm -rf vllm_mindspore/msadapter")
-    _run_cmd("git submodule update --init vllm_mindspore/msadapter", check=False)
+    _run_cmd("git submodule update --init vllm_mindspore/msadapter",
+             check=False)
     os.chdir(get_path("vllm_mindspore", "msadapter"))
 
     # Add __init__.py for packing.
@@ -108,17 +111,14 @@ def prepare_submodules() -> None:
 
 prepare_submodules()
 
-
 setup(
     name="vllm-mindspore",
     use_scm_version=True,
     setup_requires=["setuptools_scm"],
     author="MindSpore Team",
     license="Apache 2.0",
-    description=(
-        "A high-throughput and memory-efficient inference and "
-        "serving engine for LLMs"
-    ),
+    description=("A high-throughput and memory-efficient inference and "
+                 "serving engine for LLMs"),
     long_description=read_readme(),
     long_description_content_type="text/markdown",
     url="https://gitee.com/mindspore/vllm_mindspore",

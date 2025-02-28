@@ -19,9 +19,9 @@
 from typing import TYPE_CHECKING, Optional
 
 import torch
-
-from vllm.platforms.interface import DeviceCapability, Platform, PlatformEnum, _Backend
 from vllm.logger import init_logger
+from vllm.platforms.interface import (DeviceCapability, Platform, PlatformEnum,
+                                      _Backend)
 
 if TYPE_CHECKING:
     from vllm.config import VllmConfig
@@ -44,8 +44,8 @@ class AscendPlatform(Platform):
 
     @classmethod
     def get_device_capability(
-        cls,
-        device_id: int = 0,
+            cls,
+            device_id: int = 0,
     ) -> Optional[DeviceCapability]:
         major, minor = torch.cuda.get_device_capability(device_id)
         return DeviceCapability(major=major, minor=minor)

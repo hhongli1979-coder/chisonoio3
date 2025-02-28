@@ -15,16 +15,10 @@
 # limitations under the License.
 # ============================================================================
 
-from typing import Optional, Type
-
-import torch
-from vllm.attention.backends.abstract import AttentionBackend
-
 from functools import lru_cache
 from typing import Optional, Type
 
 import torch
-
 import vllm.envs as envs
 from vllm.attention.backends.abstract import AttentionBackend
 from vllm.logger import init_logger
@@ -34,13 +28,13 @@ logger = init_logger(__name__)
 
 
 def which_attn_to_use(
-    head_size: int,
-    dtype: torch.dtype,
-    kv_cache_dtype: Optional[str],
-    block_size: int,
-    is_attention_free: bool,
-    use_v1: bool = False,
-    use_mla: bool = False,
+        _head_size: int,
+        _dtype: torch.dtype,
+        _kv_cache_dtype: Optional[str],
+        _block_size: int,
+        is_attention_free: bool,
+        _use_v1: bool = False,
+        use_mla: bool = False,
 ):
     """Returns which flash attention backend to use."""
     if use_mla:
@@ -59,7 +53,8 @@ def which_attn_to_use(
         )
 
     # get device-specific default attn_backend
-    default_backend = current_platform.get_default_attn_backend(selected_backend)
+    default_backend = current_platform.get_default_attn_backend(
+        selected_backend)
     if default_backend is not None:
         return default_backend
 
@@ -68,28 +63,31 @@ def which_attn_to_use(
 
 @lru_cache(maxsize=None)
 def _cached_get_attn_backend(
-    head_size: int,
-    dtype: torch.dtype,
-    kv_cache_dtype: Optional[str],
-    block_size: int,
-    is_attention_free: bool,
-    is_blocksparse: bool = False,
-    use_v1: bool = False,
-    use_mla: bool = False,
+        head_size: int,
+        dtype: torch.dtype,
+        kv_cache_dtype: Optional[str],
+        block_size: int,
+        is_attention_free: bool,
+        is_blocksparse: bool = False,
+        use_v1: bool = False,
+        use_mla: bool = False,
 ) -> Type[AttentionBackend]:
     if is_blocksparse:
         logger.warning(
-            "MindSpore doesnot support BlocksparseFlashAttention backend now."
+            "MindSpore doesn't support BlocksparseFlashAttention backend now."
         )
 
     backend = which_attn_to_use(
-        head_size, dtype, kv_cache_dtype, block_size, is_attention_free, use_v1, use_mla
-    )
+        head_size,
+        dtype,
+        kv_cache_dtype,
+        block_size,
+        is_attention_free,
+        use_v1,
+        use_mla)
     if backend == _Backend.FLASH_ATTN:
         logger.info("Using Flash Attention backend.")
-        from vllm_mindspore.attention.backends.ms_attn import (  # noqa: F401
-            MsAttentionBackend,
-        )
+        from vllm_mindspore.attention.backends.ms_attn import MsAttentionBackend
 
         return MsAttentionBackend
     elif backend == "MLA_ATTN":
@@ -102,13 +100,13 @@ def _cached_get_attn_backend(
 
 
 def get_ms_attn_backend(
-    head_size: int,
-    dtype: torch.dtype,
-    kv_cache_dtype: Optional[str],
-    block_size: int,
-    is_attention_free: bool,
-    is_blocksparse: bool = False,
-    use_mla: bool = False,
+        head_size: int,
+        dtype: torch.dtype,
+        kv_cache_dtype: Optional[str],
+        block_size: int,
+        is_attention_free: bool,
+        is_blocksparse: bool = False,
+        use_mla: bool = False,
 ) -> Type[AttentionBackend]:
     """Selects which attention backend to use and lazily imports it."""
     # Accessing envs.* behind an @lru_cache decorator can cause the wrong

@@ -18,15 +18,14 @@
 from typing import List
 
 import torch
+from mindspore import mutable
 from vllm.distributed import get_pp_group
 from vllm.logger import init_logger
 from vllm.lora.request import LoRARequest
 from vllm.sampling_params import SamplingParams
 from vllm.sequence import SequenceGroupMetadata
-from vllm_mindspore.utils import STR_DTYPE_TO_TENSOR_DTYPE
 
-from mindspore.common import dtype as mstype
-from mindspore import mutable, Tensor
+from vllm_mindspore.utils import STR_DTYPE_TO_TENSOR_DTYPE
 
 logger = init_logger(__name__)
 
@@ -34,8 +33,10 @@ LORA_WARMUP_RANK = 8
 
 
 def _get_cuda_graph_pad_size(
-    self, num_seqs: int, max_decode_seq_len: int, max_encoder_seq_len: int = 0
-) -> int:
+        self,
+        num_seqs: int,
+        max_decode_seq_len: int,
+        max_encoder_seq_len: int = 0) -> int:
     # No need to use cuda graph for mindspore.
     return -1
 
@@ -127,7 +128,8 @@ def profile_run(self) -> None:
     # multiplying the list, to avoid Dynamo from treating them as
     # tensor aliasing.
 
-    # TODO(tronzhang): MindSpore's tensor view is limit now, delete this whole funtion patching latter.
+    # TODO(tronzhang): MindSpore's tensor view is limit now, delete this whole
+    # function patching latter.
     kv_cache_dtype = self.model_config.dtype if self.cache_config.cache_dtype == "auto" \
         else self.cache_config.cache_dtype
     kv_cache_dtype = STR_DTYPE_TO_TENSOR_DTYPE[kv_cache_dtype]
