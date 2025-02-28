@@ -468,11 +468,9 @@ class QKVParallelLinear(ColumnParallelLinear):
                     output_dim, start_idx, shard_size)
             assert param_data.shape == loaded_weight.shape
             if param.name.endswith("weight"):
-                self.weight[shard_offset: shard_offset +
-                    shard_size, :] = loaded_weight
+                self.weight[shard_offset: shard_offset + shard_size, :] = loaded_weight
             if param.name.endswith("bias"):
-                self.bias[shard_offset: shard_offset +
-                    shard_size] = loaded_weight
+                self.bias[shard_offset: shard_offset + shard_size] = loaded_weight
         # tp_rank = get_tensor_model_parallel_rank()
         # if shard_id is "q":
         #     start_index = self.num_heads * tp_rank * self.head_size

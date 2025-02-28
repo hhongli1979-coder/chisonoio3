@@ -1332,11 +1332,11 @@ def _build_sampler_output(
                 group_prompt_logprobs,
                 group_sample_logprobs,
             ) in zip(
-            sampling_metadata.seq_groups,
-            maybe_deferred_sample_results,
-            prompt_logprobs,
-            sample_logprobs,
-        ):
+                sampling_metadata.seq_groups,
+                maybe_deferred_sample_results,
+                prompt_logprobs,
+                sample_logprobs,
+            ):
             seq_ids = seq_group.seq_ids
             next_token_ids, parent_ids = sample_result
             seq_outputs: List[SequenceOutput] = []

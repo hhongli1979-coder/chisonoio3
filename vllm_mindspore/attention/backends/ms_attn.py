@@ -175,8 +175,7 @@ class MSAttentionMetadata(AttentionMetadata, PagedAttentionMetadata):
         return mutable(getattr(self, key))
 
 
-class MsAttentionMetadataBuilder(
-    AttentionMetadataBuilder[MSAttentionMetadata]):
+class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
 
     def __init__(self, input_builder: "ModelInputForGPUBuilder"):
         self.slot_mapping: List[int] = []
