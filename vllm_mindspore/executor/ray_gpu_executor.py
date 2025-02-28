@@ -178,14 +178,14 @@ def ms_init_workers_ray(self, placement_group: "PlacementGroup",
 
     # Set environment variables for the driver and workers.
     all_args_to_update_environment_variables = [({
-        "CUDA_VISIBLE_DEVICES":
-        ",".join(map(str, node_gpus[node_id])),
-        "VLLM_TRACE_FUNCTION":
-        str(envs.VLLM_TRACE_FUNCTION),
-        **({
-            "VLLM_ATTENTION_BACKEND": envs.VLLM_ATTENTION_BACKEND
-        } if envs.VLLM_ATTENTION_BACKEND is not None else {})
-    }, ) for (node_id, _) in worker_node_and_gpu_ids]
+                                                     "CUDA_VISIBLE_DEVICES":
+                                                         ",".join(map(str, node_gpus[node_id])),
+                                                     "VLLM_TRACE_FUNCTION":
+                                                         str(envs.VLLM_TRACE_FUNCTION),
+                                                     **({
+                                                            "VLLM_ATTENTION_BACKEND": envs.VLLM_ATTENTION_BACKEND
+                                                        } if envs.VLLM_ATTENTION_BACKEND is not None else {})
+                                                 },) for (node_id, _) in worker_node_and_gpu_ids]
 
     self._env_vars_for_all_workers = (
         all_args_to_update_environment_variables)
@@ -254,8 +254,8 @@ def ms_init_workers_ray(self, placement_group: "PlacementGroup",
 
 
 def initialize_ray_cluster(
-    parallel_config: ParallelConfig,
-    ray_address: Optional[str] = None,
+        parallel_config: ParallelConfig,
+        ray_address: Optional[str] = None,
 ):
     """Initialize the distributed cluster with Ray.
 
@@ -287,7 +287,7 @@ def initialize_ray_cluster(
                      num_gpus=parallel_config.world_size)
     else:
         ray.init(address=ray_address, ignore_reinit_error=True, runtime_env={
-                 "env_vars": {"RAY_EXPERIMENTAL_NOSET_ASCEND_RT_VISIBLE_DEVICES": "1"}})
+            "env_vars": {"RAY_EXPERIMENTAL_NOSET_ASCEND_RT_VISIBLE_DEVICES": "1"}})
 
     if parallel_config.placement_group:
         # Placement group is already set.

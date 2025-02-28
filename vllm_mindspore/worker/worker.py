@@ -59,14 +59,14 @@ def determine_num_available_blocks(self) -> Tuple[int, int]:
 
     if os.getenv("vLLM_MODEL_MEMORY_USE_GB"):
         memory_use_for_model_run = (
-            int(os.environ["vLLM_MODEL_MEMORY_USE_GB"]) * 1024 * 1024 * 1024
+                int(os.environ["vLLM_MODEL_MEMORY_USE_GB"]) * 1024 * 1024 * 1024
         )
     else:
         # Execute a forward pass with dummy inputs to profile the memory usage
         # of the model.
         with memory_profiling(
-            baseline_memory_in_bytes=total_gpu_memory - self.init_gpu_memory,
-            weights_memory_in_bytes=self.model_runner.model_memory_usage,
+                baseline_memory_in_bytes=total_gpu_memory - self.init_gpu_memory,
+                weights_memory_in_bytes=self.model_runner.model_memory_usage,
         ) as result:
             self.model_runner.profile_run()
             torch.cuda.synchronize()
@@ -76,7 +76,7 @@ def determine_num_available_blocks(self) -> Tuple[int, int]:
         memory_use_for_model_run = result.non_kv_cache_memory_in_bytes
 
     memory_for_current_instance = (
-        total_gpu_memory * self.cache_config.gpu_memory_utilization
+            total_gpu_memory * self.cache_config.gpu_memory_utilization
     )
     available_kv_cache_memory = memory_for_current_instance - memory_use_for_model_run
 

@@ -56,7 +56,7 @@ SampleResultType = List[Tuple[List[int], List[int]]]
 # Types of temporary data structures used for
 # computing sample_result
 SampleMetadataType = Dict[SamplingType,
-                          Tuple[List[int], List[SequenceGroupToSample]]]
+Tuple[List[int], List[SequenceGroupToSample]]]
 MultinomialSamplesType = Dict[SamplingType, torch.Tensor]
 SampleResultsDictType = Dict[int, Tuple[List[int], List[int]]]
 
@@ -376,7 +376,7 @@ def _apply_min_tokens_penalty(
 
         sample_indices = seq_group.sample_indices
         logits_applied += len(sample_indices) + \
-            len(seq_group.prompt_logprob_indices)
+                          len(seq_group.prompt_logprob_indices)
         if not seq_group.do_sample:
             continue
 
@@ -532,13 +532,13 @@ def _random_sample(
             # Prompt phase.
             parent_ids = [0] * sampling_params.n
             next_token_ids = random_samples[sample_idx,
-                                            : sampling_params.n].tolist()
+                             : sampling_params.n].tolist()
         else:
             # Generation phase.
             parent_ids = list(range(num_parent_seqs))
             next_token_ids = random_samples[
-                sample_idx: sample_idx + num_parent_seqs, 0
-            ].tolist()
+                             sample_idx: sample_idx + num_parent_seqs, 0
+                             ].tolist()
         results.append((next_token_ids, parent_ids))
         sample_idx += num_parent_seqs
     return results
@@ -594,7 +594,7 @@ def _beam_search_sample(
             cumulative_logprobs_tensor = torch.tensor(
                 cumulative_logprobs, dtype=torch.float, device=seq_group_logprobs.device)
             seq_group_logprobs = (
-                seq_group_logprobs + cumulative_logprobs_tensor.unsqueeze(1)
+                    seq_group_logprobs + cumulative_logprobs_tensor.unsqueeze(1)
             )
             _, topk_ids = torch.topk(
                 seq_group_logprobs.flatten(), 2 * beam_width)
@@ -1143,10 +1143,10 @@ def _get_prompt_logprob_if_needed(
         # Pre-select indexes and create a list. It is faster than calling .item
         # repetitively.
         selected_logprob_items = selected_logprobs[
-            selected_logprobs_idx: selected_logprobs_idx + len(next_prompt_tokens)
-        ].tolist()
+                                 selected_logprobs_idx: selected_logprobs_idx + len(next_prompt_tokens)
+                                 ].tolist()
         rank_items = ranks[selected_logprobs_idx: selected_logprobs_idx +
-                           len(next_prompt_tokens)].tolist()
+                                                  len(next_prompt_tokens)].tolist()
 
         for idx, token_id in enumerate(next_prompt_tokens):
             # Calculate the prompt logprob of the real prompt tokens.
@@ -1158,9 +1158,9 @@ def _get_prompt_logprob_if_needed(
             # Add top K prompt logprobs along with its rank.
             if num_logprobs > 0:
                 top_ids = top_token_ids[top_logprob_idx,
-                                        :num_logprobs].tolist()
+                          :num_logprobs].tolist()
                 top_probs = top_logprobs[top_logprob_idx,
-                                         :num_logprobs].tolist()
+                            :num_logprobs].tolist()
                 # Top K is already sorted by rank, so we can use 1 ~
                 # num_logprobs + 1 for rank.
                 top_ranks = range(1, num_logprobs + 1)
@@ -1210,10 +1210,10 @@ def _get_sampled_logprob_if_needed(
             # Pre-select items from tensor. tolist() is faster than repetitive
             # `.item()` calls.
             selected_logprob_items = selected_logprobs[
-                selected_logprobs_idx: selected_logprobs_idx + len(next_token_ids)
-            ].tolist()
+                                     selected_logprobs_idx: selected_logprobs_idx + len(next_token_ids)
+                                     ].tolist()
             rank_items = ranks[selected_logprobs_idx: selected_logprobs_idx +
-                               len(next_token_ids)].tolist()
+                                                      len(next_token_ids)].tolist()
             for idx, (next_token_id, parent_id) in enumerate(
                     zip(next_token_ids, parent_seq_ids)
             ):
@@ -1225,11 +1225,11 @@ def _get_sampled_logprob_if_needed(
                 if num_logprobs is not None and num_logprobs > 0:
                     # Get top K logprobs.
                     top_ids = top_token_ids[
-                        top_logprob_idx + parent_id, :num_logprobs
-                    ].tolist()
+                              top_logprob_idx + parent_id, :num_logprobs
+                              ].tolist()
                     top_probs = top_logprobs[
-                        top_logprob_idx + parent_id, :num_logprobs
-                    ].tolist()
+                                top_logprob_idx + parent_id, :num_logprobs
+                                ].tolist()
                     # Top K is already sorted by rank, so we can use 1 ~
                     # num_logprobs + 1 for rank.
                     top_ranks = range(1, num_logprobs + 1)
@@ -1237,8 +1237,8 @@ def _get_sampled_logprob_if_needed(
                         {
                             top_id: (top_prob, rank)
                             for top_id, top_prob, rank in zip(
-                                top_ids, top_probs, top_ranks
-                            )
+                            top_ids, top_probs, top_ranks
+                        )
                         }
                     )
 

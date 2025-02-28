@@ -109,13 +109,13 @@ class MsModelBase():
         return self
 
     def __call__(
-        self,
-        input_ids: Tensor,
-        positions: Tensor,
-        kv_caches: List[Tensor],
-        attn_metadata: AttentionMetadata,
-        intermediate_tensors: Optional[IntermediateTensors] = None,
-        inputs_embeds: Optional[Tensor] = None,
+            self,
+            input_ids: Tensor,
+            positions: Tensor,
+            kv_caches: List[Tensor],
+            attn_metadata: AttentionMetadata,
+            intermediate_tensors: Optional[IntermediateTensors] = None,
+            inputs_embeds: Optional[Tensor] = None,
     ) -> Union[Tensor, IntermediateTensors]:
         return self.forward(
             input_ids,
@@ -127,13 +127,13 @@ class MsModelBase():
         )
 
     def forward(
-        self,
-        input_ids: Tensor,
-        positions: Tensor,
-        kv_caches: List[Tensor],
-        attn_metadata: AttentionMetadata,
-        intermediate_tensors: Optional[IntermediateTensors] = None,
-        inputs_embeds: Optional[Tensor] = None,
+            self,
+            input_ids: Tensor,
+            positions: Tensor,
+            kv_caches: List[Tensor],
+            attn_metadata: AttentionMetadata,
+            intermediate_tensors: Optional[IntermediateTensors] = None,
+            inputs_embeds: Optional[Tensor] = None,
     ) -> Union[Tensor, IntermediateTensors]:
         raise NotImplementedError
 
@@ -168,9 +168,9 @@ class MsModelBase():
 
         dyn_num_prefill_tokens = mutable(1)
         dyn_num_decode_tokens = mutable(0)
-        dyn_context_lens = Tensor(shape=[None,], dtype=mstype.int32)
+        dyn_context_lens = Tensor(shape=[None, ], dtype=mstype.int32)
         dyn_batch_valid_length = mutable([0, 0, 0], dynamic_len=True)
-        dyn_slot_mapping = Tensor(shape=[None,], dtype=mstype.int32)
+        dyn_slot_mapping = Tensor(shape=[None, ], dtype=mstype.int32)
         dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
         dyn_intermediate_tensors = None
         dyn_inputs_embeds = None
@@ -191,18 +191,18 @@ class MsModelBase():
 
     @abstractmethod
     def compute_logits(
-        self,
-        hidden_states: Tensor,
-        sampling_metadata: SamplingMetadata,
+            self,
+            hidden_states: Tensor,
+            sampling_metadata: SamplingMetadata,
     ) -> Optional[Tensor]:
         raise NotImplementedError(
             "Function compute_logits should be Implemented!")
 
     @abstractmethod
     def sample(
-        self,
-        logits: Tensor,
-        sampling_metadata: SamplingMetadata,
+            self,
+            logits: Tensor,
+            sampling_metadata: SamplingMetadata,
     ) -> Optional[SamplerOutput]:
         raise NotImplementedError("Function sample should be Implemented!")
 

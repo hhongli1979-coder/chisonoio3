@@ -77,9 +77,9 @@ def extract_layer_index(layer_name: str) -> int:
 
 
 def make_layers(
-    num_hidden_layers: int,
-    layer_fn,
-    prefix: str,
+        num_hidden_layers: int,
+        layer_fn,
+        prefix: str,
 ) -> Tuple[int, int, ms.nn.CellList]:
     """Make a list of layers with the given layer function, taking
     pipeline parallelism into account.
@@ -101,11 +101,10 @@ def make_layers(
 
 
 def make_empty_intermediate_tensors_factory(keys: List[str], hidden_size: int):
-
     def make_empty_intermediate_tensors(
-        batch_size: int,
-        dtype,
-        device,
+            batch_size: int,
+            dtype,
+            device,
     ) -> IntermediateTensors:
         dtype = get_valid_dtype(dtype)
         return IntermediateTensors(

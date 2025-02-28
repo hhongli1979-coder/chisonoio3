@@ -56,12 +56,12 @@ def get_valid_dtype(dtype):
 
 
 def direct_register_custom_op(
-    op_name: str,
-    op_func: Callable,
-    mutates_args: List[str],
-    fake_impl: Optional[Callable] = None,
-    target_lib: Optional[Library] = None,
-    dispatch_key: str = "CUDA",
+        op_name: str,
+        op_func: Callable,
+        mutates_args: List[str],
+        fake_impl: Optional[Callable] = None,
+        target_lib: Optional[Library] = None,
+        dispatch_key: str = "CUDA",
 ): ...
 
 
@@ -289,8 +289,8 @@ def ascend_is_initialized():
 
 def is_mindformers_model_backend():
     return (
-        os.getenv("vLLM_MODEL_BACKEND")
-        and os.environ["vLLM_MODEL_BACKEND"] == "MindFormers"
+            os.getenv("vLLM_MODEL_BACKEND")
+            and os.environ["vLLM_MODEL_BACKEND"] == "MindFormers"
     )
 
 

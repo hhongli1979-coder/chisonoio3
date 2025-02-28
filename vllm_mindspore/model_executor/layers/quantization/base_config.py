@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional, Type
 
 import mindspore as ms
 
+
 # TODO(tronzhang): Use vllm's quantization base_config.py latter.
 
 

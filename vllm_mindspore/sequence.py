@@ -146,8 +146,8 @@ class SequenceDataDelta(
 
 
 class SequenceData(
-        msgspec.Struct,
-        omit_defaults=True):  # type: ignore[call-arg]
+    msgspec.Struct,
+    omit_defaults=True):  # type: ignore[call-arg]
     """Data associated with a sequence.
 
     Args:
@@ -513,7 +513,7 @@ class Sequence:
         truncate = buffer_length and not self.is_finished()
         if not delta:
             return self.output_text[:-
-                                    buffer_length] if truncate else (self.output_text)
+            buffer_length] if truncate else (self.output_text)
         length = len(self.output_text)
         if truncate:
             length -= buffer_length
@@ -642,8 +642,8 @@ class Sequence:
 
 
 class SequenceGroupState(
-        msgspec.Struct,
-        omit_defaults=True):  # type: ignore[call-arg]
+    msgspec.Struct,
+    omit_defaults=True):  # type: ignore[call-arg]
     """Mutable state tied to a specific sequence group"""
 
     # for multi-step decoding
@@ -1095,8 +1095,8 @@ class SequenceOutput(
         if not isinstance(other, SequenceOutput):
             raise NotImplementedError()
         equal = (
-            self.parent_seq_id == other.parent_seq_id
-            and self.output_token == other.output_token
+                self.parent_seq_id == other.parent_seq_id
+                and self.output_token == other.output_token
         )
         log_probs_equal = other.logprobs == self.logprobs
         return equal and log_probs_equal
