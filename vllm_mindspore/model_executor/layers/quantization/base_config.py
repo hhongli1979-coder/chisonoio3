@@ -14,13 +14,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-
+"""Base Config"""
 import inspect
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional, Type
 import mindspore as ms
 
-# TODO(tronzhang): Use vllm's quantization base_config.py latter.
 
 class QuantizeMethodBase(ABC):
     """Base class for different quantized methods."""
@@ -46,6 +45,7 @@ class QuantizeMethodBase(ABC):
         Expects create_weights to have been called before on the layer."""
         raise NotImplementedError
 
+    # pylint: disable=W0613
     def process_weights_after_loading(self, layer: ms.nn.Cell) -> None:
         """Process the weight after loading.
 
@@ -90,6 +90,7 @@ class QuantizationConfig(ABC):
         """Create a config class from the model's quantization config."""
         raise NotImplementedError
 
+    # pylint: disable=W0613
     @classmethod
     def override_quantization_method(cls, hf_quant_cfg, user_quant) -> Optional[str]:
         """
