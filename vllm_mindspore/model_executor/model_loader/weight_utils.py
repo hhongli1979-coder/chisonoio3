@@ -17,8 +17,8 @@
 
 from typing import Generator, List, Tuple
 
-import mindspore as ms
 import torch
+import mindspore as ms
 from mindspore import Parameter, Tensor
 from tqdm.auto import tqdm
 
