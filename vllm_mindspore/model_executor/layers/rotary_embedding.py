@@ -25,10 +25,10 @@ from vllm_mindspore.model_executor.custom_op import CustomOp
 
 
 def _apply_rotary_emb(
-    x: Tensor,
-    cos: Tensor,
-    sin: Tensor,
-    is_neox_style: bool,
+        x: Tensor,
+        cos: Tensor,
+        sin: Tensor,
+        is_neox_style: bool,
 ) -> Tensor:
     """
     Args:
@@ -55,13 +55,13 @@ def _apply_rotary_emb(
 
 class RotaryEmbedding(CustomOp):
     def __init__(
-        self,
-        head_size: int,
-        rotary_dim: int,
-        max_position_embeddings: int,
-        base: int,
-        is_neox_style: bool,
-        dtype,
+            self,
+            head_size: int,
+            rotary_dim: int,
+            max_position_embeddings: int,
+            base: int,
+            is_neox_style: bool,
+            dtype,
     ) -> None:
         super().__init__()
         self.head_size = head_size
@@ -82,10 +82,8 @@ class RotaryEmbedding(CustomOp):
         # use CPU to compute the cache and then move it to GPU. However, we
         # create the cache on GPU for faster initialization. This may cause
         # a slight numerical difference between the HF implementation and ours.
-        inv_freq = 1.0 / (
-            base
-            ** (mint.arange(0, self.rotary_dim, 2, dtype=mstype.float32) / self.rotary_dim)
-        )
+        inv_freq = 1.0 / (base ** (mint.arange(0, self.rotary_dim,
+                                               2, dtype=mstype.float32) / self.rotary_dim))
         return inv_freq
 
     def _compute_cos_sin_cache(self) -> Tensor:
@@ -101,11 +99,11 @@ class RotaryEmbedding(CustomOp):
         return cache
 
     def forward_native(
-        self,
-        positions: Tensor,
-        query: Tensor,
-        key: Tensor,
-        offsets: Optional[Tensor] = None,
+            self,
+            positions: Tensor,
+            query: Tensor,
+            key: Tensor,
+            offsets: Optional[Tensor] = None,
     ) -> Tuple[Tensor, Tensor]:
         """A PyTorch-native implementation of forward()."""
         if offsets is not None:
@@ -133,16 +131,17 @@ class RotaryEmbedding(CustomOp):
 
 class InferRotaryEmbedding(CustomOp):
     def __init__(
-        self,
-        head_size: int,
-        rotary_dim: int,
-        max_position_embeddings: int,
-        base: int,
-        is_neox_style: bool,
-        dtype,
+            self,
+            head_size: int,
+            rotary_dim: int,
+            max_position_embeddings: int,
+            base: int,
+            is_neox_style: bool,
+            dtype,
     ) -> None:
         super().__init__()
-        freqs_base = np.arange(0, rotary_dim, 2)[: (rotary_dim // 2)].astype(np.float32)  # (head_dim // 2, )
+        freqs_base = np.arange(0, rotary_dim, 2)[: (
+                rotary_dim // 2)].astype(np.float32)  # (head_dim // 2, )
         freqs = 1.0 / (base ** (freqs_base / rotary_dim))  # (head_dim // 2, )
         mscale = 1.0
         t = np.arange(0, max_position_embeddings, 1).astype(np.float32)
@@ -157,34 +156,36 @@ class InferRotaryEmbedding(CustomOp):
         self.rotary_embedding_op = ops.ApplyRotaryPosEmb(2)
 
     def forward_native(
-        self,
-        positions: Tensor,
-        query: Tensor,
-        key: Tensor,
-        batch_valid_length: Tensor,
-        num_prefill_tokens: int,
-        offsets: Optional[Tensor] = None,
+            self,
+            positions: Tensor,
+            query: Tensor,
+            key: Tensor,
+            batch_valid_length: Tensor,
+            num_prefill_tokens: int,
+            offsets: Optional[Tensor] = None,
     ) -> Tuple[Tensor, Tensor]:
         if num_prefill_tokens > 0:
-            return self.rotary_embedding_op(query, key, self.freqs_cos, self.freqs_sin, batch_valid_length)
+            return self.rotary_embedding_op(
+                query, key, self.freqs_cos, self.freqs_sin, batch_valid_length)
 
         freqs_cos = self.freqs_cos.index_select(0, positions)
         freqs_sin = self.freqs_sin.index_select(0, positions)
-        return self.rotary_embedding_op(query, key, freqs_cos, freqs_sin, batch_valid_length)
+        return self.rotary_embedding_op(
+            query, key, freqs_cos, freqs_sin, batch_valid_length)
 
 
 _ROPE_DICT: Dict[Tuple, InferRotaryEmbedding] = {}
 
 
 def get_rope(
-    head_size: int,
-    rotary_dim: int,
-    max_position: int,
-    base: int,
-    is_neox_style: bool = True,
-    rope_scaling: Optional[Dict[str, Any]] = None,
-    dtype: Optional[Any] = mstype.float16,
-    partial_rotary_factor: float = 1.0,
+        head_size: int,
+        rotary_dim: int,
+        max_position: int,
+        base: int,
+        is_neox_style: bool = True,
+        rope_scaling: Optional[Dict[str, Any]] = None,
+        dtype: Optional[Any] = mstype.float16,
+        partial_rotary_factor: float = 1.0,
 ) -> InferRotaryEmbedding:
     if rope_scaling is not None:
         # Transforms every value that is a list into a tuple for caching calls

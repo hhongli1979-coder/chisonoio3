@@ -17,38 +17,29 @@
 
 import os
 from typing import Iterable, List, Optional, Set, Tuple, Union
-from pathlib import Path
 
+import mindspore as ms
 import numpy as np
-
+from mindformers.core.context import build_context
+from mindformers.core.parallel_config import build_parallel_config
+from mindformers.tools.register.config import MindFormerConfig
+from mindformers.trainer.utils import transform_and_load_checkpoint
+from mindspore import JitConfig, Model, Tensor
+from research.deepseek3.deepseek3 import \
+    DeepseekV3ForCausalLM as DeepseekV3ForCausalLM_MF
+from research.deepseek3.deepseek3_config import \
+    DeepseekV3Config as DeepseekV3Config_MF
 from vllm.attention import AttentionMetadata
 from vllm.config import VllmConfig
+from vllm.distributed import get_tensor_model_parallel_world_size
+from vllm.logger import init_logger
 from vllm.model_executor.layers.sampler import SamplerOutput
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.sequence import IntermediateTensors
-from vllm.distributed import get_tensor_model_parallel_world_size
-from vllm.logger import init_logger
-
-
-from mindformers.tools.register.config import MindFormerConfig
-
-from mindformers.core.context import build_context
-from mindformers.core.parallel_config import build_parallel_config
-from mindformers.trainer.utils import transform_and_load_checkpoint
-from research.deepseek3.deepseek3_config import (
-    DeepseekV3Config as DeepseekV3Config_MF,
-)
-from research.deepseek3.deepseek3 import (
-    DeepseekV3ForCausalLM as DeepseekV3ForCausalLM_MF,
-)
 
 from vllm_mindspore.model_executor.layers.sampler import get_sampler
 from vllm_mindspore.model_executor.models.model_base import MsModelBase
 from vllm_mindspore.utils import cal_block_num
-
-import mindspore as ms
-from mindspore import Tensor, JitConfig, Model
-
 
 logger = init_logger(__name__)
 
@@ -87,7 +78,8 @@ class DeepseekV3ForCausalLM(MsModelBase):
             vllm_config=vllm_config, prefix=prefix
         )
 
-        self.mf_config = MindFormerConfig(os.getenv("MINDFORMERS_MODEL_CONFIG"))
+        self.mf_config = MindFormerConfig(
+            os.getenv("MINDFORMERS_MODEL_CONFIG"))
         build_context(self.mf_config, is_set_ms_ctx=False, is_init_ms=False)
         build_parallel_config(self.mf_config)
         self.mf_config.model.model_config.parallel_config = (
@@ -98,29 +90,38 @@ class DeepseekV3ForCausalLM(MsModelBase):
         )
         self.mf_config.model.model_config.parallel_config.pipeline_stage = 1
 
-        self.mf_model_config = DeepseekV3Config_MF(**self.mf_config.model.model_config)
-        self.mf_model_config.num_blocks = cal_block_num(self.cache_config, self.model_config, self.parallel_config)
+        self.mf_model_config = DeepseekV3Config_MF(
+            **self.mf_config.model.model_config)
+        self.mf_model_config.num_blocks = cal_block_num(
+            self.cache_config, self.model_config, self.parallel_config
+        )
         self.mf_model_config.block_size = self.cache_config.block_size
         if self.mf_config.moe_config:
             self.mf_model_config.moe_config = self.mf_config.moe_config
 
-        # Initital network
+        # Initial network
         self.network = DeepseekV3ForCausalLM_MF(self.mf_model_config)
 
         # quant
         if self.mf_model_config.quantization_config:
-            from mindspore_gs.ptq.ptq import PTQ
-            from mindspore_gs.ptq.ptq_config import PTQMode, PTQConfig, OutliersSuppressionType, PrecisionRecovery, QuantGranularity
-            from mindspore_gs.common import BackendTarget
             from mindspore.common import dtype as msdtype
-            cfg = PTQConfig(mode=PTQMode.DEPLOY,
-                            backend=BackendTarget.ASCEND,
-                            weight_quant_dtype=msdtype.int8,
-                            act_quant_dtype=msdtype.int8,
-                            outliers_suppression=OutliersSuppressionType.NONE,
-                            opname_blacklist=['lkv2kv', 'lm_head', '61'],
-                            act_quant_granularity=QuantGranularity.PER_TENSOR,
-                            weight_quant_granularity=QuantGranularity.PER_CHANNEL)
+            from mindspore_gs.common import BackendTarget
+            from mindspore_gs.ptq.ptq import PTQ
+            from mindspore_gs.ptq.ptq_config import (OutliersSuppressionType,
+                                                     PrecisionRecovery,
+                                                     PTQConfig, PTQMode,
+                                                     QuantGranularity)
+
+            cfg = PTQConfig(
+                mode=PTQMode.DEPLOY,
+                backend=BackendTarget.ASCEND,
+                weight_quant_dtype=msdtype.int8,
+                act_quant_dtype=msdtype.int8,
+                outliers_suppression=OutliersSuppressionType.NONE,
+                opname_blacklist=["lkv2kv", "lm_head", "61"],
+                act_quant_granularity=QuantGranularity.PER_TENSOR,
+                weight_quant_granularity=QuantGranularity.PER_CHANNEL,
+            )
             ptq = PTQ(config=cfg)
             ptq.apply(self.network)
             ptq.convert(self.network)
@@ -148,13 +149,13 @@ class DeepseekV3ForCausalLM(MsModelBase):
         self.mf_kvcaches_init = True
 
     def forward(
-        self,
-        input_ids: Tensor,
-        positions: Tensor,
-        kv_caches: List[Tensor],
-        attn_metadata: AttentionMetadata,
-        intermediate_tensors: Optional[IntermediateTensors] = None,
-        inputs_embeds: Optional[Tensor] = None,
+            self,
+            input_ids: Tensor,
+            positions: Tensor,
+            kv_caches: List[Tensor],
+            attn_metadata: AttentionMetadata,
+            intermediate_tensors: Optional[IntermediateTensors] = None,
+            inputs_embeds: Optional[Tensor] = None,
     ) -> Union[Tensor, IntermediateTensors]:
         self.update_mf_kvcaches(kv_caches)
 
@@ -186,16 +187,17 @@ class DeepseekV3ForCausalLM(MsModelBase):
         return None
 
     def compute_logits(
-        self,
-        hidden_states: Tensor,
-        sampling_metadata: SamplingMetadata,
+            self,
+            hidden_states: Tensor,
+            sampling_metadata: SamplingMetadata,
     ) -> Optional[Tensor]:
+
         return self.logits
 
     def sample(
-        self,
-        logits: Tensor,
-        sampling_metadata: SamplingMetadata,
+            self,
+            logits: Tensor,
+            sampling_metadata: SamplingMetadata,
     ) -> Optional[SamplerOutput]:
         next_tokens = self.sampler(logits, sampling_metadata)
         return next_tokens

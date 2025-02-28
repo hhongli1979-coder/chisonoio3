@@ -17,37 +17,31 @@
 """Common layer for LLM."""
 from typing import Any, Dict, List, Optional, Tuple
 
-from mindspore import Tensor, mint, nn, ops, jit
+from mindspore import Tensor, jit, mint, nn, ops
 from mindspore.common import dtype as mstype
 from mindspore.ops.auto_generate import PagedAttention, ReshapeAndCache
 from mindspore.ops.operations.nn_ops import FlashAttentionScore
-
-from vllm.config import CacheConfig
 from vllm.attention.backends.abstract import AttentionType
-from vllm.model_executor.layers.quantization.base_config import (
-    QuantizationConfig)
+from vllm.config import CacheConfig
+from vllm.model_executor.layers.quantization.base_config import \
+    QuantizationConfig
 
 
 def _pad_to_max_tensor(
-        input_: Tensor,
-        max_len: int,
-        dim: int = 0,
-        pad_value: int = -1
+        input_: Tensor, max_len: int, dim: int = 0, pad_value: int = -1
 ) -> Tensor:
     """Temporary function, will be deprecated in the future."""
     if input_.shape[dim] == max_len:
         return input_
-    pad_shape = (input_.shape[0], max_len - input_.shape[dim], *input_.shape[dim + 1:])
+    pad_shape = (input_.shape[0],
+                 max_len - input_.shape[dim],
+                 *input_.shape[dim + 1:])
     pad_tensor = mint.ones(size=pad_shape, dtype=input_.dtype) * pad_value
     output = mint.cat([input_, pad_tensor], dim=dim)
     return output
 
 
-def _generate_attn_mask(
-    query: Tensor,
-    value: Tensor,
-    flatten: bool
-) -> Tensor:
+def _generate_attn_mask(query: Tensor, value: Tensor, flatten: bool) -> Tensor:
     """Temporary function, will be deprecated in the future."""
     if flatten:
         return mint.triu(mint.ones(size=(128, 128), dtype=query.dtype), 1)
@@ -59,9 +53,8 @@ def _generate_attn_mask(
 
 
 def _hidden_states_th2bsh(
-    input_: Tensor,
-    batch_valid_length: Tensor
-) -> Tensor:
+        input_: Tensor,
+        batch_valid_length: Tensor) -> Tensor:
     """Temporary function, will be deprecated in the future."""
     max_seq_len = batch_valid_length.max().item()
     start_pos = 0
@@ -76,13 +69,12 @@ def _hidden_states_th2bsh(
 
 
 def _hidden_states_bsh2th(
-    input_: Tensor,
-    batch_valid_length: Tensor
-) -> Tensor:
+        input_: Tensor,
+        batch_valid_length: Tensor) -> Tensor:
     """Temporary function, will be deprecated in the future."""
     unpadded_input_list = []
     for batch_index, valid_length in enumerate(batch_valid_length):
-        padded_input = input_[batch_index:batch_index + 1]
+        padded_input = input_[batch_index: batch_index + 1]
         unpadded_input = padded_input[:, :valid_length, ...]
         unpadded_input_list.append(unpadded_input)
     th_output = mint.cat(unpadded_input_list, dim=1)
@@ -102,21 +94,21 @@ class Attention(nn.Cell):
     """
 
     def __init__(
-        self,
-        num_heads: int,
-        head_size: int,
-        scale: float,
-        num_kv_heads: Optional[int] = None,
-        alibi_slopes: Optional[List[float]] = None,
-        cache_config: Optional[CacheConfig] = None,
-        quant_config: Optional[QuantizationConfig] = None,
-        blocksparse_params: Optional[Dict[str, Any]] = None,
-        logits_soft_cap: Optional[float] = None,
-        per_layer_sliding_window: Optional[int] = None,
-        use_mla: bool = False,
-        prefix: str = "",
-        attn_type: str = AttentionType.DECODER,
-        **extra_impl_args,
+            self,
+            num_heads: int,
+            head_size: int,
+            scale: float,
+            num_kv_heads: Optional[int] = None,
+            _alibi_slopes: Optional[List[float]] = None,
+            _cache_config: Optional[CacheConfig] = None,
+            _quant_config: Optional[QuantizationConfig] = None,
+            _blocksparse_params: Optional[Dict[str, Any]] = None,
+            _logits_soft_cap: Optional[float] = None,
+            _per_layer_sliding_window: Optional[int] = None,
+            _use_mla: bool = False,
+            _prefix: str = "",
+            attn_type: str = AttentionType.DECODER,
+            **_extra_impl_args,
     ) -> None:
         super().__init__()
         if attn_type != AttentionType.DECODER:
@@ -127,8 +119,8 @@ class Attention(nn.Cell):
         self.num_heads = num_heads
         self.num_kv_heads = num_kv_heads
         self.head_size = head_size
-        self.hidden_size_per_partition = num_heads*head_size
-        self.kv_hidden_size_per_partition = num_kv_heads*head_size
+        self.hidden_size_per_partition = num_heads * head_size
+        self.kv_hidden_size_per_partition = num_kv_heads * head_size
         self.flatten = True
 
         input_layout = "TH" if self.flatten else "BSH"  # pynative 下不支持拉平操作。
@@ -148,21 +140,21 @@ class Attention(nn.Cell):
 
     @jit
     def construct(
-        self,
-        query: Tensor,
-        key: Tensor,
-        value: Tensor,
-        kv_cache: Tuple[Tensor, Tensor],
-        # attn_metadata: MSMetadata,
-        num_prefill_tokens: int,
-        num_decode_tokens: int,
-        slot_mapping: Tensor,
-        batch_valid_length: Tuple[int],
-        context_lens: Tensor,
-        block_tables: Tensor,
-        attn_mask: Tensor,
+            self,
+            query: Tensor,
+            key: Tensor,
+            value: Tensor,
+            kv_cache: Tuple[Tensor, Tensor],
+            # attn_metadata: MSMetadata,
+            num_prefill_tokens: int,
+            num_decode_tokens: int,
+            slot_mapping: Tensor,
+            batch_valid_length: Tuple[int],
+            context_lens: Tensor,
+            block_tables: Tensor,
+            attn_mask: Tensor,
     ) -> Tensor:
-        """Attention foward, support MHA and GQA.
+        """Attention forward, support MHA and GQA.
 
         Args:
             query: shape = [1, num_tokens, hidden_size]
@@ -175,22 +167,25 @@ class Attention(nn.Cell):
         """
         output = query
         key_cache, value_cache = kv_cache
-        cache_out = self.reshape_and_cache(key, value, key_cache, value_cache, slot_mapping)
+        cache_out = self.reshape_and_cache(
+            key, value, key_cache, value_cache, slot_mapping)
         query = ops.depend(query, cache_out)
         if num_prefill_tokens > 0:
-            output = self._run_prefill_forward(query, key, value, attn_mask, batch_valid_length, batch_valid_length)
+            output = self._run_prefill_forward(
+                query, key, value, attn_mask, batch_valid_length, batch_valid_length)
         if num_decode_tokens > 0:
-            output = self._run_decode_forward(query, key_cache, value_cache, block_tables, context_lens)
+            output = self._run_decode_forward(
+                query, key_cache, value_cache, block_tables, context_lens)
         return output
 
     def _run_prefill_forward(
-        self,
-        query: Tensor,
-        key: Tensor,
-        value: Tensor,
-        attn_mask: Tensor,
-        actual_seq_qlen: Tuple[int],
-        actual_seq_kvlen: Tuple[int],
+            self,
+            query: Tensor,
+            key: Tensor,
+            value: Tensor,
+            attn_mask: Tensor,
+            actual_seq_qlen: Tuple[int],
+            actual_seq_kvlen: Tuple[int],
     ) -> Tensor:
         """Prefill with FlashAttention.
 
@@ -219,12 +214,12 @@ class Attention(nn.Cell):
         return output
 
     def _run_decode_forward(
-        self,
-        query: Tensor,
-        key_cache: Tensor,
-        value_cache: Tensor,
-        block_tables: Tensor,
-        context_lens: Tensor,
+            self,
+            query: Tensor,
+            key_cache: Tensor,
+            value_cache: Tensor,
+            block_tables: Tensor,
+            context_lens: Tensor,
     ) -> Tensor:
         """Decode with PagedAttention.
 
@@ -235,5 +230,10 @@ class Attention(nn.Cell):
             block_tables: shape = [block_size, num_block]
             context_lens: shape = [batch_size, ]
         """
-        output = self.paged_attention(query, key_cache, value_cache, block_tables, context_lens)
+        output = self.paged_attention(
+            query,
+            key_cache,
+            value_cache,
+            block_tables,
+            context_lens)
         return output

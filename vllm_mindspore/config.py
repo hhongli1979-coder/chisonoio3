@@ -20,11 +20,12 @@ from vllm_mindspore.utils import is_mindformers_model_backend
 
 def get_head_size(self) -> int:
     if hasattr(self.hf_text_config, "model_type") and (
-        self.hf_text_config.model_type in ("deepseek_v2", "deepseek_v3")
+            self.hf_text_config.model_type in ("deepseek_v2", "deepseek_v3")
     ):
 
         if is_mindformers_model_backend():
-            qk_rope_head_dim = getattr(self.hf_text_config, "qk_rope_head_dim", 0)
+            qk_rope_head_dim = getattr(
+                self.hf_text_config, "qk_rope_head_dim", 0)
             return self.hf_text_config.kv_lora_rank + qk_rope_head_dim
 
         # FlashAttention supports only head_size 32, 64, 128, 256,
@@ -39,6 +40,7 @@ def get_head_size(self) -> int:
     # FIXME(woosuk): This may not be true for all models.
     return self.hf_text_config.hidden_size // self.hf_text_config.num_attention_heads
 
+
 def _verify_quantization(self) -> None:
-    # Donnot verify now.
+    # Do not verify now.
     return

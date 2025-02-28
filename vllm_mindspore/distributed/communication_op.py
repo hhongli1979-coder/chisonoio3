@@ -1,11 +1,8 @@
-
-
 # 该文件实现底层通信接口， 要求动静统一， 最后才可以在网络中入图。
 # 不要去照搬mindspeed的， 因为训练当中包含太多的特性， 推理只需要非常简单的通信，可以提升性能。
 
 from typing import Any, Dict, Optional, Union
 
-import mindspore as ms
 from mindspore import Tensor, nn, ops
 from mindspore.communication.comm_func import (all_gather_into_tensor,
                                                all_reduce, broadcast,
@@ -23,8 +20,7 @@ def tensor_model_parallel_all_reduce(input_: Tensor) -> Tensor:
     return output
 
 
-def tensor_model_parallel_all_gather(input_: Tensor,
-                                     dim: int = -1) -> Tensor:
+def tensor_model_parallel_all_gather(input_: Tensor, dim: int = -1) -> Tensor:
     if get_tensor_model_parallel_world_size() == 1:
         return input_
     """All-gather the input tensor across model parallel group."""
@@ -34,18 +30,17 @@ def tensor_model_parallel_all_gather(input_: Tensor,
         # Convert negative dim to positive.
         dim += len(input_size)
     # Reshape
-    output_tensor = output_tensor.reshape((world_size, ) + input_size)
+    output_tensor = output_tensor.reshape((world_size,) + input_size)
     output_tensor = output_tensor.movedim(0, dim)
-    output_tensor = output_tensor.reshape(input_size[:dim] +
-                                          (world_size *
-                                           input_size[dim], ) +
-                                          input_size[dim + 1:])
+    output_tensor = output_tensor.reshape(
+        input_size[:dim] + (world_size * input_size[dim],) + input_size[dim + 1:]
+    )
     return output
 
 
-def tensor_model_parallel_gather(input_: Tensor,
-                                 dst: int = 0,
-                                 dim: int = -1) -> Optional[Tensor]:
+def tensor_model_parallel_gather(
+        input_: Tensor, dst: int = 0, dim: int = -1
+) -> Optional[Tensor]:
     if get_tensor_model_parallel_world_size() == 1:
         return input_
     """Gather the input tensor across model parallel group."""
@@ -69,9 +64,8 @@ def broadcast_tensor(tensor, src: int = 0):
     return broadcast(tensor, src, group=get_world_group())
 
 
-def broadcast_tensor_dict(tensor_dict: Optional[Dict[Any, Union[Tensor,
-                                                                Any]]] = None,
-                          src: int = 0):
+def broadcast_tensor_dict(
+        tensor_dict: Optional[Dict[Any, Union[Tensor, Any]]] = None, src: int = 0):
     ...
     # if not torch.distributed.is_initialized():
     #     return tensor_dict
@@ -105,7 +99,7 @@ class ReduceFromModelParallelRegion(nn.Cell):
 
 
 class GatherFromModelParallelRegion(nn.Cell):
-    "Gather the input from model parallel region and concatinate."
+    "Gather the input from model parallel region and concatenate."
 
     def __init__(self):
         super().__init__()
@@ -114,14 +108,15 @@ class GatherFromModelParallelRegion(nn.Cell):
         if self.world_size > 1:
             self.tp_group = get_tp_group().device_group._name
 
-    def construct(self,
-                  input_: Tensor,
-                  dst: int = 0,
-                  dim: int = -1) -> Optional[Tensor]:
+    def construct(
+            self, input_: Tensor, dst: int = 0, dim: int = -1
+    ) -> Optional[Tensor]:
         # Size and dimension.
         if self.world_size == 1:
             return input_
-        output = ops.CollectiveGather(dest_rank=dst, group=self.tp_group)(input_.transpose(2, 1, 0))
+        output = ops.CollectiveGather(dest_rank=dst, group=self.tp_group)(
+            input_.transpose(2, 1, 0)
+        )
         if self.tp_rank != dst:
             return ops.depend(ops.zeros_like(input_), output)
         return output.transpose(2, 1, 0)

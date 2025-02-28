@@ -18,12 +18,15 @@
 
 from setuptools_scm import get_version
 
-
 try:
     __version__ = get_version()
 except Exception as e:
     import warnings
 
-    warnings.warn("Failed to read version:\n%s" % str(e), RuntimeWarning, stacklevel=2)
+    warnings.warn(
+        "Failed to read version:\n%s" %
+        str(e),
+        RuntimeWarning,
+        stacklevel=2)
 
     __version__ = "dev"

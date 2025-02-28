@@ -15,23 +15,31 @@
 # limitations under the License.
 # ============================================================================
 
-from abc import abstractmethod
-from typing import Iterable, List, Optional, Set, Tuple, Union, Dict
+"""
+model_base
+"""
 
+from abc import abstractmethod
+from typing import Dict, Iterable, List, Optional, Set, Tuple, Union
+
+from mindspore import Tensor
+from mindspore import dtype as mstype
+from mindspore import mutable, nn
 from vllm.attention import AttentionMetadata
 from vllm.config import VllmConfig
 from vllm.model_executor.layers.sampler import SamplerOutput
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.sequence import IntermediateTensors
 
-from mindspore import Tensor, nn, mutable
-from mindspore import dtype as mstype
-
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
 
 class MsModelBase():
-    def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
+    """
+    MsModelBase
+    """
+
+    def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:  # pylint: disable=unused-argument
         super(MsModelBase, self).__init__()
         config = vllm_config.model_config.hf_config
         lora_config = vllm_config.lora_config
@@ -62,6 +70,11 @@ class MsModelBase():
                 yield par_name, par
 
     def get_params_dict(self):
+        """
+
+        Returns:
+
+        """
         self._check_modules_valid()
 
         params_dict = dict()
@@ -76,10 +89,8 @@ class MsModelBase():
 
         return params_dict
 
-    def named_modules(self, remove_duplicate: bool = True):
+    def named_modules(self, _remove_duplicate: bool = True):
         self._check_modules_valid()
-
-        res_modules = set()
         for name, module in self.modules_dict.items():
             for module_name, sub_module in module.cells_and_names():
                 if name != "self":
@@ -98,13 +109,13 @@ class MsModelBase():
         return self
 
     def __call__(
-        self,
-        input_ids: Tensor,
-        positions: Tensor,
-        kv_caches: List[Tensor],
-        attn_metadata: AttentionMetadata,
-        intermediate_tensors: Optional[IntermediateTensors] = None,
-        inputs_embeds: Optional[Tensor] = None,
+            self,
+            input_ids: Tensor,
+            positions: Tensor,
+            kv_caches: List[Tensor],
+            attn_metadata: AttentionMetadata,
+            intermediate_tensors: Optional[IntermediateTensors] = None,
+            inputs_embeds: Optional[Tensor] = None,
     ) -> Union[Tensor, IntermediateTensors]:
         return self.forward(
             input_ids,
@@ -116,17 +127,20 @@ class MsModelBase():
         )
 
     def forward(
-        self,
-        input_ids: Tensor,
-        positions: Tensor,
-        kv_caches: List[Tensor],
-        attn_metadata: AttentionMetadata,
-        intermediate_tensors: Optional[IntermediateTensors] = None,
-        inputs_embeds: Optional[Tensor] = None,
+            self,
+            input_ids: Tensor,
+            positions: Tensor,
+            kv_caches: List[Tensor],
+            attn_metadata: AttentionMetadata,
+            intermediate_tensors: Optional[IntermediateTensors] = None,
+            inputs_embeds: Optional[Tensor] = None,
     ) -> Union[Tensor, IntermediateTensors]:
         raise NotImplementedError
 
     def set_model_inputs(self):
+        """
+        set_model_inputs
+        """
         dyn_input_ids = Tensor(shape=[None, None], dtype=mstype.int64)
         dyn_position_ids = Tensor(shape=[None], dtype=mstype.int64)
 
@@ -141,8 +155,14 @@ class MsModelBase():
 
         num_layers = self.model_config.get_num_layers(self.parallel_config)
 
-        dyn_key_cache = mutable(Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype))
-        dyn_value_cache = mutable(Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype))
+        dyn_key_cache = mutable(
+            Tensor(
+                shape=kv_cache_shape,
+                dtype=kv_cache_dtype))
+        dyn_value_cache = mutable(
+            Tensor(
+                shape=kv_cache_shape,
+                dtype=kv_cache_dtype))
         dyn_kv_cache = mutable((dyn_key_cache, dyn_value_cache))
         dyn_kv_caches = mutable([dyn_kv_cache for _ in range(num_layers)])
 
@@ -171,20 +191,22 @@ class MsModelBase():
 
     @abstractmethod
     def compute_logits(
-        self,
-        hidden_states: Tensor,
-        sampling_metadata: SamplingMetadata,
+            self,
+            hidden_states: Tensor,
+            sampling_metadata: SamplingMetadata,
     ) -> Optional[Tensor]:
-        raise NotImplementedError("Function compute_logits should be Implemented!")
+        raise NotImplementedError(
+            "Function compute_logits should be Implemented!")
 
     @abstractmethod
     def sample(
-        self,
-        logits: Tensor,
-        sampling_metadata: SamplingMetadata,
+            self,
+            logits: Tensor,
+            sampling_metadata: SamplingMetadata,
     ) -> Optional[SamplerOutput]:
         raise NotImplementedError("Function sample should be Implemented!")
 
     @abstractmethod
     def load_weights(self, weights: Iterable[Tuple[str, Tensor]]) -> Set[str]:
-        raise NotImplementedError("Function load_weights should be Implemented!")
+        raise NotImplementedError(
+            "Function load_weights should be Implemented!")
