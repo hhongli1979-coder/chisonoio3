@@ -20,8 +20,6 @@ from typing import List
 
 from vllm.logger import init_logger
 
-logger = init_logger(__name__)
-
 from vllm_mindspore.utils import (
     MsKVCache,
     get_valid_dtype,
@@ -31,7 +29,10 @@ from vllm_mindspore.utils import (
 import mindspore as ms
 from mindspore import mutable
 
+logger = init_logger(__name__)
 
+
+# pylint: disable=W0613
 def create_block(shape, dtype, name=None, device=None):
     from mindspore.ops.function.array_func import empty as empty_tensor
 
@@ -39,11 +40,9 @@ def create_block(shape, dtype, name=None, device=None):
     return blocks
 
 
-def ms_allocate_kv_cache(
-    self,
-    num_blocks: int,
-    device: str,
-) -> List[MsKVCache]:
+def ms_allocate_kv_cache(self,
+                         num_blocks: int,
+                         device: str) -> List[MsKVCache]:
     """Allocates KV cache on the specified device."""
     kv_cache_shape = self.attn_backend.get_kv_cache_shape(
         num_blocks, self.block_size, self.num_kv_heads, self.head_size
@@ -52,14 +51,11 @@ def ms_allocate_kv_cache(
 
     self.dtype = get_valid_dtype(self.dtype)
 
-    # TODO(tronzhang): A shape with (2, ...) for a kv tensor cannot support in mindspore's tensor and block operation, so split it to two tensor.
     for _ in range(self.num_attention_layers):
         device_type = "CPU" if device == "cpu" else "Ascend"
         current_cache = []
-        for i in range(kv_cache_shape[0]):
-            cache_blocks = create_block(
-                kv_cache_shape[1:], self.dtype, device=device_type
-            )
+        for _ in range(kv_cache_shape[0]):
+            cache_blocks = create_block(kv_cache_shape[1:], self.dtype, device=device_type)
             current_cache.append(mutable(cache_blocks))
         kv_cache.append(mutable(tuple(current_cache)))
     return mutable(kv_cache)
@@ -67,26 +63,20 @@ def ms_allocate_kv_cache(
 
 def ms_swap_in(self, src_to_dst: ms.Tensor) -> None:
     for i in range(self.num_attention_layers):
-        self.attn_backend.swap_blocks(
-            self.cpu_cache[i], self.gpu_cache[i], src_to_dst, False
-        )
+        self.attn_backend.swap_blocks(self.cpu_cache[i], self.gpu_cache[i], src_to_dst, False)
 
 
 def ms_swap_out(self, src_to_dst: ms.Tensor) -> None:
     for i in range(self.num_attention_layers):
-        self.attn_backend.swap_blocks(
-            self.gpu_cache[i], self.cpu_cache[i], src_to_dst, True
-        )
+        self.attn_backend.swap_blocks(self.gpu_cache[i], self.cpu_cache[i], src_to_dst, True)
 
 
-def cache_engine_init(
-    self,
-    cache_config,
-    model_config,
-    parallel_config,
-    device_config,
-) -> None:
-
+def cache_engine_init(self,
+                      cache_config,
+                      model_config,
+                      parallel_config,
+                      device_config) -> None:
+    """cache_engine_init"""
     from vllm.utils import STR_DTYPE_TO_TORCH_DTYPE, LayerBlockType
     from vllm.attention import get_attn_backend
 
@@ -97,9 +87,7 @@ def cache_engine_init(
 
     self.head_size = model_config.get_head_size()
     # Models like Jamba, have mixed typed layers, E.g Mamba
-    self.num_attention_layers = model_config.get_num_layers_by_block_type(
-        parallel_config, LayerBlockType.attention
-    )
+    self.num_attention_layers = model_config.get_num_layers_by_block_type(parallel_config, LayerBlockType.attention)
     self.num_kv_heads = model_config.get_num_kv_heads(parallel_config)
 
     self.block_size = cache_config.block_size
@@ -115,27 +103,20 @@ def cache_engine_init(
     else:
         self.dtype = STR_DTYPE_TO_TORCH_DTYPE[cache_config.cache_dtype]
 
-    if (
-        is_mindformers_model_backend()
-        and hasattr(model_config.hf_text_config, "model_type")
-        and (model_config.hf_text_config.model_type in ("deepseek_v3",))
-    ):
-        is_mla = True
-    else:
-        is_mla = False
+    is_mla = (is_mindformers_model_backend()
+              and hasattr(model_config.hf_text_config, "model_type")
+              and (model_config.hf_text_config.model_type in ("deepseek_v3",)))
 
     # Get attention backend.
-    self.attn_backend = get_attn_backend(
-        self.head_size,
-        model_config.dtype,
-        cache_config.cache_dtype,
-        self.block_size,
-        model_config.is_attention_free,
-        use_mla=is_mla,
-    )
+    self.attn_backend = get_attn_backend(self.head_size,
+                                         model_config.dtype,
+                                         cache_config.cache_dtype,
+                                         self.block_size,
+                                         model_config.is_attention_free,
+                                         use_mla=is_mla)
 
     # Initialize the cache.
-    self.gpu_cache = self._allocate_kv_cache(
-        self.num_gpu_blocks, self.device_config.device_type
-    )
+    # pylint: disable=W0212
+    self.gpu_cache = self._allocate_kv_cache(self.num_gpu_blocks, self.device_config.device_type)
+    # pylint: disable=W0212
     self.cpu_cache = self._allocate_kv_cache(self.num_cpu_blocks, "cpu")

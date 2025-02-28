@@ -20,12 +20,12 @@ import copy
 import enum
 from abc import ABC, abstractmethod
 from array import array
-from collections import defaultdict
-from dataclasses import dataclass, field
+
+from dataclasses import dataclass
 from functools import reduce
-from typing import Any, Callable, DefaultDict, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional
 from typing import Sequence as GenericSequence
-from typing import Set, Tuple, Union
+from typing import Tuple, Union
 
 import msgspec
 import torch
@@ -35,7 +35,7 @@ from vllm.lora.request import LoRARequest
 from vllm.multimodal import MultiModalDataDict, MultiModalPlaceholderDict
 from vllm.pooling_params import PoolingParams
 from vllm.prompt_adapter.request import PromptAdapterRequest
-from vllm.sampling_params import RequestOutputKind, SamplingParams
+from vllm.sampling_params import SamplingParams
 
 VLLM_TOKEN_ID_ARRAY_TYPE = "l"
 
@@ -89,6 +89,11 @@ class SequenceStatus(enum.IntEnum):
 
     @staticmethod
     def get_finished_reason(status: "SequenceStatus") -> Union[str, None]:
+        """
+
+        :param status:
+        :return:
+        """
         if status == SequenceStatus.FINISHED_STOPPED:
             finish_reason = "stop"
         elif status == SequenceStatus.FINISHED_LENGTH_CAPPED:
@@ -139,10 +144,9 @@ class RequestMetrics:
     model_execute_time: Optional[float] = None
 
 
-class SequenceDataDelta(
-        msgspec.Struct,
-        array_like=True,  # type: ignore[call-arg]
-        omit_defaults=True):  # type: ignore[call-arg]
+class SequenceDataDelta(msgspec.Struct,
+                        array_like=True,  # type: ignore[call-arg]
+                        omit_defaults=True):  # type: ignore[call-arg]
     """Delta SequenceData to send to workers per step."""
     # A new token to be appended to existing SequenceData.
     new_output_token_ids: List[int]
@@ -176,8 +180,7 @@ class SequenceData(msgspec.Struct,
 
     ### The below fields should not be passed as an argument ###
     _cumulative_logprob: float = 0.0
-    _prompt_token_ids_tuple: Tuple[int,
-                                   ...] = msgspec.field(default_factory=tuple)
+    _prompt_token_ids_tuple: Tuple[int, ...] = msgspec.field(default_factory=tuple)
     # The number of tokens that are computed (that run against the model).
     _num_computed_tokens: int = 0
     # The number of tokens with prefix cache hit.
@@ -202,7 +205,7 @@ class SequenceData(msgspec.Struct,
         Each tuple represents one token sequence, expressed in the form
         :code:`(token_id, count)`.
         """
-        if len(token_counts) == 0:
+        if not token_counts:
             return SequenceData.from_seqs([])
 
         prompt_token_ids_arr = reduce(
@@ -213,10 +216,8 @@ class SequenceData(msgspec.Struct,
         return SequenceData(prompt_token_ids_arr)
 
     @staticmethod
-    def from_seqs(
-        prompt_token_ids: GenericSequence[int],
-        output_token_ids: Optional[GenericSequence[int]] = None,
-    ) -> "SequenceData":
+    def from_seqs(prompt_token_ids: GenericSequence[int], output_token_ids: Optional[GenericSequence[int]] = None,
+                  ) -> "SequenceData":
         """
         Construct a :class:`SequenceData` instance from prompt and output
         token sequences.
@@ -322,8 +323,7 @@ class SequenceData(msgspec.Struct,
         if num_tokens > prompt_length:
             return (self._prompt_token_ids_tuple,
                     tuple(self._output_token_ids[:num_tokens - prompt_length]))
-        else:
-            return (self._prompt_token_ids_tuple[:num_tokens], None)
+        return self._prompt_token_ids_tuple[:num_tokens], None
 
     def get_num_computed_tokens(self) -> int:
         """Return the number of prefill tokens that are already computed."""
@@ -418,13 +418,13 @@ class Sequence:
     """
 
     def __init__(
-        self,
-        seq_id: int,
-        inputs: SingletonInputs,
-        block_size: int,
-        eos_token_id: Optional[int] = None,
-        lora_request: Optional[LoRARequest] = None,
-        prompt_adapter_request: Optional[PromptAdapterRequest] = None,
+            self,
+            seq_id: int,
+            inputs: SingletonInputs,
+            block_size: int,
+            eos_token_id: Optional[int] = None,
+            lora_request: Optional[LoRARequest] = None,
+            prompt_adapter_request: Optional[PromptAdapterRequest] = None,
     ) -> None:
         self.seq_id = seq_id
         self.inputs = SingletonInputsAdapter(inputs)
@@ -489,7 +489,7 @@ class Sequence:
     @property
     def prompt_adapter_id(self) -> int:
         return self.prompt_adapter_request.prompt_adapter_id \
-                        if self.prompt_adapter_request else 0
+            if self.prompt_adapter_request else 0
 
     def get_output_text_to_return(self, buffer_length: int,
                                   delta: bool) -> str:
@@ -527,11 +527,13 @@ class Sequence:
         if num_new_tokens == 1:
             # Optimization for single decode token case
             # (which is what we have most of the time)
+            # pylint: disable=W0212
             return self.data._cached_all_token_ids[-1]
 
         if num_new_tokens == 0:
             return []
 
+        #pylint: disable=W0212
         return self.data._cached_all_token_ids[-num_new_tokens:]
 
     def hash_of_block(self, logical_idx: int) -> int:
@@ -564,8 +566,7 @@ class Sequence:
         """Reset the sequence states for recomputation."""
         self.data.reset_state_for_recompute()
 
-    def append_token_id(self, token_id: int, logprobs: Dict[int,
-                                                            Logprob]) -> None:
+    def append_token_id(self, token_id: int, logprobs: Dict[int, Logprob]) -> None:
         assert token_id in logprobs
         self.output_logprobs.append(logprobs)
         self.data.append_token_id(token_id, logprobs[token_id].logprob)
@@ -658,18 +659,18 @@ class SequenceGroup:
     """
 
     def __init__(
-        self,
-        request_id: str,
-        seqs: List[Sequence],
-        arrival_time: float,
-        sampling_params: Optional[SamplingParams] = None,
-        lora_request: Optional[LoRARequest] = None,
-        pooling_params: Optional[PoolingParams] = None,
-        pooled_data: Optional[torch.Tensor] = None,
-        encoder_seq: Optional[Sequence] = None,
-        trace_headers: Optional[Mapping[str, str]] = None,
-        prompt_adapter_request: Optional[PromptAdapterRequest] = None,
-        priority: int = 0,
+            self,
+            request_id: str,
+            seqs: List[Sequence],
+            arrival_time: float,
+            sampling_params: Optional[SamplingParams] = None,
+            lora_request: Optional[LoRARequest] = None,
+            pooling_params: Optional[PoolingParams] = None,
+            pooled_data: Optional[torch.Tensor] = None,
+            encoder_seq: Optional[Sequence] = None,
+            trace_headers: Optional[Mapping[str, str]] = None,
+            prompt_adapter_request: Optional[PromptAdapterRequest] = None,
+            priority: int = 0,
     ) -> None:
         self.request_id = request_id
         self.seqs = seqs
@@ -743,12 +744,12 @@ class SequenceGroup:
     @property
     def prompt_adapter_id(self) -> int:
         return self.prompt_adapter_request.prompt_adapter_id \
-                        if self.prompt_adapter_request else 0
+            if self.prompt_adapter_request else 0
 
     @property
     def prompt_adapter_num_virtual_tokens(self) -> int:
-        return self.prompt_adapter_request.prompt_adapter_num_virtual_tokens\
-                         if self.prompt_adapter_request else 0
+        return self.prompt_adapter_request.prompt_adapter_num_virtual_tokens \
+            if self.prompt_adapter_request else 0
 
     def init_multi_step(self, num_steps: int) -> None:
         self.state.num_steps = num_steps
@@ -758,6 +759,9 @@ class SequenceGroup:
                                              num_scheduler_steps: int,
                                              is_multi_step: bool,
                                              enable_chunking: bool) -> None:
+        """
+        Init multi-steps from lookahead slots.
+        """
 
         if not is_multi_step:
             self.init_multi_step(num_steps=num_scheduler_steps)
@@ -819,8 +823,8 @@ class SequenceGroup:
         return 0 if self.first_seq.is_finished() else 1
 
     def get_seqs(
-        self,
-        status: Optional[SequenceStatus] = None,
+            self,
+            status: Optional[SequenceStatus] = None,
     ) -> List[Sequence]:
         if status is None:
             return self.seqs
@@ -875,11 +879,10 @@ class SequenceGroup:
                 f"num_seqs={len(self.seqs)})")
 
 
-class SequenceGroupMetadataDelta(
-        msgspec.Struct,
-        tag=True,  # type: ignore[call-arg]
-        array_like=True,  # type: ignore[call-arg]
-        omit_defaults=True):  # type: ignore[call-arg]
+class SequenceGroupMetadataDelta(msgspec.Struct,
+                                 tag=True,  # type: ignore[call-arg]
+                                 array_like=True,  # type: ignore[call-arg]
+                                 omit_defaults=True):  # type: ignore[call-arg]
     """Delta of SequenceGroupMetadata.
 
     After sending the first SequenceGroupMetadata, vLLM scheduler
@@ -892,15 +895,15 @@ class SequenceGroupMetadataDelta(
     do_sample: bool = True
     token_chunk_size: Optional[int] = None
     computed_block_nums: Optional[List[int]] = None
+    # pylint: disable=W0108
     state: Optional[SequenceGroupState] = msgspec.field(
         default_factory=lambda: SequenceGroupState())
 
 
-class SequenceGroupMetadata(
-        msgspec.Struct,
-        tag=True,  # type: ignore[call-arg]
-        array_like=True,  # type: ignore[call-arg]
-        omit_defaults=True):  # type: ignore[call-arg]
+class SequenceGroupMetadata(msgspec.Struct,
+                            tag=True,  # type: ignore[call-arg]
+                            array_like=True,  # type: ignore[call-arg]
+                            omit_defaults=True):  # type: ignore[call-arg]
     """Metadata for a sequence group. Used to create `AttentionMetadata`.
 
     Args:
@@ -942,6 +945,7 @@ class SequenceGroupMetadata(
     pooling_params: Optional[PoolingParams] = None
     lora_request: Optional[LoRARequest] = None
     computed_block_nums: Optional[List[int]] = None
+    # pylint: disable=W0108
     state: Optional[SequenceGroupState] = msgspec.field(
         default_factory=lambda: SequenceGroupState())
     # "MultiModalDataDict" types. We have to use Any due to msgspec
@@ -977,12 +981,12 @@ class SequenceGroupMetadata(
     @property
     def prompt_adapter_id(self) -> int:
         return self.prompt_adapter_request.prompt_adapter_id \
-                        if self.prompt_adapter_request else 0
+            if self.prompt_adapter_request else 0
 
     @property
     def prompt_adapter_num_virtual_tokens(self) -> int:
         return self.prompt_adapter_request.prompt_adapter_num_virtual_tokens \
-                        if self.prompt_adapter_request else 0
+            if self.prompt_adapter_request else 0
 
     # Multi-Step Chunked-Prefill property
     @property
@@ -1000,8 +1004,8 @@ class SequenceGroupMetadata(
 
     def apply_delta(self,
                     sequence_group_metadata_delta: SequenceGroupMetadataDelta):
-        for id, delta in sequence_group_metadata_delta.seq_data_delta.items():
-            self.seq_data[id].apply_delta(delta)
+        for ind, delta in sequence_group_metadata_delta.seq_data_delta.items():
+            self.seq_data[ind].apply_delta(delta)
         assert self.request_id == sequence_group_metadata_delta.request_id
         self.block_tables = sequence_group_metadata_delta.block_tables
         self.token_chunk_size = sequence_group_metadata_delta.token_chunk_size
@@ -1011,14 +1015,13 @@ class SequenceGroupMetadata(
     def finish_step(self) -> None:
         assert self.state is not None
         assert self.state.current_step < self.state.num_steps, \
-            f"current step {self.state.current_step}, num_steps {self.state.num_steps}" # noqa
+            f"current step {self.state.current_step}, num_steps {self.state.num_steps}"  # noqa
         self.state.current_step += 1
 
 
-class SequenceOutput(
-        msgspec.Struct,
-        omit_defaults=True,  # type: ignore[call-arg]
-        array_like=True):  # type: ignore[call-arg]
+class SequenceOutput(msgspec.Struct,
+                     omit_defaults=True,  # type: ignore[call-arg]
+                     array_like=True):  # type: ignore[call-arg]
     """The model output associated with a sequence.
 
     Args:
