@@ -14,7 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-
+"""Model Runner"""
 from typing import List
 
 import torch
@@ -25,22 +25,21 @@ from vllm.sampling_params import SamplingParams
 from vllm.sequence import SequenceGroupMetadata
 from vllm_mindspore.utils import STR_DTYPE_TO_TENSOR_DTYPE
 
-from mindspore.common import dtype as mstype
-from mindspore import mutable, Tensor
+from mindspore import mutable
 
 logger = init_logger(__name__)
 
 LORA_WARMUP_RANK = 8
 
-
-def _get_cuda_graph_pad_size(
-    self, num_seqs: int, max_decode_seq_len: int, max_encoder_seq_len: int = 0
-) -> int:
+# pylint: disable=W0613
+def _get_cuda_graph_pad_size(self, num_seqs: int, max_decode_seq_len: int, max_encoder_seq_len: int = 0) -> int:
+    """get cuda_graph_pad_size"""
     # No need to use cuda graph for mindspore.
     return -1
 
 
 def profile_run(self) -> None:
+    """profile run"""
     # Enable top-k sampling to reflect the accurate memory usage.
     sampling_params = SamplingParams(top_p=0.99, top_k=self.vocab_size - 1)
     max_num_batched_tokens = self.scheduler_config.max_num_batched_tokens
@@ -56,11 +55,9 @@ def profile_run(self) -> None:
         with self.lora_manager.dummy_lora_cache():
             for idx in range(self.lora_config.max_loras):
                 lora_id = idx + 1
-                dummy_lora_request = LoRARequest(
-                    lora_name=f"warmup_{lora_id}",
-                    lora_int_id=lora_id,
-                    lora_path="/not/a/real/path",
-                )
+                dummy_lora_request = LoRARequest(lora_name=f"warmup_{lora_id}",
+                                                 lora_int_id=lora_id,
+                                                 lora_path="/not/a/real/path")
                 self.lora_manager.add_dummy_lora(dummy_lora_request,
                                                  rank=LORA_WARMUP_RANK)
                 dummy_lora_requests.append(dummy_lora_request)
@@ -83,8 +80,7 @@ def profile_run(self) -> None:
         self.model_config)
     if max_mm_tokens > 0:
         max_num_seqs_orig = max_num_seqs
-        max_num_seqs = min(max_num_seqs,
-                           max_num_batched_tokens // max_mm_tokens)
+        max_num_seqs = min(max_num_seqs, max_num_batched_tokens // max_mm_tokens)
         if max_num_seqs < 1:
             expr = (f"min({max_num_seqs_orig}, "
                     f"{max_num_batched_tokens} // {max_mm_tokens})")
@@ -99,22 +95,19 @@ def profile_run(self) -> None:
                    (group_id < max_num_batched_tokens % max_num_seqs))
         batch_size += seq_len
 
-        dummy_data = self.input_registry \
-            .dummy_data_for_profiling(self.model_config,
-                                      seq_len,
-                                      self.mm_registry)
+        dummy_data = self.input_registry.dummy_data_for_profiling(self.model_config,
+                                                                  seq_len,
+                                                                  self.mm_registry)
 
-        seq = SequenceGroupMetadata(
-            request_id=str(group_id),
-            is_prompt=True,
-            seq_data={group_id: dummy_data.seq_data},
-            sampling_params=sampling_params,
-            block_tables=None,
-            lora_request=dummy_lora_requests_per_seq[group_id]
-            if dummy_lora_requests_per_seq else None,
-            multi_modal_data=dummy_data.multi_modal_data,
-            multi_modal_placeholders=dummy_data.multi_modal_placeholders,
-        )
+        seq = SequenceGroupMetadata(request_id=str(group_id),
+                                    is_prompt=True,
+                                    seq_data={group_id: dummy_data.seq_data},
+                                    sampling_params=sampling_params,
+                                    block_tables=None,
+                                    lora_request=dummy_lora_requests_per_seq[group_id]
+                                    if dummy_lora_requests_per_seq else None,
+                                    multi_modal_data=dummy_data.multi_modal_data,
+                                    multi_modal_placeholders=dummy_data.multi_modal_placeholders)
         seqs.append(seq)
 
     # Run the model with the dummy inputs.
@@ -127,7 +120,6 @@ def profile_run(self) -> None:
     # multiplying the list, to avoid Dynamo from treating them as
     # tensor aliasing.
 
-    # TODO(tronzhang): MindSpore's tensor view is limit now, delete this whole funtion patching latter.
     kv_cache_dtype = self.model_config.dtype if self.cache_config.cache_dtype == "auto" \
         else self.cache_config.cache_dtype
     kv_cache_dtype = STR_DTYPE_TO_TENSOR_DTYPE[kv_cache_dtype]
@@ -147,11 +139,9 @@ def profile_run(self) -> None:
         seqs, finished_requests_ids=finished_requests_ids)
     intermediate_tensors = None
     if not get_pp_group().is_first_rank:
-        intermediate_tensors = self.model.make_empty_intermediate_tensors(
-            batch_size=batch_size,
-            dtype=self.model_config.dtype,
-            device=self.device)
+        intermediate_tensors = self.model.make_empty_intermediate_tensors(batch_size=batch_size,
+                                                                          dtype=self.model_config.dtype,
+                                                                          device=self.device)
 
     self.execute_model(model_input, kv_caches, intermediate_tensors)
     torch.cuda.synchronize()
-    return
