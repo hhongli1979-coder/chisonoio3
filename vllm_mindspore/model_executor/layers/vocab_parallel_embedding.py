@@ -14,16 +14,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-
+"""Vocab Parallel Embedding."""
 from dataclasses import dataclass
-from typing import List, Optional, Sequence, Tuple
+from typing import List, Optional, Tuple
 
 from mindspore import Parameter, Tensor, mint, nn, ops
 from mindspore.common import dtype as mstype
 from mindspore.common.dtype import typing
+from mindspore import jit
+
 from vllm.distributed import (divide, get_tensor_model_parallel_rank,
-                              get_tensor_model_parallel_world_size,
-                              tensor_model_parallel_all_reduce,)
+                              get_tensor_model_parallel_world_size)
 from vllm.model_executor.layers.quantization.base_config import (
     QuantizationConfig)
 
@@ -31,16 +32,14 @@ from vllm_mindspore.model_executor.layers.quantization.base_config import (
     QuantizeMethodBase, method_has_implemented_embedding)
 from vllm_mindspore.model_executor.utils import set_weight_attrs
 from vllm_mindspore.distributed.communication_op import ReduceFromModelParallelRegion
-from mindspore import jit
 
 DEFAULT_VOCAB_PADDING_SIZE = 64
-
-# TODO(tronzhang): Most same as vllm's one, check latter...
 
 
 class UnquantizedEmbeddingMethod(QuantizeMethodBase):
     """Unquantized method for embeddings."""
 
+    # pylint: disable=W0221,W0613
     def create_weights(self, layer: nn.Cell,
                        input_size_per_partition: int,
                        output_partition_sizes: List[int], input_size: int,
@@ -61,10 +60,12 @@ class UnquantizedEmbeddingMethod(QuantizeMethodBase):
         self.gather = ops.Gather()
         self.bias_add = ops.Add()
 
+    # pylint: disable=W0221
     def apply(self,
               layer: nn.Cell,
               x: Tensor,
               bias: Optional[Tensor] = None) -> Tensor:
+        """apply."""
         output_shape = x.shape[:-1] + (self.output_size_per_partition,)
         x = x.reshape(-1, self.input_size_per_partition)
         x = self.matmul(x, layer.weight)
@@ -73,19 +74,20 @@ class UnquantizedEmbeddingMethod(QuantizeMethodBase):
         x = x.reshape(output_shape)
         return x
 
+    # pylint: disable=W0221
     def embedding(self, layer: nn.Cell,
                   input_: Tensor) -> Tensor:
+        """Embedding"""
         return self.gather(layer.weight, input_, 0)
 
 
-def get_masked_input_and_mask(
-    input_: Tensor,
-    org_vocab_start_index: int,
-    org_vocab_end_index: int,
-    num_org_vocab_padding: int,
-    added_vocab_start_index: int,
-    added_vocab_end_index: int,
-) -> Tuple[Tensor, Tensor]:
+def get_masked_input_and_mask(input_: Tensor,
+                              org_vocab_start_index: int,
+                              org_vocab_end_index: int,
+                              num_org_vocab_padding: int,
+                              added_vocab_start_index: int,
+                              added_vocab_end_index: int) -> Tuple[Tensor, Tensor]:
+    """get masked input and mask"""
     displaced_x = mint.sub(input_, org_vocab_start_index)
     down_truncated_x = mint.nn.functional.relu(displaced_x)
     truncated_x = mint.minimum(down_truncated_x, org_vocab_end_index)
@@ -95,10 +97,8 @@ def get_masked_input_and_mask(
     down_truncated_x = mint.nn.functional.relu(displaced_x)
     truncated_x = mint.minimum(down_truncated_x, added_vocab_end_index)
     added_vocab_mask = mint.eq(displaced_x, truncated_x)
-    added_offset = added_vocab_start_index - (
-        org_vocab_end_index - org_vocab_start_index) - num_org_vocab_padding
-    valid_offset = (org_vocab_start_index *
-                    org_vocab_mask) + (added_offset * added_vocab_mask)
+    added_offset = added_vocab_start_index - (org_vocab_end_index - org_vocab_start_index) - num_org_vocab_padding
+    valid_offset = (org_vocab_start_index * org_vocab_mask) + (added_offset * added_vocab_mask)
     vocab_mask = mint.logical_or(org_vocab_mask, added_vocab_mask)
     input_ = vocab_mask * (input_ - valid_offset)
     return input_, vocab_mask.expand_dims(-1)
@@ -109,21 +109,17 @@ def pad_vocab_size(vocab_size: int, pad_to: int = DEFAULT_VOCAB_PADDING_SIZE) ->
     return ((vocab_size + pad_to - 1) // pad_to) * pad_to
 
 
-def vocab_range_from_per_partition_vocab_size(
-    per_partition_vocab_size: int, rank: int, offset: int = 0
-) -> Sequence[int]:
+def vocab_range_from_per_partition_vocab_size(per_partition_vocab_size: int, rank: int, offset: int = 0):
+    """vocab_range_from_per_partition_vocab_size."""
     index_f = rank * per_partition_vocab_size
     index_l = index_f + per_partition_vocab_size
     return index_f + offset, index_l + offset
 
 
-def vocab_range_from_global_vocab_size(
-    global_vocab_size: int, rank: int, world_size: int, offset: int = 0
-) -> Sequence[int]:
+def vocab_range_from_global_vocab_size(global_vocab_size: int, rank: int, world_size: int, offset: int = 0):
+    """vocab_range_from_global_vocab_size."""
     per_partition_vocab_size = divide(global_vocab_size, world_size)
-    return vocab_range_from_per_partition_vocab_size(
-        per_partition_vocab_size, rank, offset=offset
-    )
+    return vocab_range_from_per_partition_vocab_size(per_partition_vocab_size, rank, offset=offset)
 
 
 @dataclass
@@ -169,6 +165,7 @@ class VocabParallelEmbeddingShardIndices:
         return self.num_org_elements_padded + self.num_added_elements_padded
 
     def __post_init__(self):
+        """__post_init__"""
         # sanity checks
         assert self.padded_org_vocab_start_index <= self.padded_org_vocab_end_index
         assert self.padded_added_vocab_start_index <= self.padded_added_vocab_end_index
@@ -186,16 +183,18 @@ class VocabParallelEmbeddingShardIndices:
 
 
 class VocabParallelEmbedding(nn.Cell):
-    def __init__(
-        self,
-        num_embeddings: int,
-        embedding_dim: int,
-        params_dtype: Optional[typing.Type] = None,
-        org_num_embeddings: Optional[int] = None,
-        padding_size: int = DEFAULT_VOCAB_PADDING_SIZE,
-        quant_config: Optional[QuantizationConfig] = None,
-        prefix: str = "",
-    ):
+    """
+    class Vocab Parallel Embedding
+    """
+
+    def __init__(self,
+                 num_embeddings: int,
+                 embedding_dim: int,
+                 params_dtype: Optional[typing.Type] = None,
+                 org_num_embeddings: Optional[int] = None,
+                 padding_size: int = DEFAULT_VOCAB_PADDING_SIZE,
+                 quant_config: Optional[QuantizationConfig] = None,
+                 prefix: str = ""):
         super().__init__()
         # Keep the input dimensions.
         tp_rank = get_tensor_model_parallel_rank()  # 获取tp并行的rank
@@ -204,22 +203,17 @@ class VocabParallelEmbedding(nn.Cell):
         self.padding_size = padding_size
         self.org_vocab_size = org_num_embeddings or num_embeddings
         num_added_embeddings = num_embeddings - self.org_vocab_size
-        self.org_vocab_size_padded = pad_vocab_size(
-            self.org_vocab_size, self.padding_size
-        )
-        self.num_embeddings_padded = pad_vocab_size(
-            self.org_vocab_size_padded + num_added_embeddings, self.padding_size
-        )
+        self.org_vocab_size_padded = pad_vocab_size(self.org_vocab_size, self.padding_size)
+        self.num_embeddings_padded = pad_vocab_size(self.org_vocab_size_padded + num_added_embeddings,
+                                                    self.padding_size)
         assert self.org_vocab_size_padded <= self.num_embeddings_padded
 
-        self.shard_indices = self._get_indices(
-            self.num_embeddings_padded,
-            self.org_vocab_size_padded,
-            self.num_embeddings,
-            self.org_vocab_size,
-            tp_rank,
-            self.tp_size,
-        )
+        self.shard_indices = self._get_indices(self.num_embeddings_padded,
+                                               self.org_vocab_size_padded,
+                                               self.num_embeddings,
+                                               self.org_vocab_size,
+                                               tp_rank,
+                                               self.tp_size)
 
         self.embedding_dim = embedding_dim
 
@@ -232,7 +226,7 @@ class VocabParallelEmbedding(nn.Cell):
         # If we are making an embedding layer, then our quantization linear
         # method must implement the embedding operation. If we are another
         # layer type like ParallelLMHead, this is not important.
-        is_embedding_layer = type(self.__class__) is VocabParallelEmbedding
+        is_embedding_layer = isinstance(self.__class__, VocabParallelEmbedding)
         linear_method_implements_embedding = method_has_implemented_embedding(
             type(linear_method)
         )
@@ -248,45 +242,35 @@ class VocabParallelEmbedding(nn.Cell):
             params_dtype = mstype.float16
         # Divide the weight matrix along the vocaburaly dimension.
         self.num_added_embeddings = self.num_embeddings - self.org_vocab_size
-        self.num_embeddings_per_partition = divide(
-            self.num_embeddings_padded, self.tp_size
-        )
-        assert (
-            self.shard_indices.num_elements_padded == self.num_embeddings_per_partition
-        )
+        self.num_embeddings_per_partition = divide(self.num_embeddings_padded, self.tp_size)
+        assert self.shard_indices.num_elements_padded == self.num_embeddings_per_partition
         self.num_org_embeddings_per_partition = (
-            self.shard_indices.org_vocab_end_index
-            - self.shard_indices.org_vocab_start_index
-        )
+            self.shard_indices.org_vocab_end_index - self.shard_indices.org_vocab_start_index)
         self.num_added_embeddings_per_partition = (
-            self.shard_indices.added_vocab_end_index
-            - self.shard_indices.added_vocab_start_index
-        )
+            self.shard_indices.added_vocab_end_index - self.shard_indices.added_vocab_start_index)
 
-        self.linear_method.create_weights(
-            self,
-            self.embedding_dim,
-            [self.num_embeddings_per_partition],
-            self.embedding_dim,
-            self.num_embeddings_padded,
-            params_dtype=params_dtype,
-            weight_loader=self.weight_loader,
-        )
+        self.linear_method.create_weights(self,
+                                          self.embedding_dim,
+                                          [self.num_embeddings_per_partition],
+                                          self.embedding_dim,
+                                          self.num_embeddings_padded,
+                                          params_dtype=params_dtype,
+                                          weight_loader=self.weight_loader)
         self.tensor_model_parallel_all_reduce = ReduceFromModelParallelRegion()
 
     @classmethod
-    def _get_indices(
-        cls,
-        vocab_size_padded: int,
-        org_vocab_size_padded: int,
-        vocab_size: int,
-        org_vocab_size: int,
-        tp_rank: int,
-        tp_size: int,
-    ) -> VocabParallelEmbeddingShardIndices:
-        """Get start and end indices for vocab parallel embedding, following the
+    def _get_indices(cls,
+                     vocab_size_padded: int,
+                     org_vocab_size_padded: int,
+                     vocab_size: int,
+                     org_vocab_size: int,
+                     tp_rank: int,
+                     tp_size: int) -> VocabParallelEmbeddingShardIndices:
+        """
+        Get start and end indices for vocab parallel embedding, following the
         layout outlined in the class docstring, based on the given tp_rank and
-        tp_size."""
+        tp_size.
+        """
         num_added_embeddings_padded = vocab_size_padded - org_vocab_size_padded
         padded_org_vocab_start_index, padded_org_vocab_end_index = (
             vocab_range_from_global_vocab_size(org_vocab_size_padded, tp_rank, tp_size)
@@ -301,29 +285,26 @@ class VocabParallelEmbedding(nn.Cell):
         org_vocab_end_index = min(padded_org_vocab_end_index, org_vocab_size)
         added_vocab_start_index = min(padded_added_vocab_start_index, vocab_size)
         added_vocab_end_index = min(padded_added_vocab_end_index, vocab_size)
-        return VocabParallelEmbeddingShardIndices(
-            padded_org_vocab_start_index,
-            padded_org_vocab_end_index,
-            padded_added_vocab_start_index,
-            padded_added_vocab_end_index,
-            org_vocab_start_index,
-            org_vocab_end_index,
-            added_vocab_start_index,
-            added_vocab_end_index,
-        )
+        return VocabParallelEmbeddingShardIndices(padded_org_vocab_start_index,
+                                                  padded_org_vocab_end_index,
+                                                  padded_added_vocab_start_index,
+                                                  padded_added_vocab_end_index,
+                                                  org_vocab_start_index,
+                                                  org_vocab_end_index,
+                                                  added_vocab_start_index,
+                                                  added_vocab_end_index)
 
     @jit
     def construct(self, input_):
+        """construct"""
         if self.tp_size > 1:
             # Build the mask.
-            masked_input, input_mask = get_masked_input_and_mask(
-                input_,
-                self.shard_indices.org_vocab_start_index,
-                self.shard_indices.org_vocab_end_index,
-                self.shard_indices.num_org_vocab_padding,
-                self.shard_indices.added_vocab_start_index,
-                self.shard_indices.added_vocab_end_index
-            )
+            masked_input, input_mask = get_masked_input_and_mask(input_,
+                                                                 self.shard_indices.org_vocab_start_index,
+                                                                 self.shard_indices.org_vocab_end_index,
+                                                                 self.shard_indices.num_org_vocab_padding,
+                                                                 self.shard_indices.added_vocab_start_index,
+                                                                 self.shard_indices.added_vocab_end_index)
         else:
             masked_input, input_mask = input_, None
         # Get the embeddings.
@@ -336,6 +317,7 @@ class VocabParallelEmbedding(nn.Cell):
         return output
 
     def weight_loader(self, param: Parameter, loaded_weight: Tensor):
+        """weight loader"""
         output_dim = getattr(param, "output_dim", None)
 
         # If parameter does not have output dim, then it should
@@ -379,38 +361,30 @@ class ParallelLMHead(VocabParallelEmbedding):
         padding_size: padding size for the vocabulary.
     """
 
-    def __init__(
-        self,
-        num_embeddings: int,
-        embedding_dim: int,
-        bias: bool = False,
-        params_dtype=None,
-        org_num_embeddings: Optional[int] = None,
-        padding_size: int = DEFAULT_VOCAB_PADDING_SIZE,
-        quant_config=None,
-        prefix: str = "",
-    ):
-        super().__init__(
-            num_embeddings,
-            embedding_dim,
-            params_dtype,
-            org_num_embeddings,
-            padding_size,
-            quant_config,
-            prefix,
-        )
+    def __init__(self,
+                 num_embeddings: int,
+                 embedding_dim: int,
+                 bias: bool = False,
+                 params_dtype=None,
+                 org_num_embeddings: Optional[int] = None,
+                 padding_size: int = DEFAULT_VOCAB_PADDING_SIZE,
+                 quant_config=None,
+                 prefix: str = ""):
+        super().__init__(num_embeddings,
+                         embedding_dim,
+                         params_dtype,
+                         org_num_embeddings,
+                         padding_size,
+                         quant_config,
+                         prefix)
         self.quant_config = quant_config
         if bias:
-            self.bias = Parameter(
-                mint.zeros(self.num_embeddings_per_partition, dtype=params_dtype)
-            )
-            set_weight_attrs(
-                self.bias,
-                {
-                    "output_dim": 0,
-                    "weight_loader": self.weight_loader,
-                },
-            )
+            self.bias = Parameter(mint.zeros(self.num_embeddings_per_partition, dtype=params_dtype))
+            set_weight_attrs(self.bias,
+                             {
+                                 "output_dim": 0,
+                                 "weight_loader": self.weight_loader,
+                             })
         else:
             # self.register_parameter("bias", None)
             self.bias = None
@@ -420,10 +394,9 @@ class ParallelLMHead(VocabParallelEmbedding):
         # GGUF quantized embed_tokens.
         if self.quant_config and self.quant_config.get_name() == "gguf":
             return embed_tokens
-        else:
-            # self.weight = embed_tokens.weight
-            self.weight.set_data(embed_tokens.weight)
-            return self
+        # self.weight = embed_tokens.weight
+        self.weight.set_data(embed_tokens.weight)
+        return self
 
     def forward(self, input_):
         del input_
