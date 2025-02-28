@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 
 class MsAttentionState(AttentionState):
+    """Get attention-specific input buffers for CUDA graph capture."""
 
     def __init__(self, runner: "ModelRunnerBase"):
         self.runner = runner
@@ -41,7 +42,7 @@ class MsAttentionState(AttentionState):
         ...
 
     @contextmanager
-    def graph_capture(self, max_batch_size: int):
+    def graph_capture(self, _max_batch_size: int):
         """Context manager used when capturing CUDA graphs."""
         yield
 

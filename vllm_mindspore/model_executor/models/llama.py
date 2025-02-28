@@ -18,18 +18,12 @@
 from typing import (TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Set,
                     Tuple, Type, Union)
 
-if TYPE_CHECKING:
-    from transformers import LlamaConfig
-else:
-    LlamaConfig = None
-
 from mindspore import Tensor
 from mindspore import dtype as mstype
 from mindspore import jit, mint, nn
 from vllm.distributed import get_pp_group, get_tensor_model_parallel_world_size
 from vllm.model_executor.models.interfaces import SupportsPP
 from vllm.sequence import IntermediateTensors
-
 from vllm_mindspore.attention import Attention
 from vllm_mindspore.model_executor.layers.activation import SiluAndMul
 from vllm_mindspore.model_executor.layers.layernorm import RMSNorm
@@ -48,6 +42,10 @@ from vllm_mindspore.model_executor.models.utils import (
     make_empty_intermediate_tensors_factory, make_layers, maybe_prefix)
 from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
 
+if TYPE_CHECKING:
+    from transformers import LlamaConfig
+else:
+    LlamaConfig = None
 
 def default_weight_loader(param, loaded_weight) -> None:
     param.set_data(loaded_weight)
