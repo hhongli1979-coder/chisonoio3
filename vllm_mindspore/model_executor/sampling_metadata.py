@@ -1,24 +1,23 @@
-#!/usr/bin/env python3
-# encoding: utf-8
-# Copyright 2025 Huawei Technologies Co., Ltd
+# Copyright 2024 The vLLM team.
+# Copyright 2024 Microsoft and the HuggingFace Inc. team. All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-# http://www.apache.org/licenses/LICENSE-2.0
+#    http://wwww.apache.org/licenses/LICENSE-2.0
 #
-# Unless required by applicable law or agreed to in writing, software
+# Unless required by application law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""Sampling metadata"""
 
 from array import array
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
-
 
 from vllm.sampling_params import SamplingParams, SamplingType
 from vllm.sequence import VLLM_TOKEN_ID_ARRAY_TYPE, SequenceData, SequenceGroupMetadata
@@ -28,23 +27,22 @@ from vllm.utils import (
     is_pin_memory_available,
     make_tensor_with_pad,
 )
-
-_SAMPLING_EPS = 1e-5
-
 from mindspore import Tensor
 import mindspore as ms
 
-# TODO(tronzhang): use vllm's SequenceGroupToSample. (now for tensor create pin/device and tensor.to)
+_SAMPLING_EPS = 1e-5
 
 
 @dataclass
 class SequenceGroupToSample:
+    """
     # |---------- N-1 iteration --------|
     # |---------------- N iteration ---------------------|
     # |- tokenA -|......................|-- newTokens ---|
     # |---------- context_len ----------|
     # |-------------------- seq_len ----------------------|
     #                                   |-- query_len ---|
+    """
 
     # Sequence ids for the sequence group in a previous step.
     seq_ids: List[int]
@@ -75,7 +73,7 @@ class SequenceGroupToSample:
         return len(self.sample_indices) > 0
 
     def __post_init__(self):
-        if len(self.prompt_logprob_indices) > 0:
+        if not self.prompt_logprob_indices:
             assert self.sampling_params.prompt_logprobs is not None
         if self.is_prompt:
             assert self.seq_len is not None
@@ -119,7 +117,7 @@ class SamplingMetadataCache:
 class SamplingMetadata:
     """Metadata for input sequences. Used in sampler.
 
-    The usage is as follow;
+    The usage is as followed;
     ```
     hidden_states = execute_model(...)
     logits = hidden_states[sampling_metadata.selected_token_indices]
@@ -147,18 +145,18 @@ class SamplingMetadata:
             serialization of token outputs.
         reuse_sampling_tensors: Indicates if we want to reuse sampling
             tensors that are part of the sampler forward pass. Currently,
-            it is mainly used for multi-step decode.
+            it is mainly used for multi-steps decode.
 
     """
 
     def __init__(
-        self,
-        seq_groups: List[SequenceGroupToSample],
-        selected_token_indices: Tensor,
-        categorized_sample_indices: Dict[SamplingType, Tensor],
-        num_prompts: int,
-        skip_sampler_cpu_output: bool = False,
-        reuse_sampling_tensors: bool = False,
+            self,
+            seq_groups: List[SequenceGroupToSample],
+            selected_token_indices: Tensor,
+            categorized_sample_indices: Dict[SamplingType, Tensor],
+            num_prompts: int,
+            skip_sampler_cpu_output: bool = False,
+            reuse_sampling_tensors: bool = False,
     ) -> None:
         self.seq_groups = seq_groups
         self.selected_token_indices = selected_token_indices
@@ -169,14 +167,28 @@ class SamplingMetadata:
 
     @staticmethod
     def prepare(
-        seq_group_metadata_list: List[SequenceGroupMetadata],
-        seq_lens: List[int],
-        query_lens: List[int],
-        device: str,
-        pin_memory: bool,
-        generators: Optional[Dict[str, ms.Generator]] = None,
-        cache: Optional[SamplingMetadataCache] = None,
+            seq_group_metadata_list: List[SequenceGroupMetadata],
+            seq_lens: List[int],
+            query_lens: List[int],
+            device: str,
+            pin_memory: bool,
+            generators: Optional[Dict[str, ms.Generator]] = None,
+            cache: Optional[SamplingMetadataCache] = None,
     ) -> "SamplingMetadata":
+        """
+
+        Args:
+            seq_group_metadata_list:
+            seq_lens:
+            query_lens:
+            device:
+            pin_memory:
+            generators:
+            cache:
+
+        Returns:
+
+        """
         (
             seq_groups,
             selected_token_indices,
@@ -219,12 +231,13 @@ class SamplingMetadata:
 
 
 def _prepare_seq_groups(
-    seq_group_metadata_list,  #: List[SequenceGroupMetadata],
-    seq_lens: List[int],
-    query_lens: List[int],
-    device: str,
-    generators: Optional[Dict[str, ms.Generator]] = None,
-    cache: Optional[SamplingMetadataCache] = None,
+        seq_group_metadata_list,  #: List[SequenceGroupMetadata],
+        seq_lens: List[int],
+        query_lens: List[int],
+        # pylint: disable=W0613
+        device: str,
+        generators: Optional[Dict[str, ms.Generator]] = None,
+        cache: Optional[SamplingMetadataCache] = None,
 ) -> Tuple[
     List[SequenceGroupToSample],
     List[int],
@@ -319,7 +332,7 @@ def _prepare_seq_groups(
             # Decode
             prompt_logprob_len = 0
             query_len = (
-                query_lens[i] if query_lens is not None and len(query_lens) > 0 else 1
+                query_lens[i] if query_lens is not None else 1
             )
             sample_len = len(seq_ids) * query_len if do_sample else 0
 
@@ -327,13 +340,13 @@ def _prepare_seq_groups(
                 generator = generators.get(seq_group_metadata.request_id)
 
         # Update indices to select from the model output.
-        """
-        This blocks computes selected_token_indices which is used in the
-        following way.
-
-        hidden_states = model(...)
-        logits = hidden_states[selected_token_indices]
-        """
+        # """
+        # This blocks computes selected_token_indices which is used in the
+        # following way.
+        #
+        # hidden_states = model(...)
+        # logits = hidden_states[selected_token_indices]
+        # """
 
         if sampling_params.prompt_logprobs is not None:
             selected_token_indices.extend(
@@ -347,17 +360,17 @@ def _prepare_seq_groups(
         model_output_idx += sample_len
 
         # We now find indices for logprob computation and sampling.
-        """
-        This block computes categorized_sample_indices which is used in the
-        following way.
-
-        hidden_states = model(...)
-        logits = hidden_states[selected_token_indices]
-        def sample(logits):
-           # Use categorized_sample_indices for sampling.
-           # prompt_logprob_indices to find prompt logprob indices.
-           # sample_indices to find sample indices.
-        """
+        # """
+        # This block computes categorized_sample_indices which is used in the
+        # following way.
+        #
+        # hidden_states = model(...)
+        # logits = hidden_states[selected_token_indices]
+        # def sample(logits):
+        #    # Use categorized_sample_indices for sampling.
+        #    # prompt_logprob_indices to find prompt logprob indices.
+        #    # sample_indices to find sample indices.
+        # """
 
         if sampling_params.prompt_logprobs is not None:
             prompt_logprob_indices.extend(
@@ -415,12 +428,23 @@ class SamplingTensors:
 
     @classmethod
     def from_sampling_metadata(
-        cls,
-        sampling_metadata: "SamplingMetadata",
-        vocab_size: int,
-        device,  #: torch.device,
-        dtype,  #: torch.dtype,
+            cls,
+            sampling_metadata: "SamplingMetadata",
+            vocab_size: int,
+            device,  #: torch.device,
+            dtype,  #: torch.dtype,
     ) -> Tuple["SamplingTensors", bool, bool, bool]:
+        """
+
+        Args:
+            sampling_metadata:
+            vocab_size:
+            device:
+            dtype:
+
+        Returns:
+
+        """
         prompt_tokens: List[array] = []
         output_tokens: List[array] = []
         top_ks: List[int] = []
@@ -454,15 +478,15 @@ class SamplingTensors:
                 # Set the temperature to 1 to avoid division by zero.
                 temperature = 1.0
             if not do_top_p_top_k and (
-                top_p < 1.0 - _SAMPLING_EPS or top_k != vocab_size
+                    top_p < 1.0 - _SAMPLING_EPS or top_k != vocab_size
             ):
                 do_top_p_top_k = True
             if not do_min_p and min_p > _SAMPLING_EPS:
                 do_min_p = True
             if not do_penalties and (
-                abs(p) >= _SAMPLING_EPS
-                or abs(f) >= _SAMPLING_EPS
-                or abs(r - 1.0) >= _SAMPLING_EPS
+                    abs(p) >= _SAMPLING_EPS
+                    or abs(f) >= _SAMPLING_EPS
+                    or abs(r - 1.0) >= _SAMPLING_EPS
             ):
                 do_penalties = True
 
@@ -528,20 +552,39 @@ class SamplingTensors:
 
     @classmethod
     def from_lists(
-        cls,
-        temperatures: List[float],
-        top_ps: List[float],
-        top_ks: List[int],
-        min_ps: List[float],
-        presence_penalties: List[float],
-        frequency_penalties: List[float],
-        repetition_penalties: List[float],
-        prompt_tokens: List[array],
-        output_tokens: List[array],
-        vocab_size: int,
-        device,
-        dtype,
+            cls,
+            temperatures: List[float],
+            top_ps: List[float],
+            top_ks: List[int],
+            min_ps: List[float],
+            presence_penalties: List[float],
+            frequency_penalties: List[float],
+            repetition_penalties: List[float],
+            prompt_tokens: List[array],
+            output_tokens: List[array],
+            vocab_size: int,
+            _,
+            dtype,
     ) -> "SamplingTensors":
+        """
+
+        Args:
+            temperatures:
+            top_ps:
+            top_ks:
+            min_ps:
+            presence_penalties:
+            frequency_penalties:
+            repetition_penalties:
+            prompt_tokens:
+            output_tokens:
+            vocab_size:
+            _:
+            dtype:
+
+        Returns:
+
+        """
         # Note that the performance will be very bad without
         # pinned memory.
         pin_memory = is_pin_memory_available()
@@ -601,7 +644,6 @@ class SamplingTensors:
         # Because the memory is pinned, we can do non-blocking
         # transfer to device.
 
-        # TODO(tronzhang): mindspore tensor donot support tensor.to(device=xxx, non_blocking=xxx), but tensor.move_to(to, blocking=xxx).
         return cls(
             temperatures=temperatures_t,
             top_ps=top_ps_t,

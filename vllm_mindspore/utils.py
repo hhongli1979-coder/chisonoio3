@@ -1,14 +1,13 @@
-#!/usr/bin/env python3
-# encoding: utf-8
-# Copyright 2025 Huawei Technologies Co., Ltd
+# Copyright 2024 The vLLM team.
+# Copyright 2024 Microsoft and the HuggingFace Inc. team. All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-# http://www.apache.org/licenses/LICENSE-2.0
+#    http://wwww.apache.org/licenses/LICENSE-2.0
 #
-# Unless required by applicable law or agreed to in writing, software
+# Unless required by application law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
@@ -48,7 +47,6 @@ MsKVCache = Tuple[ms.Tensor, ms.Tensor]
 
 logger = logging.getLogger(__name__)
 
-
 STR_DTYPE_TO_MS_DTYPE = {
     "half": ms.float16,
     "float16": ms.float16,
@@ -67,18 +65,18 @@ def get_valid_dtype(dtype):
 
 
 def direct_register_custom_op(
-    op_name: str,
-    op_func: Callable,
-    mutates_args: List[str],
-    fake_impl: Optional[Callable] = None,
-    target_lib: Optional[Library] = None,
-    dispatch_key: str = "CUDA",
+        op_name: str,
+        op_func: Callable,
+        mutates_args: List[str],
+        fake_impl: Optional[Callable] = None,
+        target_lib: Optional[Library] = None,
+        dispatch_key: str = "CUDA",
 ): ...
 
 
 @contextlib.contextmanager
 def memory_profiling(
-    baseline_memory_in_bytes: int, weights_memory_in_bytes: int
+        baseline_memory_in_bytes: int, weights_memory_in_bytes: int
 ) -> Generator["MemoryProfilingResult", None, None]:
     """Memory profiling context manager.
     baseline_memory_in_bytes: memory used by all the components other than
@@ -156,16 +154,16 @@ def memory_profiling(
     # For mindspore, the memory is allocated and free in memory pool, so cannot read the current used memory by `torch.cuda.mem_get_info`.
     current_cuda_memory_bytes = result.after_profile.torch_memory_in_bytes
     result.non_torch_increase_in_bytes = (
-        current_cuda_memory_bytes
-        - baseline_memory_in_bytes
-        - weights_memory_in_bytes
-        - diff.torch_memory_in_bytes
+            current_cuda_memory_bytes
+            - baseline_memory_in_bytes
+            - weights_memory_in_bytes
+            - diff.torch_memory_in_bytes
     )  # noqa
     result.profile_time = diff.timestamp
     result.non_kv_cache_memory_in_bytes = (
-        result.non_torch_increase_in_bytes
-        + result.torch_peak_increase_in_bytes
-        + result.weights_memory_in_bytes
+            result.non_torch_increase_in_bytes
+            + result.torch_peak_increase_in_bytes
+            + result.weights_memory_in_bytes
     )  # noqa
 
 
@@ -178,15 +176,13 @@ def _create_empty_tensor(ms_type):
     return init_tensor
 
 
-def make_tensor_with_pad(
-    x: List[List[T]],
-    pad: T,
-    dtype: torch.dtype,
-    *,
-    max_len: Optional[int] = None,
-    device: Optional[Union[str, torch.device]] = None,
-    pin_memory: bool = False,
-) -> torch.Tensor:
+def make_tensor_with_pad(x: List[List[T]],
+                         pad: T,
+                         dtype: torch.dtype,
+                         *,
+                         max_len: Optional[int] = None,
+                         device: Optional[Union[str, torch.device]] = None,
+                         pin_memory: bool = False) -> torch.Tensor:
     """
     Make a padded tensor from 2D inputs.
 
@@ -208,12 +204,10 @@ def make_tensor_with_pad(
     return tensor
 
 
-def async_tensor_h2d(
-    data: list,
-    dtype: torch.dtype,
-    target_device: Union[str, torch.device],
-    pin_memory: bool,
-) -> torch.Tensor:
+def async_tensor_h2d(data: list,
+                     dtype: torch.dtype,
+                     target_device: Union[str, torch.device],
+                     pin_memory: bool) -> torch.Tensor:
     """Asynchronously create a tensor and copy it from host to device."""
     if not data:
         t = _create_empty_tensor(dtype)
@@ -293,8 +287,8 @@ def ascend_is_initialized():
 
 def is_mindformers_model_backend():
     return (
-        os.getenv("vLLM_MODEL_BACKEND")
-        and os.environ["vLLM_MODEL_BACKEND"] == "MindFormers"
+            os.getenv("vLLM_MODEL_BACKEND")
+            and os.environ["vLLM_MODEL_BACKEND"] == "MindFormers"
     )
 
 

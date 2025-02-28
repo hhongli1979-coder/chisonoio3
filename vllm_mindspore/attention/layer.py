@@ -1,14 +1,13 @@
-#!/usr/bin/env python3
-# encoding: utf-8
-# Copyright 2025 Huawei Technologies Co., Ltd
+# Copyright 2024 The vLLM team.
+# Copyright 2024 Microsoft and the HuggingFace Inc. team. All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-# http://www.apache.org/licenses/LICENSE-2.0
+#    http://wwww.apache.org/licenses/LICENSE-2.0
 #
-# Unless required by applicable law or agreed to in writing, software
+# Unless required by application law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
@@ -43,11 +42,7 @@ def _pad_to_max_tensor(
     return output
 
 
-def _generate_attn_mask(
-    query: Tensor,
-    value: Tensor,
-    flatten: bool
-) -> Tensor:
+def _generate_attn_mask(query: Tensor, value: Tensor, flatten: bool) -> Tensor:
     """Temporary function, will be deprecated in the future."""
     if flatten:
         return mint.triu(mint.ones(size=(128, 128), dtype=query.dtype), 1)
@@ -58,10 +53,7 @@ def _generate_attn_mask(
     return mask
 
 
-def _hidden_states_th2bsh(
-    input_: Tensor,
-    batch_valid_length: Tensor
-) -> Tensor:
+def _hidden_states_th2bsh(input_: Tensor, batch_valid_length: Tensor) -> Tensor:
     """Temporary function, will be deprecated in the future."""
     max_seq_len = batch_valid_length.max().item()
     start_pos = 0
@@ -75,10 +67,7 @@ def _hidden_states_th2bsh(
     return bsh_output
 
 
-def _hidden_states_bsh2th(
-    input_: Tensor,
-    batch_valid_length: Tensor
-) -> Tensor:
+def _hidden_states_bsh2th(input_: Tensor, batch_valid_length: Tensor) -> Tensor:
     """Temporary function, will be deprecated in the future."""
     unpadded_input_list = []
     for batch_index, valid_length in enumerate(batch_valid_length):
@@ -101,23 +90,23 @@ class Attention(nn.Cell):
     3. Return the output tensor.
     """
 
-    def __init__(
-        self,
-        num_heads: int,
-        head_size: int,
-        scale: float,
-        num_kv_heads: Optional[int] = None,
-        alibi_slopes: Optional[List[float]] = None,
-        cache_config: Optional[CacheConfig] = None,
-        quant_config: Optional[QuantizationConfig] = None,
-        blocksparse_params: Optional[Dict[str, Any]] = None,
-        logits_soft_cap: Optional[float] = None,
-        per_layer_sliding_window: Optional[int] = None,
-        use_mla: bool = False,
-        prefix: str = "",
-        attn_type: str = AttentionType.DECODER,
-        **extra_impl_args,
-    ) -> None:
+    # pylint: disable=W0613
+    def __init__(self,
+                 num_heads: int,
+                 head_size: int,
+                 scale: float,
+                 num_kv_heads: Optional[int] = None,
+                 alibi_slopes: Optional[List[float]] = None,
+                 cache_config: Optional[CacheConfig] = None,
+                 quant_config: Optional[QuantizationConfig] = None,
+                 blocksparse_params: Optional[Dict[str, Any]] = None,
+                 logits_soft_cap: Optional[float] = None,
+                 per_layer_sliding_window: Optional[int] = None,
+                 use_mla: bool = False,
+                 prefix: str = "",
+                 attn_type: str = AttentionType.DECODER,
+                 **extra_impl_args,
+                 ) -> None:
         super().__init__()
         if attn_type != AttentionType.DECODER:
             raise NotImplementedError("Only support DECODER now.")
@@ -127,8 +116,8 @@ class Attention(nn.Cell):
         self.num_heads = num_heads
         self.num_kv_heads = num_kv_heads
         self.head_size = head_size
-        self.hidden_size_per_partition = num_heads*head_size
-        self.kv_hidden_size_per_partition = num_kv_heads*head_size
+        self.hidden_size_per_partition = num_heads * head_size
+        self.kv_hidden_size_per_partition = num_kv_heads * head_size
         self.flatten = True
 
         input_layout = "TH" if self.flatten else "BSH"  # pynative 下不支持拉平操作。
@@ -147,22 +136,20 @@ class Attention(nn.Cell):
                                               kv_head_num=num_kv_heads)
 
     @jit
-    def construct(
-        self,
-        query: Tensor,
-        key: Tensor,
-        value: Tensor,
-        kv_cache: Tuple[Tensor, Tensor],
-        # attn_metadata: MSMetadata,
-        num_prefill_tokens: int,
-        num_decode_tokens: int,
-        slot_mapping: Tensor,
-        batch_valid_length: Tuple[int],
-        context_lens: Tensor,
-        block_tables: Tensor,
-        attn_mask: Tensor,
-    ) -> Tensor:
-        """Attention foward, support MHA and GQA.
+    def construct(self,
+                  query: Tensor,
+                  key: Tensor,
+                  value: Tensor,
+                  kv_cache: Tuple[Tensor, Tensor],
+                  # attn_metadata: MSMetadata,
+                  num_prefill_tokens: int,
+                  num_decode_tokens: int,
+                  slot_mapping: Tensor,
+                  batch_valid_length: Tuple[int],
+                  context_lens: Tensor,
+                  block_tables: Tensor,
+                  attn_mask: Tensor) -> Tensor:
+        """Attention forward, support MHA and GQA.
 
         Args:
             query: shape = [1, num_tokens, hidden_size]
@@ -183,15 +170,13 @@ class Attention(nn.Cell):
             output = self._run_decode_forward(query, key_cache, value_cache, block_tables, context_lens)
         return output
 
-    def _run_prefill_forward(
-        self,
-        query: Tensor,
-        key: Tensor,
-        value: Tensor,
-        attn_mask: Tensor,
-        actual_seq_qlen: Tuple[int],
-        actual_seq_kvlen: Tuple[int],
-    ) -> Tensor:
+    def _run_prefill_forward(self,
+                             query: Tensor,
+                             key: Tensor,
+                             value: Tensor,
+                             attn_mask: Tensor,
+                             actual_seq_qlen: Tuple[int],
+                             actual_seq_kvlen: Tuple[int]) -> Tensor:
         """Prefill with FlashAttention.
 
         Args:
@@ -218,14 +203,12 @@ class Attention(nn.Cell):
         output = output.view(1, -1, self.hidden_size_per_partition)
         return output
 
-    def _run_decode_forward(
-        self,
-        query: Tensor,
-        key_cache: Tensor,
-        value_cache: Tensor,
-        block_tables: Tensor,
-        context_lens: Tensor,
-    ) -> Tensor:
+    def _run_decode_forward(self,
+                            query: Tensor,
+                            key_cache: Tensor,
+                            value_cache: Tensor,
+                            block_tables: Tensor,
+                            context_lens: Tensor) -> Tensor:
         """Decode with PagedAttention.
 
         Args:

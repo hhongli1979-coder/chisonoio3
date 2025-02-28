@@ -36,7 +36,6 @@ def load_module_from_path(module_name, path):
 ROOT_DIR = os.path.dirname(__file__)
 logger = logging.getLogger(__name__)
 
-
 if not sys.platform.startswith("linux"):
     logger.warning(
         "vllm_mindspore only supports Linux platform."

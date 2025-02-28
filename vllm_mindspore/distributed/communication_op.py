@@ -1,11 +1,24 @@
-
-
+# Copyright 2024 The vLLM team.
+# Copyright 2024 Microsoft and the HuggingFace Inc. team. All rights reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#    http://wwww.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by application law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ============================================================================
+"""Communication Op"""
 # 该文件实现底层通信接口， 要求动静统一， 最后才可以在网络中入图。
 # 不要去照搬mindspeed的， 因为训练当中包含太多的特性， 推理只需要非常简单的通信，可以提升性能。
 
 from typing import Any, Dict, Optional, Union
 
-import mindspore as ms
 from mindspore import Tensor, nn, ops
 from mindspore.communication.comm_func import (all_gather_into_tensor,
                                                all_reduce, broadcast,
@@ -25,30 +38,29 @@ def tensor_model_parallel_all_reduce(input_: Tensor) -> Tensor:
 
 def tensor_model_parallel_all_gather(input_: Tensor,
                                      dim: int = -1) -> Tensor:
+    """All-gather the input tensor across model parallel group."""
     if get_tensor_model_parallel_world_size() == 1:
         return input_
-    """All-gather the input tensor across model parallel group."""
+
     output, _ = all_gather_into_tensor(input_, group=get_tp_group())
     input_size = input_.shape
     if dim < 0:
         # Convert negative dim to positive.
         dim += len(input_size)
     # Reshape
-    output_tensor = output_tensor.reshape((world_size, ) + input_size)
+    output_tensor = output_tensor.reshape((world_size,) + input_size)
     output_tensor = output_tensor.movedim(0, dim)
-    output_tensor = output_tensor.reshape(input_size[:dim] +
-                                          (world_size *
-                                           input_size[dim], ) +
-                                          input_size[dim + 1:])
+    output_tensor = output_tensor.reshape(input_size[:dim] + (world_size * input_size[dim]) + input_size[dim + 1:])
     return output
 
 
 def tensor_model_parallel_gather(input_: Tensor,
                                  dst: int = 0,
                                  dim: int = -1) -> Optional[Tensor]:
+    """Gather the input tensor across model parallel group."""
     if get_tensor_model_parallel_world_size() == 1:
         return input_
-    """Gather the input tensor across model parallel group."""
+
     if dim < 0:
         # Convert negative dim to positive.
         dim += len(input_.shape)
@@ -68,10 +80,8 @@ def broadcast_tensor(tensor, src: int = 0):
     # broadcast tensor to the world group
     return broadcast(tensor, src, group=get_world_group())
 
-
-def broadcast_tensor_dict(tensor_dict: Optional[Dict[Any, Union[Tensor,
-                                                                Any]]] = None,
-                          src: int = 0):
+# pylint: disable=W0613,W0105
+def broadcast_tensor_dict(tensor_dict: Optional[Dict[Any, Union[Tensor, Any]]] = None, src: int = 0):
     ...
     # if not torch.distributed.is_initialized():
     #     return tensor_dict
@@ -105,7 +115,7 @@ class ReduceFromModelParallelRegion(nn.Cell):
 
 
 class GatherFromModelParallelRegion(nn.Cell):
-    "Gather the input from model parallel region and concatinate."
+    """Gather the input from model parallel region and concatinate."""
 
     def __init__(self):
         super().__init__()
@@ -114,6 +124,7 @@ class GatherFromModelParallelRegion(nn.Cell):
         if self.world_size > 1:
             self.tp_group = get_tp_group().device_group._name
 
+    # pylint: disable=W0613
     def construct(self,
                   input_: Tensor,
                   dst: int = 0,

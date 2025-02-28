@@ -1,27 +1,26 @@
-#!/usr/bin/env python3
-# encoding: utf-8
-# Copyright 2025 Huawei Technologies Co., Ltd
+# Copyright 2024 The vLLM team.
+# Copyright 2024 Microsoft and the HuggingFace Inc. team. All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-# http://www.apache.org/licenses/LICENSE-2.0
+#    http://wwww.apache.org/licenses/LICENSE-2.0
 #
-# Unless required by applicable law or agreed to in writing, software
+# Unless required by application law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""Config"""
 
 from vllm_mindspore.utils import is_mindformers_model_backend
 
 
 def get_head_size(self) -> int:
-    if hasattr(self.hf_text_config, "model_type") and (
-        self.hf_text_config.model_type in ("deepseek_v2", "deepseek_v3")
-    ):
+    """get head size"""
+    if hasattr(self.hf_text_config, "model_type") and self.hf_text_config.model_type in ("deepseek_v2", "deepseek_v3"):
 
         if is_mindformers_model_backend():
             qk_rope_head_dim = getattr(self.hf_text_config, "qk_rope_head_dim", 0)
@@ -39,6 +38,8 @@ def get_head_size(self) -> int:
     # FIXME(woosuk): This may not be true for all models.
     return self.hf_text_config.hidden_size // self.hf_text_config.num_attention_heads
 
+
+# pylint: disable=W0613
 def _verify_quantization(self) -> None:
-    # Donnot verify now.
+    # Do not verify now.
     return

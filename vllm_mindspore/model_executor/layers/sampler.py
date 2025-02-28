@@ -1,38 +1,35 @@
-#!/usr/bin/env python3
-# encoding: utf-8
-# Copyright 2025 Huawei Technologies Co., Ltd
+# Copyright 2024 The vLLM team.
+# Copyright 2024 Microsoft and the HuggingFace Inc. team. All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-# http://www.apache.org/licenses/LICENSE-2.0
+#    http://wwww.apache.org/licenses/LICENSE-2.0
 #
-# Unless required by applicable law or agreed to in writing, software
+# Unless required by application law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-
 """A layer that samples the next tokens from the model's outputs."""
 import itertools
 import warnings
-import mindspore as ms
-from mindspore.common.api import _pynative_executor
 from dataclasses import dataclass
 from importlib.util import find_spec
 from math import inf
 from typing import Dict, Iterator, List, Optional, Tuple, Union
 
-# TODO(tronzhang): for some ops, msadaptor cannnot support, latter use vllm's...
+import mindspore as ms
+from mindspore.common.api import _pynative_executor
 
 import msgspec
+
 import torch
 import torch.nn as nn
 
 import vllm.envs as envs
-from vllm_mindspore.model_executor.layers.utils import apply_penalties
 from vllm.sampling_params import SamplingType
 from vllm.sequence import (
     VLLM_INVALID_TOKEN_ID,
@@ -44,11 +41,13 @@ from vllm.sequence import (
 )
 from vllm.spec_decode.metrics import SpecDecodeWorkerMetrics
 
+from vllm_mindspore.model_executor.layers.utils import apply_penalties
 from vllm_mindspore.model_executor.sampling_metadata import (
     SamplingMetadata,
     SamplingTensors,
     SequenceGroupToSample,
 )
+
 
 class AsyncContext:
     def __enter__(self):
@@ -59,10 +58,11 @@ class AsyncContext:
         _pynative_executor.sync()
         _pynative_executor.set_async_for_graph(False)
 
+
 if envs.VLLM_USE_FLASHINFER_SAMPLER and find_spec("flashinfer"):
     raise RuntimeError("Donot support for mindspore now.")
-else:
-    flashinfer_top_k_top_p_sampling = None
+
+flashinfer_top_k_top_p_sampling = None
 
 
 def get_sampler() -> torch.nn.Module:
@@ -107,9 +107,7 @@ MaybeDeferredSampleResultType = Union[SampleResultType, SampleResultArgsType]
 SampleReturnType = Tuple[MaybeDeferredSampleResultType, Optional[torch.Tensor]]
 
 
-class SamplerOutput(
-    msgspec.Struct, omit_defaults=True, array_like=True  # type: ignore[call-arg]
-):  # type: ignore[call-arg]
+class SamplerOutput(msgspec.Struct, omit_defaults=True, array_like=True):
     """For each sequence group, we generate a list of SequenceOutput object,
     each of which contains one possible candidate for the next token.
 
@@ -218,9 +216,9 @@ class Sampler(nn.Module):
         self.should_modify_greedy_probs_inplace = False
 
     def _init_sampling_tensors(
-        self,
-        logits: torch.Tensor,
-        sampling_metadata: SamplingMetadata,
+            self,
+            logits: torch.Tensor,
+            sampling_metadata: SamplingMetadata,
     ):
         """The goal here is to reuse sampling tensors between similar decode
         runs. This is possible because sampling logic does not change between
@@ -245,11 +243,9 @@ class Sampler(nn.Module):
         self._do_top_p_top_k = do_top_p_top_k
         self._do_min_p = do_min_p
 
-    def run_forward(
-        self,
-        logits: torch.Tensor,
-        sampling_metadata: SamplingMetadata,
-    ) -> Optional[SamplerOutput]:
+    def run_forward(self,
+                    logits: torch.Tensor,
+                    sampling_metadata: SamplingMetadata) -> Optional[SamplerOutput]:
         """
         Single-step scheduling:
         * Perform GPU-side sampling computation & compute
@@ -269,7 +265,6 @@ class Sampler(nn.Module):
             sampling_metadata: Metadata for sampling.
         """
         assert logits is not None
-        _, vocab_size = logits.shape
 
         # Prepare sampling tensors with pinned memory to avoid blocking.
         if not sampling_metadata.reuse_sampling_tensors:
@@ -360,11 +355,10 @@ class Sampler(nn.Module):
             skip_sampler_cpu_output=sampling_metadata.skip_sampler_cpu_output,
         )
 
-    def forward(
-        self,
-        logits: torch.Tensor,
-        sampling_metadata: SamplingMetadata,
-    ) -> Optional[SamplerOutput]:
+    def forward(self,
+                logits: torch.Tensor,
+                sampling_metadata: SamplingMetadata) -> Optional[SamplerOutput]:
+        # pylint: disable=W0612
         with AsyncContext() as ctx:
             return self.run_forward(logits, sampling_metadata)
 
@@ -383,10 +377,8 @@ class Sampler(nn.Module):
         return self.should_modify_greedy_probs_inplace
 
 
-def _apply_min_tokens_penalty(
-    logits: torch.Tensor,
-    sampling_metadata: SamplingMetadata,
-) -> torch.Tensor:
+def _apply_min_tokens_penalty(logits: torch.Tensor,
+                              sampling_metadata: SamplingMetadata) -> torch.Tensor:
     """Apply min_tokens penalty which sets stop tokens to -inf if min_tokens
     have not been generated yet
     """
@@ -430,11 +422,19 @@ def _apply_min_tokens_penalty(
     return logits
 
 
-def _apply_top_k_top_p(
-    logits: torch.Tensor,
-    p: torch.Tensor,
-    k: torch.Tensor,
-) -> torch.Tensor:
+def _apply_top_k_top_p(logits: torch.Tensor,
+                       p: torch.Tensor,
+                       k: torch.Tensor) -> torch.Tensor:
+    """
+
+    Args:
+        logits:
+        p:
+        k:
+
+    Returns:
+
+    """
     logits_sort, logits_idx = logits.sort(axis=-1, descending=False)
     # logits_sort, logits_idx = logits.sort(dim=-1, descending=False)
 
@@ -461,10 +461,8 @@ def _apply_top_k_top_p(
     return logits
 
 
-def _apply_min_p(
-    logits: torch.Tensor,
-    min_p: torch.Tensor,
-) -> torch.Tensor:
+def _apply_min_p(logits: torch.Tensor,
+                 min_p: torch.Tensor) -> torch.Tensor:
     """
     Adapted from
     https://github.com/oobabooga/text-generation-webui/blob/3146124ec01f02c8fb1650a6517cf1b60b537aaf/modules/sampler_hijack.py#L16C17-L16C17
@@ -478,10 +476,8 @@ def _apply_min_p(
     return logits
 
 
-def _greedy_sample(
-    selected_seq_groups: List[SequenceGroupToSample],
-    samples: torch.Tensor,
-) -> SampleResultType:
+def _greedy_sample(selected_seq_groups: List[SequenceGroupToSample],
+                   samples: torch.Tensor) -> SampleResultType:
     """Run greedy sampling on a given samples.
 
     Args:
@@ -512,10 +508,8 @@ def _greedy_sample(
     return results
 
 
-def _random_sample(
-    selected_seq_groups: List[SequenceGroupToSample],
-    random_samples: torch.Tensor,
-) -> SampleResultType:
+def _random_sample(selected_seq_groups: List[SequenceGroupToSample],
+                   random_samples: torch.Tensor) -> SampleResultType:
     """Run random sampling on a given samples.
 
     Args:
@@ -547,18 +541,14 @@ def _random_sample(
         else:
             # Generation phase.
             parent_ids = list(range(num_parent_seqs))
-            next_token_ids = random_samples[
-                sample_idx : sample_idx + num_parent_seqs, 0
-            ].tolist()
+            next_token_ids = random_samples[sample_idx: sample_idx + num_parent_seqs, 0].tolist()
         results.append((next_token_ids, parent_ids))
         sample_idx += num_parent_seqs
     return results
 
 
-def _beam_search_sample(
-    selected_seq_groups: List[SequenceGroupToSample],
-    logprobs: torch.Tensor,
-) -> SampleResultType:
+def _beam_search_sample(selected_seq_groups: List[SequenceGroupToSample],
+                        logprobs: torch.Tensor) -> SampleResultType:
     """Run beam sampling on a given samples.
 
     Args:
@@ -590,7 +580,7 @@ def _beam_search_sample(
         seq_ids, sampling_params = seq_group.seq_ids, seq_group.sampling_params
         num_parent_seqs = len(seq_ids)
         beam_width = sampling_params.n
-        seq_group_logprobs = logprobs[sample_idx : sample_idx + num_parent_seqs]
+        seq_group_logprobs = logprobs[sample_idx: sample_idx + num_parent_seqs]
         if is_prompt:
             # Prompt phase.
             assert num_parent_seqs == 1, "Prompt input should have only one seq."
@@ -605,9 +595,7 @@ def _beam_search_sample(
             cumulative_logprobs_tensor = torch.tensor(
                 cumulative_logprobs, dtype=torch.float, device=seq_group_logprobs.device
             )
-            seq_group_logprobs = (
-                seq_group_logprobs + cumulative_logprobs_tensor.unsqueeze(1)
-            )
+            seq_group_logprobs = (seq_group_logprobs + cumulative_logprobs_tensor.unsqueeze(1))
             _, topk_ids = torch.topk(seq_group_logprobs.flatten(), 2 * beam_width)
             topk_ids = topk_ids.tolist()
             vocab_size = seq_group_logprobs.size(-1)
@@ -623,7 +611,6 @@ def exponential(x, lambd=1.0, *, generator=None):
     if generator is not None:
         raise ValueError("`generator` can not be supported.")
     import numpy as np
-    import mindspore as ms
 
     output = np.random.exponential(scale=lambd, size=x.shape)
     return ms.Tensor(output).astype(x.dtype)
@@ -634,11 +621,19 @@ def exponential(x, lambd=1.0, *, generator=None):
 # Note that we always sample with replacement.
 # probs will be modified in place, but this is fine, as we pass
 # in a copy already.
-def _multinomial(
-    probs: torch.Tensor,
-    num_samples: int,
-    seq_groups: Optional[List[SequenceGroupToSample]] = None,
-) -> torch.Tensor:
+def _multinomial(probs: torch.Tensor,
+                 num_samples: int,
+                 seq_groups: Optional[List[SequenceGroupToSample]] = None) -> torch.Tensor:
+    """
+
+    Args:
+        probs:
+        num_samples:
+        seq_groups:
+
+    Returns:
+
+    """
     if num_samples > 1:
         probs = probs.repeat_interleave(num_samples, dim=0)
     q = torch.empty_like(probs)
@@ -651,8 +646,8 @@ def _multinomial(
             seq_ids = seq_group.seq_ids
             stride = len(seq_ids) * num_samples
             assert seq_group.generator is not None
-            q[sample_idx : sample_idx + stride] = exponential(
-                q[sample_idx : sample_idx + stride]
+            q[sample_idx: sample_idx + stride] = exponential(
+                q[sample_idx: sample_idx + stride]
             )
             # q[sample_idx:sample_idx +
             #   stride].exponential_(generator=seq_group.generator)
@@ -660,13 +655,23 @@ def _multinomial(
     return probs.div(q).argmax(axis=1).view(-1, num_samples)
 
 
-def _top_k_top_p_multinomial_with_flashinfer(
-    probs: torch.Tensor,
-    top_ks: torch.Tensor,
-    top_ps: torch.Tensor,
-    num_samples: int,
-    seq_groups: Optional[List[SequenceGroupToSample]],
-):
+def _top_k_top_p_multinomial_with_flashinfer(probs: torch.Tensor,
+                                             top_ks: torch.Tensor,
+                                             top_ps: torch.Tensor,
+                                             num_samples: int,
+                                             seq_groups: Optional[List[SequenceGroupToSample]]):
+    """
+
+    Args:
+        probs:
+        top_ks:
+        top_ps:
+        num_samples:
+        seq_groups:
+
+    Returns:
+
+    """
     max_top_k_round = 32
     if num_samples > 1:
         probs = probs.repeat_interleave(num_samples, dim=0)
@@ -682,10 +687,11 @@ def _top_k_top_p_multinomial_with_flashinfer(
             seq_ids = seq_group.seq_ids
             stride = len(seq_ids) * num_samples
             assert seq_group.generator is not None
-            uniform_samples[:, sample_idx : sample_idx + stride].uniform_(
+            uniform_samples[:, sample_idx: sample_idx + stride].uniform_(
                 generator=seq_group.generator
             )
             sample_idx += stride
+    # pylint: disable=E1102
     batch_next_token_ids, success = flashinfer_top_k_top_p_sampling(
         probs,
         uniform_samples,
@@ -702,9 +708,7 @@ def _top_k_top_p_multinomial_with_flashinfer(
     return batch_next_token_ids.view(-1, num_samples)
 
 
-def get_pythonized_sample_results(
-    sample_result_args: SampleResultArgsType,
-) -> SampleResultType:
+def get_pythonized_sample_results(sample_result_args: SampleResultArgsType) -> SampleResultType:
     """This function consumes GPU-side sampler results and computes
     Pythonized CPU-side sampler results (GPU -> CPU sync.)
 
@@ -744,9 +748,7 @@ def get_pythonized_sample_results(
         if sampling_type == SamplingType.GREEDY:
             sample_results = _greedy_sample(seq_groups, greedy_samples)
         elif sampling_type in (SamplingType.RANDOM, SamplingType.RANDOM_SEED):
-            sample_results = _random_sample(
-                seq_groups, multinomial_samples[sampling_type]
-            )
+            sample_results = _random_sample(seq_groups, multinomial_samples[sampling_type])
         elif sampling_type == SamplingType.BEAM:
             sample_results = _beam_search_sample(seq_groups, beam_search_logprobs)
         sample_results_dict.update(zip(seq_group_id, sample_results))
@@ -757,14 +759,12 @@ def get_pythonized_sample_results(
     ]
 
 
-def _sample_with_torch(
-    probs: torch.Tensor,
-    logprobs: torch.Tensor,
-    sampling_metadata: SamplingMetadata,
-    sampling_tensors: SamplingTensors,
-    include_gpu_probs_tensor: bool,
-    modify_greedy_probs: bool,
-) -> SampleReturnType:
+def _sample_with_torch(probs: torch.Tensor,
+                       logprobs: torch.Tensor,
+                       sampling_metadata: SamplingMetadata,
+                       sampling_tensors: SamplingTensors,
+                       include_gpu_probs_tensor: bool,
+                       modify_greedy_probs: bool) -> SampleReturnType:
     """Torch-oriented _sample() implementation.
 
     Single-step scheduling:
@@ -889,23 +889,21 @@ def _sample_with_torch(
             get_pythonized_sample_results(maybe_deferred_args),
             sampled_token_ids_tensor,
         )
-    else:
-        # Defer sampler result Pythonization; return deferred
-        # Pythonization args & sampled token ids
-        return (
-            maybe_deferred_args,
-            sampled_token_ids_tensor,
-        )
+
+    # Defer sampler result Pythonization; return deferred
+    # Pythonization args & sampled token ids
+    return (
+        maybe_deferred_args,
+        sampled_token_ids_tensor,
+    )
 
 
-def _sample(
-    probs: torch.Tensor,
-    logprobs: torch.Tensor,
-    sampling_metadata: SamplingMetadata,
-    sampling_tensors: SamplingTensors,
-    include_gpu_probs_tensor: bool,
-    modify_greedy_probs: bool,
-) -> SampleReturnType:
+def _sample(probs: torch.Tensor,
+            logprobs: torch.Tensor,
+            sampling_metadata: SamplingMetadata,
+            sampling_tensors: SamplingTensors,
+            include_gpu_probs_tensor: bool,
+            modify_greedy_probs: bool) -> SampleReturnType:
     """
     Args:
         probs: (num_query_tokens_in_batch, num_vocab)
@@ -948,11 +946,9 @@ def _get_ranks(x: torch.Tensor, indices: torch.Tensor) -> torch.Tensor:
     return result.sum(1).add_(1)
 
 
-def get_logprobs(
-    logprobs: torch.Tensor,
-    sampling_metadata: SamplingMetadata,
-    sample_results: SampleResultType,
-) -> Tuple[List[Optional[PromptLogprobs]], List[SampleLogprobs]]:
+def get_logprobs(logprobs: torch.Tensor,
+                 sampling_metadata: SamplingMetadata,
+                 sample_results: SampleResultType) -> Tuple[List[Optional[PromptLogprobs]], List[SampleLogprobs]]:
     """Return sample logprobs and prompt logprobs.
 
     The logic consists of 3 parts.
@@ -1023,7 +1019,7 @@ def get_logprobs(
 
         assert len(next_token_ids) == len(query_indices)
 
-    if len(query_indices) == 0:
+    if not query_indices:
         empty_sampled_logprob: SampleLogprobs = []
         empty_prompt_logprob: Optional[PromptLogprobs] = None
         return [empty_prompt_logprob], [empty_sampled_logprob]
@@ -1101,15 +1097,13 @@ def get_logprobs(
     return prompt_logprobs_per_seq_group, sample_logprobs_per_seq_group
 
 
-def _get_prompt_logprob_if_needed(
-    seq_group: SequenceGroupToSample,
-    selected_logprobs: torch.Tensor,
-    ranks: torch.Tensor,
-    top_token_ids: torch.Tensor,
-    top_logprobs: torch.Tensor,
-    selected_logprobs_idx: int,
-    top_logprob_idx: int,
-):
+def _get_prompt_logprob_if_needed(seq_group: SequenceGroupToSample,
+                                  selected_logprobs: torch.Tensor,
+                                  ranks: torch.Tensor,
+                                  top_token_ids: torch.Tensor,
+                                  top_logprobs: torch.Tensor,
+                                  selected_logprobs_idx: int,
+                                  top_logprob_idx: int):
     """Compute the prompt logprob from a sequence group if needed."""
     sampling_params = seq_group.sampling_params
     is_prompt = seq_group.is_prompt
@@ -1122,12 +1116,9 @@ def _get_prompt_logprob_if_needed(
         next_prompt_tokens = _get_next_prompt_tokens(seq_group)
         # Pre-select indexes and create a list. It is faster than calling .item
         # repetitively.
-        selected_logprob_items = selected_logprobs[
-            selected_logprobs_idx : selected_logprobs_idx + len(next_prompt_tokens)
-        ].tolist()
-        rank_items = ranks[
-            selected_logprobs_idx : selected_logprobs_idx + len(next_prompt_tokens)
-        ].tolist()
+        selected_logprob_items = selected_logprobs[selected_logprobs_idx
+                                                   :selected_logprobs_idx + len(next_prompt_tokens)].tolist()
+        rank_items = ranks[selected_logprobs_idx: selected_logprobs_idx + len(next_prompt_tokens)].tolist()
 
         for idx, token_id in enumerate(next_prompt_tokens):
             # Calculate the prompt logprob of the real prompt tokens.
@@ -1163,16 +1154,14 @@ def _get_prompt_logprob_if_needed(
     return prompt_logprobs, top_logprob_idx, selected_logprobs_idx
 
 
-def _get_sampled_logprob_if_needed(
-    seq_group: SequenceGroupToSample,
-    sample_result: Tuple[List[int], List[int]],
-    selected_logprobs: torch.Tensor,
-    ranks: torch.Tensor,
-    top_token_ids: torch.Tensor,
-    top_logprobs: torch.Tensor,
-    selected_logprobs_idx: int,
-    top_logprob_idx: int,
-):
+def _get_sampled_logprob_if_needed(seq_group: SequenceGroupToSample,
+                                   sample_result: Tuple[List[int], List[int]],
+                                   selected_logprobs: torch.Tensor,
+                                   ranks: torch.Tensor,
+                                   top_token_ids: torch.Tensor,
+                                   top_logprobs: torch.Tensor,
+                                   selected_logprobs_idx: int,
+                                   top_logprob_idx: int):
     """Compute the sample logprob if needed."""
     seq_ids = seq_group.seq_ids
     num_logprobs = seq_group.sampling_params.logprobs
@@ -1180,7 +1169,7 @@ def _get_sampled_logprob_if_needed(
     next_token_ids, parent_seq_ids = sample_result
 
     if seq_group.do_sample:
-        assert len(next_token_ids) > 0
+        assert next_token_ids
         if num_logprobs is None:
             for next_token_id in next_token_ids:
                 # Use a dummy logprob
@@ -1188,14 +1177,11 @@ def _get_sampled_logprob_if_needed(
         else:
             # Pre-select items from tensor. tolist() is faster than repetitive
             # `.item()` calls.
-            selected_logprob_items = selected_logprobs[
-                selected_logprobs_idx : selected_logprobs_idx + len(next_token_ids)
-            ].tolist()
-            rank_items = ranks[
-                selected_logprobs_idx : selected_logprobs_idx + len(next_token_ids)
-            ].tolist()
+            selected_logprob_items = selected_logprobs[selected_logprobs_idx
+                                                       :selected_logprobs_idx + len(next_token_ids)].tolist()
+            rank_items = ranks[selected_logprobs_idx: selected_logprobs_idx + len(next_token_ids)].tolist()
             for idx, (next_token_id, parent_id) in enumerate(
-                zip(next_token_ids, parent_seq_ids)
+                    zip(next_token_ids, parent_seq_ids)
             ):
                 # Get the logprob of a sampled token.
                 sampled_logprobs_dict = {
@@ -1203,21 +1189,14 @@ def _get_sampled_logprob_if_needed(
                 }
                 if num_logprobs is not None and num_logprobs > 0:
                     # Get top K logprobs.
-                    top_ids = top_token_ids[
-                        top_logprob_idx + parent_id, :num_logprobs
-                    ].tolist()
-                    top_probs = top_logprobs[
-                        top_logprob_idx + parent_id, :num_logprobs
-                    ].tolist()
+                    top_ids = top_token_ids[top_logprob_idx + parent_id, :num_logprobs].tolist()
+                    top_probs = top_logprobs[top_logprob_idx + parent_id, :num_logprobs].tolist()
                     # Top K is already sorted by rank, so we can use 1 ~
                     # num_logprobs + 1 for rank.
                     top_ranks = range(1, num_logprobs + 1)
                     sampled_logprobs_dict.update(
                         {
-                            top_id: (top_prob, rank)
-                            for top_id, top_prob, rank in zip(
-                                top_ids, top_probs, top_ranks
-                            )
+                            top_id: (top_prob, rank) for top_id, top_prob, rank in zip(top_ids, top_probs, top_ranks)
                         }
                     )
 
@@ -1240,12 +1219,10 @@ def _get_sampled_logprob_if_needed(
     return sampled_logprobs, top_logprob_idx, selected_logprobs_idx
 
 
-def _modify_greedy_probs_inplace(
-    logprobs: torch.Tensor,
-    probs: torch.Tensor,
-    sample_indices: torch.Tensor,
-    greedy_samples: torch.Tensor,
-) -> None:
+def _modify_greedy_probs_inplace(logprobs: torch.Tensor,
+                                 probs: torch.Tensor,
+                                 sample_indices: torch.Tensor,
+                                 greedy_samples: torch.Tensor) -> None:
     """Modify the probability distributions of the greedily-sampled tokens such
     that each sampled token has a "probability" of 1.0. This is required by
     speculative decoding, which depends on the sampling method being encoded
@@ -1289,18 +1266,17 @@ def _modify_greedy_probs_inplace(
     accurate logprobs for the user, so this improvement is deferred to later.
     """
     # NOTE: logprobs are not modified so they can be returned to the user.
+    # pylint: disable=unused-argument
     probs[sample_indices, :] = 0
     probs[sample_indices, greedy_samples] = 1.0
 
 
-def _build_sampler_output(
-    maybe_deferred_sample_results: MaybeDeferredSampleResultType,
-    sampling_metadata: SamplingMetadata,
-    prompt_logprobs: Optional[List[Optional[PromptLogprobs]]],
-    sample_logprobs: Optional[List[SampleLogprobs]],
-    on_device_tensors: Optional[Tuple[torch.Tensor, torch.Tensor, torch.Tensor]],
-    skip_sampler_cpu_output: bool = False,
-) -> SamplerOutput:
+def _build_sampler_output(maybe_deferred_sample_results: MaybeDeferredSampleResultType,
+                          sampling_metadata: SamplingMetadata,
+                          prompt_logprobs: Optional[List[Optional[PromptLogprobs]]],
+                          sample_logprobs: Optional[List[SampleLogprobs]],
+                          on_device_tensors: Optional[Tuple[torch.Tensor, torch.Tensor, torch.Tensor]],
+                          skip_sampler_cpu_output: bool = False) -> SamplerOutput:
     """Construct Python objects with the output of sampling.
 
     Args:
@@ -1321,10 +1297,10 @@ def _build_sampler_output(
         deferred_sample_results_args = None
 
         for (
-            seq_group,
-            sample_result,
-            group_prompt_logprobs,
-            group_sample_logprobs,
+                seq_group,
+                sample_result,
+                group_prompt_logprobs,
+                group_sample_logprobs,
         ) in zip(
             sampling_metadata.seq_groups,
             maybe_deferred_sample_results,
@@ -1335,7 +1311,7 @@ def _build_sampler_output(
             next_token_ids, parent_ids = sample_result
             seq_outputs: List[SequenceOutput] = []
             for parent_id, next_token_id, logprobs in zip(
-                parent_ids, next_token_ids, group_sample_logprobs
+                    parent_ids, next_token_ids, group_sample_logprobs
             ):
                 seq_outputs.append(
                     SequenceOutput(seq_ids[parent_id], next_token_id, logprobs)
