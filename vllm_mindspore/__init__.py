@@ -19,48 +19,59 @@ import os
 import sys
 import warnings
 
+import vllm.attention
+import vllm.config
+import vllm.engine.async_llm_engine
+import vllm.engine.llm_engine
+import vllm.executor
+import vllm.executor.ray_gpu_executor
+import vllm.model_executor
+import vllm.platforms
+import vllm.utils
+import vllm.worker.cache_engine
+import vllm.worker.model_runner
+import vllm.worker.worker
+import vllm.distributed.parallel_state
+
+from vllm.worker.worker import Worker
+from vllm.executor.ray_gpu_executor import RayGPUExecutor
+from vllm_mindspore.attention.selector import get_ms_attn_backend
+from vllm_mindspore.executor.multiproc_worker_utils import get_mp_context as ms_get_mp_context
+from vllm_mindspore.executor.ray_gpu_executor import initialize_ray_cluster, ms_init_workers_ray
+from vllm_mindspore.model_executor.model_loader.utils import get_ms_model_architecture
+from vllm_mindspore.model_executor.model_loader.weight_utils import safetensors_weights_iterator
+from vllm_mindspore.model_executor.models.registry import MindSporeModelRegistry, _run_in_subprocess
+from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata, SamplingMetadataCache, SequenceGroupToSample
+from vllm_mindspore.platforms.ascend import AscendPlatform
+from vllm_mindspore.scripts import env_setup
+from vllm_mindspore.utils import (
+    ascend_device_count_stateless, ascend_is_initialized, async_tensor_h2d,
+    direct_register_custom_op, get_dtype_size, make_tensor_with_pad, memory_profiling
+)
+from vllm_mindspore.worker.cache_engine import cache_engine_init, ms_allocate_kv_cache, ms_swap_in, ms_swap_out
+from vllm_mindspore.worker.model_runner import _get_cuda_graph_pad_size, profile_run
+from vllm_mindspore.worker.worker import _warm_up_model, determine_num_available_blocks
+from vllm_mindspore.distributed.parallel_state import all_reduce_for_GroupCoordinator, init_model_parallel_group
+from .config import _verify_quantization, get_head_size
+from .utils import check_ready
+
 msadapter_path = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "msadapter/mindtorch")
 )
 sys.path.insert(0, msadapter_path)
 
-from .version import __version__
-
 if "vllm" in sys.modules:
-    # Check models variable in sub process, cannot raise here.
     warnings.warn(
-        "vllm import before vllm_mindspore, vllm_mindspore cannot worker right!"
+        "vllm imported before vllm_mindspore; vllm_mindspore may not work correctly!"
     )
-
-from vllm_mindspore.scripts import env_setup
 
 env_setup()
 
-from vllm_mindspore.platforms.ascend import AscendPlatform
-
 ascend_platform = AscendPlatform()
 
-import vllm.config
-
 vllm.config.current_platform = ascend_platform
-
-import vllm.platforms
-
 vllm.platforms.current_platform = ascend_platform
-
-import vllm.utils
-
 vllm.utils.current_platform = ascend_platform
-
-from vllm_mindspore.utils import (
-    direct_register_custom_op,
-    memory_profiling,
-    make_tensor_with_pad,
-    async_tensor_h2d,
-    get_dtype_size,
-    ascend_device_count_stateless,
-    ascend_is_initialized,
-)
 
 vllm.utils.direct_register_custom_op = direct_register_custom_op
 vllm.utils.memory_profiling = memory_profiling
@@ -71,37 +82,15 @@ vllm.utils.cuda_device_count_stateless = ascend_device_count_stateless
 vllm.utils.cuda_is_initialized = ascend_is_initialized
 vllm.config.cuda_device_count_stateless = ascend_device_count_stateless
 
-import vllm.executor
-
 vllm.executor.cuda_device_count_stateless = ascend_device_count_stateless
-
-from vllm_mindspore.model_executor.models.registry import (
-    MindSporeModelRegistry,
-    _run_in_subprocess,
-)
-
-import vllm.model_executor
 
 vllm.model_executor.models.ModelRegistry = MindSporeModelRegistry
 vllm.config.ModelRegistry = MindSporeModelRegistry
 
-from vllm_mindspore.model_executor.model_loader.utils import get_ms_model_architecture
-from vllm.model_executor.model_loader import get_model_architecture
-
 vllm.model_executor.model_loader.get_model_architecture = get_ms_model_architecture
-vllm.model_executor.model_loader.utils.get_model_architecture = (
-    get_ms_model_architecture
-)
-vllm.model_executor.model_loader.loader.get_model_architecture = (
-    get_ms_model_architecture
-)
+vllm.model_executor.model_loader.utils.get_model_architecture = get_ms_model_architecture
+vllm.model_executor.model_loader.loader.get_model_architecture = get_ms_model_architecture
 vllm.model_executor.models.registry._run_in_subprocess = _run_in_subprocess
-
-from vllm_mindspore.model_executor.sampling_metadata import (
-    SequenceGroupToSample,
-    SamplingMetadataCache,
-    SamplingMetadata,
-)
 
 vllm.model_executor.SamplingMetadataCache = SamplingMetadataCache
 vllm.model_executor.SamplingMetadata = SamplingMetadata
@@ -109,89 +98,33 @@ vllm.model_executor.sampling_metadata.SequenceGroupToSample = SequenceGroupToSam
 vllm.model_executor.sampling_metadata.SamplingMetadataCache = SamplingMetadataCache
 vllm.model_executor.sampling_metadata.SamplingMetadata = SamplingMetadata
 
-from vllm_mindspore.attention.selector import get_ms_attn_backend
-
-import vllm.attention
-
 vllm.attention.get_attn_backend = get_ms_attn_backend
-
-from vllm_mindspore.worker.cache_engine import (
-    ms_allocate_kv_cache,
-    ms_swap_in,
-    ms_swap_out,
-    cache_engine_init
-)
-
-import vllm.worker.cache_engine
 
 vllm.worker.cache_engine.CacheEngine._allocate_kv_cache = ms_allocate_kv_cache
 vllm.worker.cache_engine.CacheEngine.__init__ = cache_engine_init
 vllm.worker.cache_engine.CacheEngine.swap_in = ms_swap_in
 vllm.worker.cache_engine.CacheEngine.swap_out = ms_swap_out
 
-from vllm_mindspore.model_executor.model_loader.weight_utils import (
-    safetensors_weights_iterator,
-)
-
-vllm.model_executor.model_loader.loader.safetensors_weights_iterator = (
-    safetensors_weights_iterator
-)
-
-from vllm_mindspore.worker.worker import (
-    _warm_up_model,
-    determine_num_available_blocks,
-)
-from vllm.worker.worker import Worker
+vllm.model_executor.model_loader.loader.safetensors_weights_iterator = safetensors_weights_iterator
 
 Worker._warm_up_model = _warm_up_model
 Worker.determine_num_available_blocks = determine_num_available_blocks
 
-from vllm_mindspore.worker.model_runner import _get_cuda_graph_pad_size, profile_run
-
-vllm.worker.model_runner.ModelInputForGPUBuilder._get_cuda_graph_pad_size = (
-    _get_cuda_graph_pad_size
-)
+vllm.worker.model_runner.ModelInputForGPUBuilder._get_cuda_graph_pad_size = _get_cuda_graph_pad_size
 vllm.worker.model_runner.GPUModelRunnerBase.profile_run = profile_run
 
-from vllm_mindspore.distributed.parallel_state import (
-    all_reduce_for_GroupCoordinator,
-    init_model_parallel_group,
-)
-
-vllm.distributed.parallel_state.GroupCoordinator.all_reduce = (
-    all_reduce_for_GroupCoordinator
-)
+vllm.distributed.parallel_state.GroupCoordinator.all_reduce = all_reduce_for_GroupCoordinator
 vllm.distributed.parallel_state.init_model_parallel_group = init_model_parallel_group
-
-from vllm_mindspore.executor.multiproc_worker_utils import (
-    get_mp_context as ms_get_mp_context,
-)
-from vllm.executor.multiproc_worker_utils import get_mp_context
 
 vllm.executor.multiproc_worker_utils.get_mp_context = ms_get_mp_context
 
-from vllm_mindspore.executor.ray_gpu_executor import (
-    ms_init_workers_ray,
-    initialize_ray_cluster,
-)
-
-from vllm.executor.ray_gpu_executor import RayGPUExecutor
-
 RayGPUExecutor._init_workers_ray = ms_init_workers_ray
-
 vllm.executor.ray_utils.initialize_ray_cluster = initialize_ray_cluster
-
-import vllm.engine.llm_engine
-import vllm.engine.async_llm_engine
 
 vllm.engine.llm_engine.initialize_ray_cluster = initialize_ray_cluster
 vllm.engine.async_llm_engine.initialize_ray_cluster = initialize_ray_cluster
 
-
-from .config import get_head_size, _verify_quantization
 vllm.config.ModelConfig.get_head_size = get_head_size
 vllm.config.ModelConfig._verify_quantization = _verify_quantization
-
-from .utils import check_ready
 
 check_ready()

@@ -19,18 +19,14 @@ import inspect
 from typing import Optional
 
 import mindspore.nn as nn
-from mindspore import Tensor
-from mindspore import mint
-
-from vllm.distributed import (
-    tensor_model_parallel_all_gather,
-    tensor_model_parallel_gather,
-)
-from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import (
-    VocabParallelEmbedding,
-)
-from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
+from mindspore import Tensor, mint
+from vllm.distributed import (tensor_model_parallel_all_gather,
+                              tensor_model_parallel_gather)
 from vllm.platforms import current_platform
+
+from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import \
+    VocabParallelEmbedding
+from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
 
 # TODO(tronzhang): Use vllm's logits_processor.py latter...
 

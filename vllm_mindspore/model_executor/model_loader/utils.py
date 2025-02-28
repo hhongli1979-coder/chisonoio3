@@ -18,10 +18,10 @@
 from typing import Tuple, Type
 
 from torch import nn
-
 from vllm.config import ModelConfig
 
-from vllm_mindspore.model_executor.models.registry import MindSporeModelRegistry
+from vllm_mindspore.model_executor.models.registry import \
+    MindSporeModelRegistry
 
 
 def get_ms_model_architecture(model_config: ModelConfig) -> Tuple[Type[nn.Module], str]:
@@ -29,10 +29,10 @@ def get_ms_model_architecture(model_config: ModelConfig) -> Tuple[Type[nn.Module
 
     model_cls, arch = MindSporeModelRegistry.resolve_model_cls(architectures)
     if model_config.task == "embed":
-        raise RecursionError("MindSpore unsupport embed model task now!")
+        raise RecursionError("MindSpore unsupported embed model task now!")
     elif model_config.task == "classify":
-        raise RecursionError("MindSpore unsupport classify model task now!")
+        raise RecursionError("MindSpore unsupported classify model task now!")
     elif model_config.task == "reward":
-        raise RecursionError("MindSpore unsupport reward model task now!")
+        raise RecursionError("MindSpore unsupported reward model task now!")
 
     return model_cls, arch

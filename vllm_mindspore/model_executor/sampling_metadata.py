@@ -15,36 +15,38 @@
 # limitations under the License.
 # ============================================================================
 
+"""
+sampling_metadata
+"""
+
 from array import array
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
-
+import mindspore as ms
+from mindspore import Tensor
 from vllm.sampling_params import SamplingParams, SamplingType
-from vllm.sequence import VLLM_TOKEN_ID_ARRAY_TYPE, SequenceData, SequenceGroupMetadata
-from vllm.utils import (
-    PyObjectCache,
-    async_tensor_h2d,
-    is_pin_memory_available,
-    make_tensor_with_pad,
-)
+from vllm.sequence import (VLLM_TOKEN_ID_ARRAY_TYPE, SequenceData,
+                           SequenceGroupMetadata)
+from vllm.utils import (PyObjectCache, async_tensor_h2d,
+                        is_pin_memory_available, make_tensor_with_pad)
 
 _SAMPLING_EPS = 1e-5
 
-from mindspore import Tensor
-import mindspore as ms
 
 # TODO(tronzhang): use vllm's SequenceGroupToSample. (now for tensor create pin/device and tensor.to)
 
 
 @dataclass
 class SequenceGroupToSample:
+    """
     # |---------- N-1 iteration --------|
     # |---------------- N iteration ---------------------|
     # |- tokenA -|......................|-- newTokens ---|
     # |---------- context_len ----------|
     # |-------------------- seq_len ----------------------|
     #                                   |-- query_len ---|
+    """
 
     # Sequence ids for the sequence group in a previous step.
     seq_ids: List[int]
@@ -75,7 +77,7 @@ class SequenceGroupToSample:
         return len(self.sample_indices) > 0
 
     def __post_init__(self):
-        if len(self.prompt_logprob_indices) > 0:
+        if not self.prompt_logprob_indices:
             assert self.sampling_params.prompt_logprobs is not None
         if self.is_prompt:
             assert self.seq_len is not None
@@ -177,6 +179,20 @@ class SamplingMetadata:
         generators: Optional[Dict[str, ms.Generator]] = None,
         cache: Optional[SamplingMetadataCache] = None,
     ) -> "SamplingMetadata":
+        """
+
+        Args:
+            seq_group_metadata_list:
+            seq_lens:
+            query_lens:
+            device:
+            pin_memory:
+            generators:
+            cache:
+
+        Returns:
+
+        """
         (
             seq_groups,
             selected_token_indices,
@@ -319,7 +335,7 @@ def _prepare_seq_groups(
             # Decode
             prompt_logprob_len = 0
             query_len = (
-                query_lens[i] if query_lens is not None and len(query_lens) > 0 else 1
+                query_lens[i] if query_lens is not None else 1
             )
             sample_len = len(seq_ids) * query_len if do_sample else 0
 
@@ -421,6 +437,17 @@ class SamplingTensors:
         device,  #: torch.device,
         dtype,  #: torch.dtype,
     ) -> Tuple["SamplingTensors", bool, bool, bool]:
+        """
+
+        Args:
+            sampling_metadata:
+            vocab_size:
+            device:
+            dtype:
+
+        Returns:
+
+        """
         prompt_tokens: List[array] = []
         output_tokens: List[array] = []
         top_ks: List[int] = []
@@ -539,9 +566,28 @@ class SamplingTensors:
         prompt_tokens: List[array],
         output_tokens: List[array],
         vocab_size: int,
-        device,
+        _device,
         dtype,
     ) -> "SamplingTensors":
+        """
+
+        Args:
+            temperatures:
+            top_ps:
+            top_ks:
+            min_ps:
+            presence_penalties:
+            frequency_penalties:
+            repetition_penalties:
+            prompt_tokens:
+            output_tokens:
+            vocab_size:
+            _:
+            dtype:
+
+        Returns:
+
+        """
         # Note that the performance will be very bad without
         # pinned memory.
         pin_memory = is_pin_memory_available()

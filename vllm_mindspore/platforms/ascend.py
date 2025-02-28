@@ -19,9 +19,9 @@
 from typing import TYPE_CHECKING, Optional
 
 import torch
-
-from vllm.platforms.interface import DeviceCapability, Platform, PlatformEnum, _Backend
 from vllm.logger import init_logger
+from vllm.platforms.interface import (DeviceCapability, Platform, PlatformEnum,
+                                      _Backend)
 
 if TYPE_CHECKING:
     from vllm.config import VllmConfig

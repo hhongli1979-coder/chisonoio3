@@ -15,29 +15,21 @@
 # limitations under the License.
 # ============================================================================
 
-from typing import List, Optional
 from abc import abstractmethod
+from typing import List, Optional
 
-import numpy as np
 import mindspore as ms
-from mindspore import mint, ops, Tensor
-from mindspore import Parameter
+from mindspore import Parameter, Tensor, mint, ops
+from vllm.distributed import (divide, get_tensor_model_parallel_rank,
+                              get_tensor_model_parallel_world_size,
+                              split_tensor_along_last_dim,
+                              tensor_model_parallel_all_gather)
 
-from vllm.distributed import (
-    divide,
-    get_tensor_model_parallel_rank,
-    get_tensor_model_parallel_world_size,
-    split_tensor_along_last_dim,
-    tensor_model_parallel_all_gather,
-    tensor_model_parallel_all_reduce,
-)
+from vllm_mindspore.distributed.communication_op import \
+    ReduceFromModelParallelRegion
 from vllm_mindspore.model_executor.layers.quantization.base_config import (
-    QuantizationConfig,
-    QuantizeMethodBase,
-)
+    QuantizationConfig, QuantizeMethodBase)
 from vllm_mindspore.model_executor.utils import set_weight_attrs
-from vllm_mindspore.distributed.communication_op import ReduceFromModelParallelRegion
-
 
 WEIGHT_LOADER_V2_SUPPORTED = [
     "CompressedTensorsLinearMethod",

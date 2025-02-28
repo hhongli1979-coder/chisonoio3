@@ -15,13 +15,12 @@
 # limitations under the License.
 # ============================================================================
 
-from tqdm.auto import tqdm
 from typing import Generator, List, Tuple
 
-import torch
-
 import mindspore as ms
+import torch
 from mindspore import Parameter, Tensor
+from tqdm.auto import tqdm
 
 
 def safetensors_weights_iterator(

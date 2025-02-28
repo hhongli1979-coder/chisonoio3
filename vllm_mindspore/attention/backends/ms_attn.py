@@ -21,35 +21,26 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Type
 
 import torch
-
-from vllm.attention.backends.abstract import (
-    AttentionBackend,
-    AttentionImpl,
-    AttentionMetadata,
-    AttentionMetadataBuilder,
-    AttentionType,
-    AttentionState,
-)
+from vllm.attention.backends.abstract import (AttentionBackend, AttentionImpl,
+                                              AttentionMetadata,
+                                              AttentionMetadataBuilder,
+                                              AttentionState, AttentionType)
 
 if TYPE_CHECKING:
     from vllm.worker.model_runner import ModelInputForGPUBuilder
 
-from vllm.utils import make_tensor_with_pad
-from vllm.attention.backends.utils import (
-    compute_slot_mapping,
-    compute_slot_mapping_start_idx,
-    is_block_tables_empty,
-)
-from vllm.multimodal import MultiModalPlaceholderMap
-
-from vllm_mindspore.attention.backends.utils import MsAttentionState
-from vllm_mindspore.attention.ops.paged_attn import PagedAttentionMetadata
-
-from vllm_mindspore.utils import MsKVCache
-
 import mindspore as ms
 from mindspore import mutable
 from mindspore._c_expression import swap_cache
+from vllm.attention.backends.utils import (compute_slot_mapping,
+                                           compute_slot_mapping_start_idx,
+                                           is_block_tables_empty)
+from vllm.multimodal import MultiModalPlaceholderMap
+from vllm.utils import make_tensor_with_pad
+
+from vllm_mindspore.attention.backends.utils import MsAttentionState
+from vllm_mindspore.attention.ops.paged_attn import PagedAttentionMetadata
+from vllm_mindspore.utils import MsKVCache
 
 
 @dataclass
@@ -310,7 +301,7 @@ class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
 
         if use_captured_graph:
             # TODO(tronzhang): Maybe here only turn graph mode on , and go with then same condition branch logic?
-            raise RuntimeError("Doesnot support captured graph now!")
+            raise RuntimeError("Doesn't support captured graph now!")
         else:
             block_tables = make_tensor_with_pad(
                 self.block_tables,
@@ -472,7 +463,6 @@ class MsAttentionImpl(AttentionImpl):
             attn_metadata: Metadata for attention.
         NOTE: It in-place updates the output tensor.
         """
-        pass
 
 
 class MLABackend(AttentionBackend):

@@ -1,17 +1,13 @@
-import vllm_mindspore
-import itertools
 import random
-from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
-from unittest.mock import Mock, patch
+from typing import List, Tuple
 
-import pytest
 import torch
 
 from vllm_mindspore.model_executor.layers.sampler import Sampler
 from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
 # from vllm_mindspore.model_executor.utils import set_random_seed
-from vllm_mindspore.sequence import SamplingParams, SequenceData, SequenceGroupMetadata
+from vllm_mindspore.sequence import (SamplingParams, SequenceData,
+                                     SequenceGroupMetadata)
 
 VOCAB_SIZE = 32000
 RANDOM_SEEDS = list(range(128))

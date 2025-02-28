@@ -17,6 +17,7 @@
 
 from mindspore import nn
 
+
 class CustomOp(nn.Cell):
     """
     Base class for custom ops.
@@ -35,6 +36,6 @@ class CustomOp(nn.Cell):
 
     def forward_cuda(self, *args, **kwargs):
         raise NotImplementedError
-    
+
     def dispatch_forward(self):
         return self.forward_native

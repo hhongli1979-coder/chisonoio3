@@ -15,16 +15,10 @@
 # limitations under the License.
 # ============================================================================
 
-from typing import Optional, Type
-
-import torch
-from vllm.attention.backends.abstract import AttentionBackend
-
 from functools import lru_cache
 from typing import Optional, Type
 
 import torch
-
 import vllm.envs as envs
 from vllm.attention.backends.abstract import AttentionBackend
 from vllm.logger import init_logger
@@ -79,7 +73,7 @@ def _cached_get_attn_backend(
 ) -> Type[AttentionBackend]:
     if is_blocksparse:
         logger.warning(
-            "MindSpore doesnot support BlocksparseFlashAttention backend now."
+            "MindSpore doesn't support BlocksparseFlashAttention backend now."
         )
 
     backend = which_attn_to_use(
@@ -87,9 +81,7 @@ def _cached_get_attn_backend(
     )
     if backend == _Backend.FLASH_ATTN:
         logger.info("Using Flash Attention backend.")
-        from vllm_mindspore.attention.backends.ms_attn import (  # noqa: F401
-            MsAttentionBackend,
-        )
+        from vllm_mindspore.attention.backends.ms_attn import MsAttentionBackend
 
         return MsAttentionBackend
     elif backend == "MLA_ATTN":

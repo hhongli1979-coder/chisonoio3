@@ -18,35 +18,29 @@
 import os
 from typing import Iterable, List, Optional, Set, Tuple, Union
 
+import mindspore as ms
 import numpy as np
-
+from mindformers.core.context import build_context
+from mindformers.core.parallel_config import build_parallel_config
+from mindformers.models.llama import LlamaConfig as LlamaConfig_MF
+from mindformers.tools.register.config import MindFormerConfig
+from mindformers.tools.utils import set_output_path
+from mindformers.trainer import BaseTrainer
+from mindformers.trainer.utils import transform_and_load_checkpoint
+from mindspore import JitConfig, Model, Tensor
+from research.qwen2_5.infer.qwen2_5 import \
+    ParallelQwenForCausalLM as ParallelQwenForCausalLM_MF
 from vllm.attention import AttentionMetadata
 from vllm.config import VllmConfig
+from vllm.distributed import get_tensor_model_parallel_world_size
+from vllm.logger import init_logger
 from vllm.model_executor.layers.sampler import SamplerOutput
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.sequence import IntermediateTensors
-from vllm.distributed import get_tensor_model_parallel_world_size
-from vllm.logger import init_logger
-
-
-from mindformers.tools.register.config import MindFormerConfig
-
-from mindformers.core.context import build_context
-from mindformers.core.parallel_config import build_parallel_config
-
-from mindformers.models.llama import LlamaConfig as LlamaConfig_MF
-from mindformers.trainer import BaseTrainer
-from mindformers.tools.utils import set_output_path, set_strategy_save_path
-from research.qwen2_5.infer.qwen2_5 import ParallelQwenForCausalLM as ParallelQwenForCausalLM_MF
 
 from vllm_mindspore.model_executor.layers.sampler import get_sampler
 from vllm_mindspore.model_executor.models.model_base import MsModelBase
 from vllm_mindspore.utils import cal_block_num
-
-import mindspore as ms
-from mindspore import Tensor, JitConfig, Model
-from mindformers.trainer.utils import transform_and_load_checkpoint
-
 
 logger = init_logger(__name__)
 

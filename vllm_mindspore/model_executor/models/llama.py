@@ -15,48 +15,38 @@
 # limitations under the License.
 # ============================================================================
 
-from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Set, Tuple, Type, Union
+from typing import (TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Set,
+                    Tuple, Type, Union)
 
 if TYPE_CHECKING:
     from transformers import LlamaConfig
 else:
     LlamaConfig = None
 
+from mindspore import Tensor
+from mindspore import dtype as mstype
+from mindspore import jit, mint, nn
 from vllm.distributed import get_pp_group, get_tensor_model_parallel_world_size
+from vllm.model_executor.models.interfaces import SupportsPP
+from vllm.sequence import IntermediateTensors
 
-from vllm_mindspore.model_executor.layers.linear import (
-    MergedColumnParallelLinear,
-    QKVParallelLinear,
-    RowParallelLinear,
-)
-from vllm_mindspore.model_executor.layers.logits_processor import LogitsProcessor
 from vllm_mindspore.attention import Attention
 from vllm_mindspore.model_executor.layers.activation import SiluAndMul
-from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import (
-    DEFAULT_VOCAB_PADDING_SIZE,
-    ParallelLMHead,
-    VocabParallelEmbedding,
-)
-from vllm_mindspore.model_executor.models.utils import (
-    PPMissingLayer,
-    extract_layer_index,
-    make_layers,
-    maybe_prefix,
-    make_empty_intermediate_tensors_factory,
-)
-from vllm_mindspore.model_executor.layers.sampler import get_sampler, SamplerOutput
 from vllm_mindspore.model_executor.layers.layernorm import RMSNorm
+from vllm_mindspore.model_executor.layers.linear import (
+    MergedColumnParallelLinear, QKVParallelLinear, RowParallelLinear)
+from vllm_mindspore.model_executor.layers.logits_processor import \
+    LogitsProcessor
 from vllm_mindspore.model_executor.layers.rotary_embedding import get_rope
-from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
-
+from vllm_mindspore.model_executor.layers.sampler import (SamplerOutput,
+                                                          get_sampler)
+from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import (
+    DEFAULT_VOCAB_PADDING_SIZE, ParallelLMHead, VocabParallelEmbedding)
 from vllm_mindspore.model_executor.models.model_base import MsModelBase
-
-from vllm.sequence import IntermediateTensors
-from vllm.attention import AttentionMetadata
-from vllm.model_executor.models.interfaces import SupportsPP
-
-from mindspore import Tensor, mint, jit, nn
-from mindspore import dtype as mstype
+from vllm_mindspore.model_executor.models.utils import (
+    PPMissingLayer, extract_layer_index,
+    make_empty_intermediate_tensors_factory, make_layers, maybe_prefix)
+from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
 
 
 def default_weight_loader(param, loaded_weight) -> None:

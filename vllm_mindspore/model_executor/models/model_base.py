@@ -15,23 +15,31 @@
 # limitations under the License.
 # ============================================================================
 
-from abc import abstractmethod
-from typing import Iterable, List, Optional, Set, Tuple, Union, Dict
+"""
+model_base
+"""
 
+from abc import abstractmethod
+from typing import Dict, Iterable, List, Optional, Set, Tuple, Union
+
+from mindspore import Tensor
+from mindspore import dtype as mstype
+from mindspore import mutable, nn
 from vllm.attention import AttentionMetadata
 from vllm.config import VllmConfig
 from vllm.model_executor.layers.sampler import SamplerOutput
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.sequence import IntermediateTensors
 
-from mindspore import Tensor, nn, mutable
-from mindspore import dtype as mstype
-
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
 
 class MsModelBase():
-    def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
+    """
+    MsModelBase
+    """
+
+    def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:  # pylint: disable=unused-argument
         super(MsModelBase, self).__init__()
         config = vllm_config.model_config.hf_config
         lora_config = vllm_config.lora_config
@@ -62,6 +70,11 @@ class MsModelBase():
                 yield par_name, par
 
     def get_params_dict(self):
+        """
+
+        Returns:
+
+        """
         self._check_modules_valid()
 
         params_dict = dict()
@@ -76,10 +89,8 @@ class MsModelBase():
 
         return params_dict
 
-    def named_modules(self, remove_duplicate: bool = True):
+    def named_modules(self, _remove_duplicate: bool = True):
         self._check_modules_valid()
-
-        res_modules = set()
         for name, module in self.modules_dict.items():
             for module_name, sub_module in module.cells_and_names():
                 if name != "self":
@@ -127,6 +138,9 @@ class MsModelBase():
         raise NotImplementedError
 
     def set_model_inputs(self):
+        """
+        set_model_inputs
+        """
         dyn_input_ids = Tensor(shape=[None, None], dtype=mstype.int64)
         dyn_position_ids = Tensor(shape=[None], dtype=mstype.int64)
 
@@ -148,9 +162,9 @@ class MsModelBase():
 
         dyn_num_prefill_tokens = mutable(1)
         dyn_num_decode_tokens = mutable(0)
-        dyn_context_lens = Tensor(shape=[None, ], dtype=mstype.int32)
+        dyn_context_lens = Tensor(shape=[None,], dtype=mstype.int32)
         dyn_batch_valid_length = mutable([0, 0, 0], dynamic_len=True)
-        dyn_slot_mapping = Tensor(shape=[None, ], dtype=mstype.int32)
+        dyn_slot_mapping = Tensor(shape=[None,], dtype=mstype.int32)
         dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
         dyn_intermediate_tensors = None
         dyn_inputs_embeds = None

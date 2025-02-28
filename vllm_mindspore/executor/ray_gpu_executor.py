@@ -15,17 +15,17 @@
 # limitations under the License.
 # ============================================================================
 
-from typing import Dict, List, Optional
 from collections import defaultdict
+from typing import Dict, List, Optional
 
 import vllm.envs as envs
-from vllm.utils import (get_distributed_init_method, get_ip, get_open_port)
-from vllm.logger import init_logger
 from vllm.config import ParallelConfig
-from vllm.platforms import current_platform
-from vllm.executor.ray_utils import RayWorkerWrapper, ray, available_resources_per_node
 from vllm.executor.ray_gpu_executor import PlacementGroupSchedulingStrategy
-
+from vllm.executor.ray_utils import (RayWorkerWrapper,
+                                     available_resources_per_node, ray)
+from vllm.logger import init_logger
+from vllm.platforms import current_platform
+from vllm.utils import get_distributed_init_method, get_ip, get_open_port
 
 logger = init_logger(__name__)
 

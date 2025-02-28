@@ -19,15 +19,8 @@ import contextlib
 import gc
 import logging
 import os
-from typing import (
-    TYPE_CHECKING,
-    Callable,
-    Generator,
-    List,
-    Optional,
-    Tuple,
-    Union,
-)
+from typing import (TYPE_CHECKING, Callable, Generator, List, Optional, Tuple,
+                    Union)
 
 import torch
 
@@ -36,11 +29,10 @@ if TYPE_CHECKING:
 else:
     Library = None
 
-from vllm.utils import T, TORCH_DTYPE_TO_NUMPY_DTYPE, make_ndarray_with_pad
-
 import mindspore as ms
-from mindspore.common.initializer import Zero
 from mindspore import dtype as mstype
+from mindspore.common.initializer import Zero
+from vllm.utils import TORCH_DTYPE_TO_NUMPY_DTYPE, T, make_ndarray_with_pad
 
 MsKVCache = Tuple[ms.Tensor, ms.Tensor]
 

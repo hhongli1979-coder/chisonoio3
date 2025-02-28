@@ -22,14 +22,11 @@ from vllm.logger import init_logger
 
 logger = init_logger(__name__)
 
-from vllm_mindspore.utils import (
-    MsKVCache,
-    get_valid_dtype,
-    is_mindformers_model_backend,
-)
-
 import mindspore as ms
 from mindspore import mutable
+
+from vllm_mindspore.utils import (MsKVCache, get_valid_dtype,
+                                  is_mindformers_model_backend)
 
 
 def create_block(shape, dtype, name=None, device=None):
@@ -87,8 +84,8 @@ def cache_engine_init(
     device_config,
 ) -> None:
 
-    from vllm.utils import STR_DTYPE_TO_TORCH_DTYPE, LayerBlockType
     from vllm.attention import get_attn_backend
+    from vllm.utils import STR_DTYPE_TO_TORCH_DTYPE, LayerBlockType
 
     self.cache_config = cache_config
     self.model_config = model_config

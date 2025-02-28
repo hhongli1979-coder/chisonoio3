@@ -1,5 +1,9 @@
-from typing import (TYPE_CHECKING, ClassVar, Dict, List, Literal, Optional,
-                    Protocol, Type, Union, overload, runtime_checkable)
+"""
+interface
+"""
+
+from typing import ClassVar, Dict, List, Literal, Protocol, runtime_checkable
+
 
 @runtime_checkable
 class SupportsLoRA(Protocol):
@@ -18,6 +22,7 @@ class SupportsLoRA(Protocol):
     supported_lora_modules: ClassVar[List[str]]
     embedding_modules: ClassVar[Dict[str, str]]
     embedding_padding_modules: ClassVar[List[str]]
+
 
 @runtime_checkable
 class _SupportsLoRAType(Protocol):

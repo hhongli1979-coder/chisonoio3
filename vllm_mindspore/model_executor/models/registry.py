@@ -23,8 +23,8 @@ import tempfile
 from typing import Callable, TypeVar
 
 import cloudpickle
-
-from vllm.model_executor.models.registry import _ModelRegistry, _LazyRegisteredModel
+from vllm.model_executor.models.registry import (_LazyRegisteredModel,
+                                                 _ModelRegistry)
 
 from vllm_mindspore.utils import is_mindformers_model_backend
 

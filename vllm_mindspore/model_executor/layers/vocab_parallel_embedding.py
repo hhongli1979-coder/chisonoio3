@@ -18,20 +18,19 @@
 from dataclasses import dataclass
 from typing import List, Optional, Sequence, Tuple
 
-from mindspore import Parameter, Tensor, mint, nn, ops
+from mindspore import Parameter, Tensor, jit, mint, nn, ops
 from mindspore.common import dtype as mstype
 from mindspore.common.dtype import typing
 from vllm.distributed import (divide, get_tensor_model_parallel_rank,
-                              get_tensor_model_parallel_world_size,
-                              tensor_model_parallel_all_reduce,)
-from vllm.model_executor.layers.quantization.base_config import (
-    QuantizationConfig)
+                              get_tensor_model_parallel_world_size)
+from vllm.model_executor.layers.quantization.base_config import \
+    QuantizationConfig
 
+from vllm_mindspore.distributed.communication_op import \
+    ReduceFromModelParallelRegion
 from vllm_mindspore.model_executor.layers.quantization.base_config import (
     QuantizeMethodBase, method_has_implemented_embedding)
 from vllm_mindspore.model_executor.utils import set_weight_attrs
-from vllm_mindspore.distributed.communication_op import ReduceFromModelParallelRegion
-from mindspore import jit
 
 DEFAULT_VOCAB_PADDING_SIZE = 64
 

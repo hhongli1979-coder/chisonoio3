@@ -18,22 +18,10 @@
 """Worker functions"""
 import gc
 import os
-from typing import Tuple, Optional
+from typing import Tuple
 
 import torch
-
-from vllm.config import VllmConfig
-from vllm.distributed import (
-    ensure_kv_transfer_initialized,
-    ensure_model_parallel_initialized,
-    init_distributed_environment,
-    set_custom_all_reduce,
-)
-
 from vllm.logger import init_logger
-
-from vllm_mindspore.utils import is_mindformers_model_backend
-
 
 logger = init_logger(__name__)
 
@@ -70,7 +58,9 @@ def determine_num_available_blocks(self) -> Tuple[int, int]:
     _, total_gpu_memory = torch.cuda.mem_get_info()
 
     if os.getenv("vLLM_MODEL_MEMORY_USE_GB"):
-        memory_use_for_model_run = int(os.environ["vLLM_MODEL_MEMORY_USE_GB"]) * 1024 * 1024 * 1024
+        memory_use_for_model_run = (
+            int(os.environ["vLLM_MODEL_MEMORY_USE_GB"]) * 1024 * 1024 * 1024
+        )
     else:
         # Execute a forward pass with dummy inputs to profile the memory usage
         # of the model.

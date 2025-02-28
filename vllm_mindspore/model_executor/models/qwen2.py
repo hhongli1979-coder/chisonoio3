@@ -1,23 +1,25 @@
-from typing import TYPE_CHECKING, Dict, List, Optional, Set, Tuple, Union, Iterable
+from typing import (TYPE_CHECKING, Dict, Iterable, List, Optional, Set, Tuple,
+                    Union)
 
 if TYPE_CHECKING:
     from transformers import Qwen2Config
 else:
     Qwen2Config = None
-from mindspore import Parameter, Tensor, mint, nn, jit, mutable
+from mindspore import Parameter, Tensor, jit, mint, nn
 from mindspore.common import dtype as mstype
-
+from vllm.attention.backends.abstract import AttentionMetadata, AttentionType
+from vllm.config import CacheConfig, VllmConfig
+from vllm.distributed import get_pp_group, get_tensor_model_parallel_world_size
+from vllm.model_executor.layers.quantization import QuantizationConfig
+from vllm.sequence import IntermediateTensors
 
 from vllm_mindspore.attention import Attention
-
 from vllm_mindspore.model_executor.layers.activation import SwiGLU
 from vllm_mindspore.model_executor.layers.layernorm import RMSNorm
 from vllm_mindspore.model_executor.layers.linear import (
     MergedColumnParallelLinear, QKVParallelLinear, RowParallelLinear)
 from vllm_mindspore.model_executor.layers.logits_processor import \
     LogitsProcessor
-from vllm.model_executor.layers.quantization import \
-    QuantizationConfig
 from vllm_mindspore.model_executor.layers.rotary_embedding import get_rope
 from vllm_mindspore.model_executor.layers.sampler import (SamplerOutput,
                                                           get_sampler)
@@ -25,18 +27,11 @@ from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import (
     ParallelLMHead, VocabParallelEmbedding)
 from vllm_mindspore.model_executor.model_loader.weight_utils import \
     default_weight_loader
+from vllm_mindspore.model_executor.models.model_base import MsModelBase
 from vllm_mindspore.model_executor.models.utils import (
     PPMissingLayer, make_empty_intermediate_tensors_factory, make_layers,
     maybe_prefix)
 from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
-from vllm_mindspore.model_executor.models.model_base import MsModelBase
-
-
-from vllm.config import CacheConfig, VllmConfig
-from vllm.sequence import IntermediateTensors
-from vllm.attention.backends.abstract import AttentionType
-from vllm.distributed import get_pp_group, get_tensor_model_parallel_world_size
-from vllm.attention.backends.abstract import AttentionMetadata
 
 
 class Qwen2MLP(nn.Cell):
