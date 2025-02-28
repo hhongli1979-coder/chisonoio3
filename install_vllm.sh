@@ -26,6 +26,7 @@ if [[ "${MODE}" != "" ]]; then
 fi
 
 script_dir=$(cd "$(dirname $0)"; pwd)
+
 old_dir=$(pwd)
 
 vllm_tag="v0.6.6.post1"
