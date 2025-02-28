@@ -60,8 +60,7 @@ def apply_penalties(
     # repetition_penalties = repetition_penalties.unsqueeze_(dim=1).repeat(
     #     1, vocab_size)
     repetition_penalties = repetition_penalties.unsqueeze(
-        dim=1).repeat(
-        1, vocab_size)
+        dim=1).repeat(1, vocab_size)
     logits[logits > 0] /= torch.where(
         prompt_mask | output_mask, repetition_penalties, 1.0
     )[logits > 0]

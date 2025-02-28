@@ -89,8 +89,8 @@ SampleReturnType = Tuple[MaybeDeferredSampleResultType, Optional[torch.Tensor]]
 
 
 class SamplerOutput(
-    # type: ignore[call-arg]
-    msgspec.Struct, omit_defaults=True, array_like=True
+        # type: ignore[call-arg]
+        msgspec.Struct, omit_defaults=True, array_like=True
 ):  # type: ignore[call-arg]
     """For each sequence group, we generate a list of SequenceOutput object,
     each of which contains one possible candidate for the next token.
@@ -1201,7 +1201,7 @@ def _get_sampled_logprob_if_needed(
                 selected_logprobs_idx : selected_logprobs_idx + len(next_token_ids)
             ].tolist()
             for idx, (next_token_id, parent_id) in enumerate(
-                zip(next_token_ids, parent_seq_ids)
+                    zip(next_token_ids, parent_seq_ids)
             ):
                 # Get the logprob of a sampled token.
                 sampled_logprobs_dict = {
@@ -1327,11 +1327,11 @@ def _build_sampler_output(
         deferred_sample_results_args = None
 
         for (
-            seq_group,
-            sample_result,
-            group_prompt_logprobs,
-            group_sample_logprobs,
-        ) in zip(
+                seq_group,
+                sample_result,
+                group_prompt_logprobs,
+                group_sample_logprobs,
+            ) in zip(
             sampling_metadata.seq_groups,
             maybe_deferred_sample_results,
             prompt_logprobs,

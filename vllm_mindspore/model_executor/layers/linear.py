@@ -416,7 +416,7 @@ class QKVParallelLinear(ColumnParallelLinear):
             self.num_kv_head_replicas = 1
         input_size = self.hidden_size
         output_size = (
-                (self.num_heads + 2 * self.num_kv_heads) * tp_size * self.head_size
+            (self.num_heads + 2 * self.num_kv_heads) * tp_size * self.head_size
         )
         self.output_sizes = [
             self.num_heads * self.head_size * tp_size,  # q_proj
@@ -452,7 +452,7 @@ class QKVParallelLinear(ColumnParallelLinear):
                 shard_size = self.num_kv_heads * self.head_size
             elif loaded_shard_id == "v":
                 shard_offset = (
-                                       self.num_heads + self.num_kv_heads) * self.head_size
+                   self.num_heads + self.num_kv_heads) * self.head_size
                 shard_size = self.num_kv_heads * self.head_size
 
             param_data = param_data.narrow(
@@ -469,10 +469,10 @@ class QKVParallelLinear(ColumnParallelLinear):
             assert param_data.shape == loaded_weight.shape
             if param.name.endswith("weight"):
                 self.weight[shard_offset: shard_offset +
-                                          shard_size, :] = loaded_weight
+                    shard_size, :] = loaded_weight
             if param.name.endswith("bias"):
                 self.bias[shard_offset: shard_offset +
-                                        shard_size] = loaded_weight
+                    shard_size] = loaded_weight
         # tp_rank = get_tensor_model_parallel_rank()
         # if shard_id is "q":
         #     start_index = self.num_heads * tp_rank * self.head_size

@@ -78,8 +78,8 @@ class Qwen2ForCausalLM(MsModelBase):
         super(
             Qwen2ForCausalLM,
             self).__init__(
-            vllm_config=vllm_config,
-            prefix=prefix)
+                vllm_config=vllm_config,
+                prefix=prefix)
 
         self.mf_config = MindFormerConfig(
             os.getenv("MINDFORMERS_MODEL_CONFIG"))

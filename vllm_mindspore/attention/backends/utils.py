@@ -47,7 +47,7 @@ class MsAttentionState(AttentionState):
         yield
 
     def graph_capture_get_metadata_for_batch(
-            self, batch_size: int, is_encoder_decoder_model: bool = False
+        self, batch_size: int, is_encoder_decoder_model: bool = False
     ): ...
 
     def graph_clone(self, batch_size: int): ...
