@@ -24,7 +24,8 @@ def get_head_size(self) -> int:
     ):
 
         if is_mindformers_model_backend():
-            qk_rope_head_dim = getattr(self.hf_text_config, "qk_rope_head_dim", 0)
+            qk_rope_head_dim = getattr(
+                self.hf_text_config, "qk_rope_head_dim", 0)
             return self.hf_text_config.kv_lora_rank + qk_rope_head_dim
 
         # FlashAttention supports only head_size 32, 64, 128, 256,

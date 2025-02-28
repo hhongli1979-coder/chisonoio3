@@ -16,17 +16,15 @@
 # ============================================================================
 """CacheEngine class for managing the KV cache."""
 
+from vllm_mindspore.utils import (MsKVCache, get_valid_dtype,
+                                  is_mindformers_model_backend)
+from mindspore import mutable
+import mindspore as ms
 from typing import List
 
 from vllm.logger import init_logger
 
 logger = init_logger(__name__)
-
-import mindspore as ms
-from mindspore import mutable
-
-from vllm_mindspore.utils import (MsKVCache, get_valid_dtype,
-                                  is_mindformers_model_backend)
 
 
 def create_block(shape, dtype, name=None, device=None):
@@ -49,7 +47,8 @@ def ms_allocate_kv_cache(
 
     self.dtype = get_valid_dtype(self.dtype)
 
-    # TODO(tronzhang): A shape with (2, ...) for a kv tensor cannot support in mindspore's tensor and block operation, so split it to two tensor.
+    # TODO(tronzhang): A shape with (2, ...) for a kv tensor cannot support in
+    # mindspore's tensor and block operation, so split it to two tensor.
     for _ in range(self.num_attention_layers):
         device_type = "CPU" if device == "cpu" else "Ascend"
         current_cache = []

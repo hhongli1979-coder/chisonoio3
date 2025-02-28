@@ -130,7 +130,8 @@ class RequestMetrics:
 
 
 class SequenceDataDelta(
-    msgspec.Struct, array_like=True, omit_defaults=True  # type: ignore[call-arg]
+    # type: ignore[call-arg]
+    msgspec.Struct, array_like=True, omit_defaults=True
 ):  # type: ignore[call-arg]
     """Delta SequenceData to send to workers per step."""
 
@@ -144,7 +145,9 @@ class SequenceDataDelta(
     new_stage: SequenceStage
 
 
-class SequenceData(msgspec.Struct, omit_defaults=True):  # type: ignore[call-arg]
+class SequenceData(
+        msgspec.Struct,
+        omit_defaults=True):  # type: ignore[call-arg]
     """Data associated with a sequence.
 
     Args:
@@ -167,7 +170,8 @@ class SequenceData(msgspec.Struct, omit_defaults=True):  # type: ignore[call-arg
 
     ### The below fields should not be passed as an argument ###
     _cumulative_logprob: float = 0.0
-    _prompt_token_ids_tuple: Tuple[int, ...] = msgspec.field(default_factory=tuple)
+    _prompt_token_ids_tuple: Tuple[int, ...] = msgspec.field(
+        default_factory=tuple)
     # The number of tokens that are computed (that run against the model).
     _num_computed_tokens: int = 0
     # The number of tokens with prefix cache hit.
@@ -183,7 +187,8 @@ class SequenceData(msgspec.Struct, omit_defaults=True):  # type: ignore[call-arg
     _mrope_position_delta: Optional[int] = None
 
     @staticmethod
-    def from_prompt_token_counts(*token_counts: Tuple[int, int]) -> "SequenceData":
+    def from_prompt_token_counts(
+            *token_counts: Tuple[int, int]) -> "SequenceData":
         """
         Construct a :class:`SequenceData` instance by concatenating
         prompt token sequences.
@@ -210,12 +215,14 @@ class SequenceData(msgspec.Struct, omit_defaults=True):  # type: ignore[call-arg
         Construct a :class:`SequenceData` instance from prompt and output
         token sequences.
         """
-        prompt_token_ids_arr = array(VLLM_TOKEN_ID_ARRAY_TYPE, prompt_token_ids)
+        prompt_token_ids_arr = array(
+            VLLM_TOKEN_ID_ARRAY_TYPE, prompt_token_ids)
 
         if output_token_ids is None:
             return SequenceData(prompt_token_ids_arr)
 
-        output_token_ids_arr = array(VLLM_TOKEN_ID_ARRAY_TYPE, output_token_ids)
+        output_token_ids_arr = array(
+            VLLM_TOKEN_ID_ARRAY_TYPE, output_token_ids)
 
         return SequenceData(
             prompt_token_ids_arr, _output_token_ids=output_token_ids_arr
@@ -224,7 +231,8 @@ class SequenceData(msgspec.Struct, omit_defaults=True):  # type: ignore[call-arg
     def __post_init__(self) -> None:
         assert self._prompt_token_ids.typecode == "l"
         assert self._output_token_ids.typecode == "l"
-        self._prompt_token_ids_tuple: Tuple[int, ...] = tuple(self._prompt_token_ids)
+        self._prompt_token_ids_tuple: Tuple[int, ...] = tuple(
+            self._prompt_token_ids)
         self._update_cached_all_tokens()
 
     def _update_cached_all_tokens(self):
@@ -260,8 +268,11 @@ class SequenceData(msgspec.Struct, omit_defaults=True):  # type: ignore[call-arg
         return tuple(self._output_token_ids)
 
     @output_token_ids.setter
-    def output_token_ids(self, new_output_token_ids: GenericSequence[int]) -> None:
-        self._output_token_ids = array(VLLM_TOKEN_ID_ARRAY_TYPE, new_output_token_ids)
+    def output_token_ids(
+            self,
+            new_output_token_ids: GenericSequence[int]) -> None:
+        self._output_token_ids = array(
+            VLLM_TOKEN_ID_ARRAY_TYPE, new_output_token_ids)
         self._update_cached_all_tokens()
 
     @property
@@ -491,14 +502,18 @@ class Sequence:
             else 0
         )
 
-    def get_output_text_to_return(self, buffer_length: int, delta: bool) -> str:
+    def get_output_text_to_return(
+            self,
+            buffer_length: int,
+            delta: bool) -> str:
         """If delta is True, only new text since the last call to
         this method is returned"""
 
         # We return the full output text if the sequence is finished.
         truncate = buffer_length and not self.is_finished()
         if not delta:
-            return self.output_text[:-buffer_length] if truncate else (self.output_text)
+            return self.output_text[:-
+                                    buffer_length] if truncate else (self.output_text)
         length = len(self.output_text)
         if truncate:
             length -= buffer_length
@@ -563,7 +578,8 @@ class Sequence:
         """Reset the sequence states for recomputation."""
         self.data.reset_state_for_recompute()
 
-    def append_token_id(self, token_id: int, logprobs: Dict[int, Logprob]) -> None:
+    def append_token_id(self, token_id: int,
+                        logprobs: Dict[int, Logprob]) -> None:
         assert token_id in logprobs
         self.output_logprobs.append(logprobs)
         self.data.append_token_id(token_id, logprobs[token_id].logprob)
@@ -625,7 +641,9 @@ class Sequence:
         )
 
 
-class SequenceGroupState(msgspec.Struct, omit_defaults=True):  # type: ignore[call-arg]
+class SequenceGroupState(
+        msgspec.Struct,
+        omit_defaults=True):  # type: ignore[call-arg]
     """Mutable state tied to a specific sequence group"""
 
     # for multi-step decoding
@@ -718,8 +736,7 @@ class SequenceGroup:
         # If one is present, its prompt token ids are
         # distinct from the decoder's.
         return (
-            self.encoder_seq.prompt_token_ids if self.encoder_seq is not None else None
-        )
+            self.encoder_seq.prompt_token_ids if self.encoder_seq is not None else None)
 
     @property
     def token_type_ids(self) -> Optional[List[int]]:
@@ -991,7 +1008,8 @@ class SequenceGroupMetadata(
     def __post_init__(self):
         if self.seq_data is not None and self.token_chunk_size is None:
             if self.is_prompt:
-                self.token_chunk_size = next(iter(self.seq_data.values())).get_len()
+                self.token_chunk_size = next(
+                    iter(self.seq_data.values())).get_len()
             else:
                 self.token_chunk_size = 1
 
@@ -1029,7 +1047,9 @@ class SequenceGroupMetadata(
         # we know this SequenceGroup has only one sequence.
         return next(iter(self.seq_data))
 
-    def apply_delta(self, sequence_group_metadata_delta: SequenceGroupMetadataDelta):
+    def apply_delta(
+            self,
+            sequence_group_metadata_delta: SequenceGroupMetadataDelta):
         for idx, delta in sequence_group_metadata_delta.seq_data_delta.items():
             self.seq_data[idx].apply_delta(delta)
         assert self.request_id == sequence_group_metadata_delta.request_id
@@ -1047,7 +1067,8 @@ class SequenceGroupMetadata(
 
 
 class SequenceOutput(
-    msgspec.Struct, omit_defaults=True, array_like=True  # type: ignore[call-arg]
+    # type: ignore[call-arg]
+    msgspec.Struct, omit_defaults=True, array_like=True
 ):  # type: ignore[call-arg]
     """The model output associated with a sequence.
 
@@ -1074,8 +1095,8 @@ class SequenceOutput(
         if not isinstance(other, SequenceOutput):
             raise NotImplementedError()
         equal = (
-                self.parent_seq_id == other.parent_seq_id
-                and self.output_token == other.output_token
+            self.parent_seq_id == other.parent_seq_id
+            and self.output_token == other.output_token
         )
         log_probs_equal = other.logprobs == self.logprobs
         return equal and log_probs_equal

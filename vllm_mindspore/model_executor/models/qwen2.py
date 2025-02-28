@@ -147,7 +147,13 @@ class Qwen2Attention(nn.Cell):
             prefix=f"{prefix}.attn",
             attn_type=attn_type
         )
-        self.attn_mask = mint.triu(mint.ones(size=(128, 128), dtype=mstype.bfloat16), 1)
+        self.attn_mask = mint.triu(
+            mint.ones(
+                size=(
+                    128,
+                    128),
+                dtype=mstype.bfloat16),
+            1)
 
     @jit
     def construct(
@@ -164,10 +170,22 @@ class Qwen2Attention(nn.Cell):
             block_tables: Tensor,
     ) -> Tensor:
         qkv, _ = self.qkv_proj(hidden_states)
-        q, k, v = mint.split(qkv, (self.q_size, self.kv_size, self.kv_size), -1)
-        q, k = self.rotary_emb(positions, q, k, context_lens, num_prefill_tokens)
-        attn_output = self.attn(q, k, v, kv_cache, num_prefill_tokens, num_decode_tokens,
-                                slot_mapping, batch_valid_length, context_lens, block_tables, self.attn_mask)
+        q, k, v = mint.split(
+            qkv, (self.q_size, self.kv_size, self.kv_size), -1)
+        q, k = self.rotary_emb(
+            positions, q, k, context_lens, num_prefill_tokens)
+        attn_output = self.attn(
+            q,
+            k,
+            v,
+            kv_cache,
+            num_prefill_tokens,
+            num_decode_tokens,
+            slot_mapping,
+            batch_valid_length,
+            context_lens,
+            block_tables,
+            self.attn_mask)
         output, _ = self.o_proj(attn_output)
         return output
 
@@ -242,7 +260,8 @@ class Qwen2DecoderLayer(nn.Cell):
             residual = hidden_states
             hidden_states = self.input_layernorm(hidden_states)
         else:
-            hidden_states, residual = self.input_layernorm(hidden_states, residual)
+            hidden_states, residual = self.input_layernorm(
+                hidden_states, residual)
         hidden_states = self.self_attn(
             positions,
             hidden_states,
@@ -256,7 +275,8 @@ class Qwen2DecoderLayer(nn.Cell):
         )
 
         # Fully Connected
-        hidden_states, residual = self.post_attention_layernorm(hidden_states, residual)
+        hidden_states, residual = self.post_attention_layernorm(
+            hidden_states, residual)
         hidden_states = self.mlp(hidden_states)
         return hidden_states, residual
 
@@ -356,7 +376,8 @@ class Qwen2Model(nn.Cell):
         hidden_states, _ = self.norm(hidden_states, residual)
         return hidden_states
 
-    def load_weights(self, weights: Iterable[Tuple[str, Tensor]], params_dict: Dict[str, Parameter]):
+    def load_weights(
+            self, weights: Iterable[Tuple[str, Tensor]], params_dict: Dict[str, Parameter]):
         loaded_params: Set[str] = set()
         stacked_params_mapping = [
             # (param_name, shard_name, shard_id)
@@ -437,11 +458,14 @@ class Qwen2ForCausalLM(MsModelBase):
             if config.tie_word_embeddings:
                 self.lm_head = self.model.embed_tokens
             else:
-                self.lm_head = ParallelLMHead(config.vocab_size,
-                                              config.hidden_size,
-                                              params_dtype=mstype.bfloat16,
-                                              quant_config=quant_config,
-                                              prefix=maybe_prefix(prefix, "lm_head"))
+                self.lm_head = ParallelLMHead(
+                    config.vocab_size,
+                    config.hidden_size,
+                    params_dtype=mstype.bfloat16,
+                    quant_config=quant_config,
+                    prefix=maybe_prefix(
+                        prefix,
+                        "lm_head"))
             self.logits_processor = LogitsProcessor(config.vocab_size)
             self.sampler = get_sampler()
         else:
@@ -496,5 +520,6 @@ class Qwen2ForCausalLM(MsModelBase):
             hidden_states: Tensor,
             sampling_metadata: SamplingMetadata,
     ) -> Optional[Tensor]:
-        logits = self.logits_processor(self.lm_head, hidden_states, sampling_metadata)
+        logits = self.logits_processor(
+            self.lm_head, hidden_states, sampling_metadata)
         return logits

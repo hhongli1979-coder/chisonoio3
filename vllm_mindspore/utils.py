@@ -56,12 +56,12 @@ def get_valid_dtype(dtype):
 
 
 def direct_register_custom_op(
-        op_name: str,
-        op_func: Callable,
-        mutates_args: List[str],
-        fake_impl: Optional[Callable] = None,
-        target_lib: Optional[Library] = None,
-        dispatch_key: str = "CUDA",
+    op_name: str,
+    op_func: Callable,
+    mutates_args: List[str],
+    fake_impl: Optional[Callable] = None,
+    target_lib: Optional[Library] = None,
+    dispatch_key: str = "CUDA",
 ): ...
 
 
@@ -142,7 +142,8 @@ def memory_profiling(
     diff = result.after_profile - result.before_profile
     result.torch_peak_increase_in_bytes = diff.torch_peak_in_bytes
 
-    # For mindspore, the memory is allocated and free in memory pool, so cannot read the current used memory by `torch.cuda.mem_get_info`.
+    # For mindspore, the memory is allocated and free in memory pool, so
+    # cannot read the current used memory by `torch.cuda.mem_get_info`.
     current_cuda_memory_bytes = result.after_profile.torch_memory_in_bytes
     result.non_torch_increase_in_bytes = (
             current_cuda_memory_bytes
@@ -205,7 +206,11 @@ def async_tensor_h2d(
     if not data:
         t = _create_empty_tensor(dtype)
     else:
-        t = torch.tensor(data, dtype=dtype, pin_memory=pin_memory, device="CPU")
+        t = torch.tensor(
+            data,
+            dtype=dtype,
+            pin_memory=pin_memory,
+            device="CPU")
     return t
 
 
@@ -243,7 +248,9 @@ def ascend_device_count_stateless() -> List[str]:
         try:
             res = visible_device_str.split(",")
         except Exception as e:
-            logger.error('Cannot parse "ASCEND_RT_VISIBLE_DEVICES" for: %s!' % str(e))
+            logger.error(
+                'Cannot parse "ASCEND_RT_VISIBLE_DEVICES" for: %s!' %
+                str(e))
             raise ValueError(
                 'Error argument(%s) of environ "ASCEND_RT_VISIBLE_DEVICES"!'
                 % visible_device_str
@@ -268,7 +275,9 @@ def ascend_device_count_stateless() -> List[str]:
             avl_devices.append(str(i))
     visible_device_str = ",".join(avl_devices)
     os.environ["ASCEND_RT_VISIBLE_DEVICES"] = visible_device_str
-    logger.info('Set environ "ASCEND_RT_VISIBLE_DEVICES" as %s' % visible_device_str)
+    logger.info(
+        'Set environ "ASCEND_RT_VISIBLE_DEVICES" as %s' %
+        visible_device_str)
 
     return len(avl_devices)
 
@@ -280,24 +289,27 @@ def ascend_is_initialized():
 
 def is_mindformers_model_backend():
     return (
-            os.getenv("vLLM_MODEL_BACKEND")
-            and os.environ["vLLM_MODEL_BACKEND"] == "MindFormers"
+        os.getenv("vLLM_MODEL_BACKEND")
+        and os.environ["vLLM_MODEL_BACKEND"] == "MindFormers"
     )
 
 
 def check_ready():
     from mindspore import set_context
-    set_context(jit_config={"jit_level": "O0", "infer_boost": "on"})  # Common environment variables of predict.
+    # Common environment variables of predict.
+    set_context(jit_config={"jit_level": "O0", "infer_boost": "on"})
     if is_mindformers_model_backend():
         logger.info("Run with Mindformers backend!")
-        necessary_envs = ("vLLM_MODEL_MEMORY_USE_GB", "MINDFORMERS_MODEL_CONFIG")
-        lost_envs = [env_item for env_item in necessary_envs if not os.getenv(env_item)]
+        necessary_envs = (
+            "vLLM_MODEL_MEMORY_USE_GB",
+            "MINDFORMERS_MODEL_CONFIG")
+        lost_envs = [
+            env_item for env_item in necessary_envs if not os.getenv(env_item)]
 
         if lost_envs:
             raise RuntimeError(
-                'For "MindFormers" model backend, environments %s should be set!'
-                % str(lost_envs)
-            )
+                'For "MindFormers" model backend, environments %s should be set!' %
+                str(lost_envs))
 
         set_context(mode=0, device_target="Ascend", max_call_depth=10000)
     else:
@@ -312,7 +324,8 @@ def cal_block_num(cache_config, model_config, parallel_config):
     _, total_gpu_memory = torch.cuda.mem_get_info()
     memory_can_use = total_gpu_memory * cache_config.gpu_memory_utilization
 
-    model_use_memory_b = int(os.getenv("vLLM_MODEL_MEMORY_USE_GB")) * 1024 * 1024 * 1024
+    model_use_memory_b = int(
+        os.getenv("vLLM_MODEL_MEMORY_USE_GB")) * 1024 * 1024 * 1024
     available_cache_memory = memory_can_use - model_use_memory_b
     cache_block_size = CacheEngine.get_cache_block_size(
         cache_config, model_config, parallel_config

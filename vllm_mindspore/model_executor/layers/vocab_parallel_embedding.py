@@ -103,7 +103,9 @@ def get_masked_input_and_mask(
     return input_, vocab_mask.expand_dims(-1)
 
 
-def pad_vocab_size(vocab_size: int, pad_to: int = DEFAULT_VOCAB_PADDING_SIZE) -> int:
+def pad_vocab_size(
+        vocab_size: int,
+        pad_to: int = DEFAULT_VOCAB_PADDING_SIZE) -> int:
     """Pad the vocab size to the given value."""
     return ((vocab_size + pad_to - 1) // pad_to) * pad_to
 
@@ -207,8 +209,7 @@ class VocabParallelEmbedding(nn.Cell):
             self.org_vocab_size, self.padding_size
         )
         self.num_embeddings_padded = pad_vocab_size(
-            self.org_vocab_size_padded + num_added_embeddings, self.padding_size
-        )
+            self.org_vocab_size_padded + num_added_embeddings, self.padding_size)
         assert self.org_vocab_size_padded <= self.num_embeddings_padded
 
         self.shard_indices = self._get_indices(
@@ -250,9 +251,8 @@ class VocabParallelEmbedding(nn.Cell):
         self.num_embeddings_per_partition = divide(
             self.num_embeddings_padded, self.tp_size
         )
-        assert (
-            self.shard_indices.num_elements_padded == self.num_embeddings_per_partition
-        )
+        assert (self.shard_indices.num_elements_padded ==
+                self.num_embeddings_per_partition)
         self.num_org_embeddings_per_partition = (
             self.shard_indices.org_vocab_end_index
             - self.shard_indices.org_vocab_start_index
@@ -292,13 +292,13 @@ class VocabParallelEmbedding(nn.Cell):
         )
         padded_added_vocab_start_index, padded_added_vocab_end_index = (
             vocab_range_from_global_vocab_size(
-                num_added_embeddings_padded, tp_rank, tp_size, offset=org_vocab_size
-            )
-        )
+                num_added_embeddings_padded, tp_rank, tp_size, offset=org_vocab_size))
         # remove padding
-        org_vocab_start_index = min(padded_org_vocab_start_index, org_vocab_size)
+        org_vocab_start_index = min(
+            padded_org_vocab_start_index, org_vocab_size)
         org_vocab_end_index = min(padded_org_vocab_end_index, org_vocab_size)
-        added_vocab_start_index = min(padded_added_vocab_start_index, vocab_size)
+        added_vocab_start_index = min(
+            padded_added_vocab_start_index, vocab_size)
         added_vocab_end_index = min(padded_added_vocab_end_index, vocab_size)
         return VocabParallelEmbeddingShardIndices(
             padded_org_vocab_start_index,
@@ -343,8 +343,9 @@ class VocabParallelEmbedding(nn.Cell):
             assert param.data.shape == loaded_weight.shape
             if param.data.shape != loaded_weight.shape:
                 raise ValueError(
-                    f"'param.data.shape' should be equal to 'loaded_weight.shape',"
-                    f" but got {param.data.shape} and {loaded_weight.shape}")
+                    f"'param.data.shape' should be equal to 'loaded_weight.shape'," f" but got {
+                        param.data.shape} and {
+                        loaded_weight.shape}")
             param.set_data(loaded_weight)
             return
 
@@ -401,8 +402,9 @@ class ParallelLMHead(VocabParallelEmbedding):
         self.quant_config = quant_config
         if bias:
             self.bias = Parameter(
-                mint.zeros(self.num_embeddings_per_partition, dtype=params_dtype)
-            )
+                mint.zeros(
+                    self.num_embeddings_per_partition,
+                    dtype=params_dtype))
             set_weight_attrs(
                 self.bias,
                 {

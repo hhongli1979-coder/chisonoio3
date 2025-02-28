@@ -75,9 +75,14 @@ def _batch_seq(input_tokens, prefill):
 
 class Qwen2ForCausalLM(MsModelBase):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
-        super(Qwen2ForCausalLM, self).__init__(vllm_config=vllm_config, prefix=prefix)
+        super(
+            Qwen2ForCausalLM,
+            self).__init__(
+            vllm_config=vllm_config,
+            prefix=prefix)
 
-        self.mf_config = MindFormerConfig(os.getenv("MINDFORMERS_MODEL_CONFIG"))
+        self.mf_config = MindFormerConfig(
+            os.getenv("MINDFORMERS_MODEL_CONFIG"))
         build_context(self.mf_config, is_set_ms_ctx=False, is_init_ms=False)
         build_parallel_config(self.mf_config)
         self.mf_config.model.model_config.parallel_config = (
@@ -88,9 +93,11 @@ class Qwen2ForCausalLM(MsModelBase):
         )
         self.mf_config.model.model_config.parallel_config.pipeline_stage = 1
 
-        self.mf_model_config = LlamaConfig_MF(**self.mf_config.model.model_config)
+        self.mf_model_config = LlamaConfig_MF(
+            **self.mf_config.model.model_config)
         # Cannot get num_gpu_blocks from cache config now, calculate one first.
-        self.mf_model_config.num_blocks = cal_block_num(self.cache_config, self.model_config, self.parallel_config)
+        self.mf_model_config.num_blocks = cal_block_num(
+            self.cache_config, self.model_config, self.parallel_config)
         self.mf_model_config.block_size = self.cache_config.block_size
         if self.mf_config.moe_config:
             self.mf_model_config.moe_config = self.mf_config.moe_config

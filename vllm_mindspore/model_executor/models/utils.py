@@ -88,8 +88,7 @@ def make_layers(
     from vllm.distributed.utils import get_pp_indices
 
     start_layer, end_layer = get_pp_indices(
-        num_hidden_layers, get_pp_group().rank_in_group, get_pp_group().world_size
-    )
+        num_hidden_layers, get_pp_group().rank_in_group, get_pp_group().world_size)
     modules = ms.nn.CellList(
         [PPMissingLayer() for _ in range(start_layer)]
         + [

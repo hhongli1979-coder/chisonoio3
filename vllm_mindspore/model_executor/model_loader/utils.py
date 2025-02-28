@@ -24,7 +24,8 @@ from vllm_mindspore.model_executor.models.registry import \
     MindSporeModelRegistry
 
 
-def get_ms_model_architecture(model_config: ModelConfig) -> Tuple[Type[nn.Module], str]:
+def get_ms_model_architecture(
+        model_config: ModelConfig) -> Tuple[Type[nn.Module], str]:
     architectures = getattr(model_config.hf_config, "architectures", [])
 
     model_cls, arch = MindSporeModelRegistry.resolve_model_cls(architectures)

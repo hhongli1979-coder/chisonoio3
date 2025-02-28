@@ -82,10 +82,8 @@ class RotaryEmbedding(CustomOp):
         # use CPU to compute the cache and then move it to GPU. However, we
         # create the cache on GPU for faster initialization. This may cause
         # a slight numerical difference between the HF implementation and ours.
-        inv_freq = 1.0 / (
-            base
-            ** (mint.arange(0, self.rotary_dim, 2, dtype=mstype.float32) / self.rotary_dim)
-        )
+        inv_freq = 1.0 / (base ** (mint.arange(0, self.rotary_dim,
+                                               2, dtype=mstype.float32) / self.rotary_dim))
         return inv_freq
 
     def _compute_cos_sin_cache(self) -> Tensor:
@@ -142,7 +140,8 @@ class InferRotaryEmbedding(CustomOp):
         dtype,
     ) -> None:
         super().__init__()
-        freqs_base = np.arange(0, rotary_dim, 2)[: (rotary_dim // 2)].astype(np.float32)  # (head_dim // 2, )
+        freqs_base = np.arange(0, rotary_dim, 2)[: (
+            rotary_dim // 2)].astype(np.float32)  # (head_dim // 2, )
         freqs = 1.0 / (base ** (freqs_base / rotary_dim))  # (head_dim // 2, )
         mscale = 1.0
         t = np.arange(0, max_position_embeddings, 1).astype(np.float32)
@@ -166,11 +165,13 @@ class InferRotaryEmbedding(CustomOp):
         offsets: Optional[Tensor] = None,
     ) -> Tuple[Tensor, Tensor]:
         if num_prefill_tokens > 0:
-            return self.rotary_embedding_op(query, key, self.freqs_cos, self.freqs_sin, batch_valid_length)
+            return self.rotary_embedding_op(
+                query, key, self.freqs_cos, self.freqs_sin, batch_valid_length)
 
         freqs_cos = self.freqs_cos.index_select(0, positions)
         freqs_sin = self.freqs_sin.index_select(0, positions)
-        return self.rotary_embedding_op(query, key, freqs_cos, freqs_sin, batch_valid_length)
+        return self.rotary_embedding_op(
+            query, key, freqs_cos, freqs_sin, batch_valid_length)
 
 
 _ROPE_DICT: Dict[Tuple, InferRotaryEmbedding] = {}

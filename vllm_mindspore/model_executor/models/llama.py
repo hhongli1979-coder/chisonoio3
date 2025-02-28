@@ -186,7 +186,13 @@ class LlamaAttention(nn.Cell):
             per_layer_sliding_window=sliding_window,
             prefix=f"{prefix}.attn",
         )
-        self.attn_mask = mint.triu(mint.ones(size=(128, 128), dtype=mstype.float16), 1) * -10000.0
+        self.attn_mask = mint.triu(
+            mint.ones(
+                size=(
+                    128,
+                    128),
+                dtype=mstype.float16),
+            1) * -10000.0
 
     @jit
     def construct(
@@ -203,10 +209,22 @@ class LlamaAttention(nn.Cell):
             block_tables: Tensor,
     ) -> Tensor:
         qkv, _ = self.qkv_proj(hidden_states)
-        q, k, v = mint.split(qkv, (self.q_size, self.kv_size, self.kv_size), -1)
-        q, k = self.rotary_emb(positions, q, k, context_lens, num_prefill_tokens)
-        attn_output = self.attn(q, k, v, kv_cache, num_prefill_tokens, num_decode_tokens,
-                                slot_mapping, batch_valid_length, context_lens, block_tables, self.attn_mask)
+        q, k, v = mint.split(
+            qkv, (self.q_size, self.kv_size, self.kv_size), -1)
+        q, k = self.rotary_emb(
+            positions, q, k, context_lens, num_prefill_tokens)
+        attn_output = self.attn(
+            q,
+            k,
+            v,
+            kv_cache,
+            num_prefill_tokens,
+            num_decode_tokens,
+            slot_mapping,
+            batch_valid_length,
+            context_lens,
+            block_tables,
+            self.attn_mask)
         output, _ = self.o_proj(attn_output)
         return output
 
@@ -229,7 +247,8 @@ class LlamaDecoderLayer(nn.Cell):
             rope_scaling["original_max_position_embeddings"] = (
                 config.original_max_position_embeddings
             )
-        max_position_embeddings = getattr(config, "max_position_embeddings", 8192)
+        max_position_embeddings = getattr(
+            config, "max_position_embeddings", 8192)
         # Support abacusai/Smaug-72B-v0.1 with attention_bias
         # Support internlm/internlm-7b with bias
         attention_bias = getattr(config, "attention_bias", False) or getattr(
@@ -258,7 +277,8 @@ class LlamaDecoderLayer(nn.Cell):
             bias=getattr(config, "mlp_bias", False),
             prefix=f"{prefix}.mlp",
         )
-        self.input_layernorm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps)
+        self.input_layernorm = RMSNorm(
+            config.hidden_size, eps=config.rms_norm_eps)
         self.post_attention_layernorm = RMSNorm(
             config.hidden_size, eps=config.rms_norm_eps
         )
@@ -283,7 +303,8 @@ class LlamaDecoderLayer(nn.Cell):
             residual = hidden_states
             hidden_states = self.input_layernorm(hidden_states)
         else:
-            hidden_states, residual = self.input_layernorm(hidden_states, residual)
+            hidden_states, residual = self.input_layernorm(
+                hidden_states, residual)
 
         hidden_states = self.self_attn(
             positions,
@@ -298,7 +319,8 @@ class LlamaDecoderLayer(nn.Cell):
         )
 
         # Fully Connected
-        hidden_states, residual = self.post_attention_layernorm(hidden_states, residual)
+        hidden_states, residual = self.post_attention_layernorm(
+            hidden_states, residual)
         hidden_states = self.mlp(hidden_states)
         return hidden_states, residual
 
@@ -358,8 +380,7 @@ class LlamaModel(nn.Cell):
             self.norm = PPMissingLayer()
 
         self.make_empty_intermediate_tensors = make_empty_intermediate_tensors_factory(
-            ["hidden_states", "residual"], config.hidden_size
-        )
+            ["hidden_states", "residual"], config.hidden_size)
 
     def get_input_embeddings(self, input_ids: Tensor) -> Tensor:
         return self.embed_tokens(input_ids)
@@ -545,5 +566,6 @@ class LlamaForCausalLM(MsModelBase, SupportsPP):
             hidden_states: Tensor,
             sampling_metadata: SamplingMetadata,
     ) -> Optional[Tensor]:
-        logits = self.logits_processor(self.lm_head, hidden_states, sampling_metadata)
+        logits = self.logits_processor(
+            self.lm_head, hidden_states, sampling_metadata)
         return logits

@@ -133,7 +133,10 @@ class MSAttentionMetadata(AttentionMetadata, PagedAttentionMetadata):
         ):
             # Decoder self-attention
             # Choose max_seq_len based on whether we are in prompt_run
-            return (self.seq_lens_tensor, self.max_decode_seq_len, self.block_tables)
+            return (
+                self.seq_lens_tensor,
+                self.max_decode_seq_len,
+                self.block_tables)
         elif attn_type == AttentionType.ENCODER_DECODER:
             # Enc/dec cross-attention KVs match encoder sequence length;
             # cross-attention utilizes special "cross" block tables
@@ -144,13 +147,21 @@ class MSAttentionMetadata(AttentionMetadata, PagedAttentionMetadata):
             )
         elif attn_type == AttentionType.ENCODER:
             # No block tables associated with encoder attention
-            return (self.encoder_seq_lens_tensor, self.max_encoder_seq_len, None)
+            return (
+                self.encoder_seq_lens_tensor,
+                self.max_encoder_seq_len,
+                None)
         else:
             raise AttributeError(f"Invalid attention type {str(attn_type)}")
 
     def keys(self):
-        return ["num_prefill_tokens", "num_decode_tokens", "slot_mapping", "batch_valid_length", "context_lens",
-                "block_tables"]
+        return [
+            "num_prefill_tokens",
+            "num_decode_tokens",
+            "slot_mapping",
+            "batch_valid_length",
+            "context_lens",
+            "block_tables"]
 
     def __getitem__(self, key):
         if key == "context_lens":
@@ -164,7 +175,8 @@ class MSAttentionMetadata(AttentionMetadata, PagedAttentionMetadata):
         return mutable(getattr(self, key))
 
 
-class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
+class MsAttentionMetadataBuilder(
+        AttentionMetadataBuilder[MSAttentionMetadata]):
 
     def __init__(self, input_builder: "ModelInputForGPUBuilder"):
         self.slot_mapping: List[int] = []
@@ -173,8 +185,7 @@ class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
         self.block_tables: List[List[int]] = []
         self.curr_seq_lens: List[int] = []
         self.multimodal_placeholder_maps: Dict[str, MultiModalPlaceholderMap] = (
-            defaultdict(MultiModalPlaceholderMap)
-        )
+            defaultdict(MultiModalPlaceholderMap))
         self.num_prefills = 0
         self.num_prefill_tokens = 0
         self.num_decode_tokens = 0
@@ -222,7 +233,8 @@ class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
                 mm_maps = inter_data.multi_modal_placeholder_maps
                 if mm_maps:
                     for modality, placeholders in mm_maps.items():
-                        self.multimodal_placeholder_maps[modality].extend(placeholders)
+                        self.multimodal_placeholder_maps[modality].extend(
+                            placeholders)
 
                 self.num_prefills += 1
                 self.num_prefill_tokens += token_len
@@ -294,8 +306,9 @@ class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
         )
         for inter_data in self.input_builder.inter_data_list:
             self._add_seq_group(
-                inter_data, self.input_builder.chunked_prefill_enabled, prefix_cache_hit
-            )
+                inter_data,
+                self.input_builder.chunked_prefill_enabled,
+                prefix_cache_hit)
 
         device = self.runner.device
         use_captured_graph = cuda_graph_pad_size != -1
@@ -305,7 +318,8 @@ class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
         num_decode_tokens = self.num_decode_tokens
 
         if use_captured_graph:
-            # TODO(tronzhang): Maybe here only turn graph mode on , and go with then same condition branch logic?
+            # TODO(tronzhang): Maybe here only turn graph mode on , and go with
+            # then same condition branch logic?
             raise RuntimeError("Doesn't support captured graph now!")
         else:
             block_tables = make_tensor_with_pad(
@@ -394,7 +408,8 @@ class MsAttentionBackend(AttentionBackend):
             kv_caches: List[MsKVCache],
             src_to_dists: torch.Tensor,
     ) -> None:
-        # TODO(tronzhang): this may be slow, a faster interface should be implemented by custom op!
+        # TODO(tronzhang): this may be slow, a faster interface should be
+        # implemented by custom op!
         blocks_to_copy = src_to_dists.asnumpy().tolist()
         for kv_cache in kv_caches:
             npu_key_block, npu_value_block = kv_cache

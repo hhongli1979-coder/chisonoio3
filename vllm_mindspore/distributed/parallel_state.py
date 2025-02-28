@@ -35,7 +35,8 @@ def init_model_parallel_group(
     if use_custom_allreduce is None:
         use_custom_allreduce = _ENABLE_CUSTOM_ALL_REDUCE
 
-    # TODO(tronzhang): mindspore doesn't support enough communicate cpu ops, set use_message_queue_broadcaster to False now.
+    # TODO(tronzhang): mindspore doesn't support enough communicate cpu ops,
+    # set use_message_queue_broadcaster to False now.
     return GroupCoordinator(
         group_ranks=group_ranks,
         local_rank=local_rank,
@@ -50,7 +51,8 @@ def init_model_parallel_group(
     )
 
 
-def all_reduce_for_GroupCoordinator(self, input_: torch.Tensor) -> torch.Tensor:
+def all_reduce_for_GroupCoordinator(
+        self, input_: torch.Tensor) -> torch.Tensor:
     """
     User-facing all-reduce function before we actually call the
     all-reduce operation.

@@ -45,9 +45,13 @@ from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata, Sa
 from vllm_mindspore.platforms.ascend import AscendPlatform
 from vllm_mindspore.scripts import env_setup
 from vllm_mindspore.utils import (
-    ascend_device_count_stateless, ascend_is_initialized, async_tensor_h2d,
-    direct_register_custom_op, get_dtype_size, make_tensor_with_pad, memory_profiling
-)
+    ascend_device_count_stateless,
+    ascend_is_initialized,
+    async_tensor_h2d,
+    direct_register_custom_op,
+    get_dtype_size,
+    make_tensor_with_pad,
+    memory_profiling)
 from vllm_mindspore.worker.cache_engine import cache_engine_init, ms_allocate_kv_cache, ms_swap_in, ms_swap_out
 from vllm_mindspore.worker.model_runner import _get_cuda_graph_pad_size, profile_run
 from vllm_mindspore.worker.worker import _warm_up_model, determine_num_available_blocks

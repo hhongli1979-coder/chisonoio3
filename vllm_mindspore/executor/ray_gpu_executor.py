@@ -36,7 +36,7 @@ class MsRayWorkerWrapper(RayWorkerWrapper):
 
 
 def ms_init_workers_ray(self, placement_group: "PlacementGroup",
-                      **ray_remote_kwargs):
+                        **ray_remote_kwargs):
     if (self.parallel_config.tensor_parallel_size == 1
             and self.parallel_config.pipeline_parallel_size == 1):
         # For single GPU case, we use a ray worker with constrained memory.
@@ -145,8 +145,8 @@ def ms_init_workers_ray(self, placement_group: "PlacementGroup",
             # driver_dummy_worker can be None when using ray spmd worker.
             continue
         worker_node_and_gpu_ids.append(
-            ray.get(worker.get_node_and_gpu_ids.remote()) \
-        ) # type: ignore
+            ray.get(worker.get_node_and_gpu_ids.remote())
+        )  # type: ignore
 
     node_workers = defaultdict(list)  # node id -> list of worker ranks
     node_gpus = defaultdict(list)  # node id -> list of gpu ids
@@ -274,7 +274,8 @@ def initialize_ray_cluster(
 
     # Connect to a ray cluster.
     if current_platform.is_rocm() or current_platform.is_xpu():
-        # Try to connect existing ray instance and create a new one if not found
+        # Try to connect existing ray instance and create a new one if not
+        # found
         try:
             ray.init("auto", ignore_reinit_error=True)
         except ConnectionError:
@@ -285,8 +286,8 @@ def initialize_ray_cluster(
                      ignore_reinit_error=True,
                      num_gpus=parallel_config.world_size)
     else:
-        ray.init(address=ray_address, ignore_reinit_error=True,
-                 runtime_env={"env_vars":{"RAY_EXPERIMENTAL_NOSET_ASCEND_RT_VISIBLE_DEVICES": "1"}})
+        ray.init(address=ray_address, ignore_reinit_error=True, runtime_env={
+                 "env_vars": {"RAY_EXPERIMENTAL_NOSET_ASCEND_RT_VISIBLE_DEVICES": "1"}})
 
     if parallel_config.placement_group:
         # Placement group is already set.

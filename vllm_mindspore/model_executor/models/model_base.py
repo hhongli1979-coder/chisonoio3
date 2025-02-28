@@ -155,8 +155,14 @@ class MsModelBase():
 
         num_layers = self.model_config.get_num_layers(self.parallel_config)
 
-        dyn_key_cache = mutable(Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype))
-        dyn_value_cache = mutable(Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype))
+        dyn_key_cache = mutable(
+            Tensor(
+                shape=kv_cache_shape,
+                dtype=kv_cache_dtype))
+        dyn_value_cache = mutable(
+            Tensor(
+                shape=kv_cache_shape,
+                dtype=kv_cache_dtype))
         dyn_kv_cache = mutable((dyn_key_cache, dyn_value_cache))
         dyn_kv_caches = mutable([dyn_kv_cache for _ in range(num_layers)])
 
@@ -189,7 +195,8 @@ class MsModelBase():
         hidden_states: Tensor,
         sampling_metadata: SamplingMetadata,
     ) -> Optional[Tensor]:
-        raise NotImplementedError("Function compute_logits should be Implemented!")
+        raise NotImplementedError(
+            "Function compute_logits should be Implemented!")
 
     @abstractmethod
     def sample(
@@ -201,4 +208,5 @@ class MsModelBase():
 
     @abstractmethod
     def load_weights(self, weights: Iterable[Tuple[str, Tensor]]) -> Set[str]:
-        raise NotImplementedError("Function load_weights should be Implemented!")
+        raise NotImplementedError(
+            "Function load_weights should be Implemented!")

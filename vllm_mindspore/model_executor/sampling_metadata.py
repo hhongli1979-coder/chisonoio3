@@ -34,7 +34,8 @@ from vllm.utils import (PyObjectCache, async_tensor_h2d,
 _SAMPLING_EPS = 1e-5
 
 
-# TODO(tronzhang): use vllm's SequenceGroupToSample. (now for tensor create pin/device and tensor.to)
+# TODO(tronzhang): use vllm's SequenceGroupToSample. (now for tensor
+# create pin/device and tensor.to)
 
 
 @dataclass
@@ -193,14 +194,16 @@ class SamplingMetadata:
         Returns:
 
         """
-        (
-            seq_groups,
-            selected_token_indices,
-            categorized_sample_indices,
-            num_prompts,
-        ) = _prepare_seq_groups(
-            seq_group_metadata_list, seq_lens, query_lens, device, generators, cache
-        )
+        (seq_groups,
+         selected_token_indices,
+         categorized_sample_indices,
+         num_prompts,
+         ) = _prepare_seq_groups(seq_group_metadata_list,
+                                 seq_lens,
+                                 query_lens,
+                                 device,
+                                 generators,
+                                 cache)
         selected_token_indices = async_tensor_h2d(
             selected_token_indices,
             dtype=ms.int64,
@@ -412,7 +415,11 @@ def _prepare_seq_groups(
     if cache is not None:
         cache.reset()
 
-    return (seq_groups, selected_token_indices, categorized_sample_indices, num_prompts)
+    return (
+        seq_groups,
+        selected_token_indices,
+        categorized_sample_indices,
+        num_prompts)
 
 
 @dataclass
@@ -526,11 +533,9 @@ class SamplingTensors:
                 if seq_group.is_prompt and sampling_params.prompt_logprobs is not None:
                     prefill_len = len(seq_group.prompt_logprob_indices)
                     prompt_tokens.extend(
-                        array(VLLM_TOKEN_ID_ARRAY_TYPE) for _ in range(prefill_len)
-                    )
+                        array(VLLM_TOKEN_ID_ARRAY_TYPE) for _ in range(prefill_len))
                     output_tokens.extend(
-                        array(VLLM_TOKEN_ID_ARRAY_TYPE) for _ in range(prefill_len)
-                    )
+                        array(VLLM_TOKEN_ID_ARRAY_TYPE) for _ in range(prefill_len))
                 if seq_group.do_sample:
                     for seq_id in seq_ids:
                         seq_data = seq_group.seq_data[seq_id]
@@ -647,7 +652,8 @@ class SamplingTensors:
         # Because the memory is pinned, we can do non-blocking
         # transfer to device.
 
-        # TODO(tronzhang): mindspore tensor donot support tensor.to(device=xxx, non_blocking=xxx), but tensor.move_to(to, blocking=xxx).
+        # TODO(tronzhang): mindspore tensor donot support tensor.to(device=xxx,
+        # non_blocking=xxx), but tensor.move_to(to, blocking=xxx).
         return cls(
             temperatures=temperatures_t,
             top_ps=top_ps_t,

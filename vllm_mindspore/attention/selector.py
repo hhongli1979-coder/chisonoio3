@@ -53,7 +53,8 @@ def which_attn_to_use(
         )
 
     # get device-specific default attn_backend
-    default_backend = current_platform.get_default_attn_backend(selected_backend)
+    default_backend = current_platform.get_default_attn_backend(
+        selected_backend)
     if default_backend is not None:
         return default_backend
 
@@ -77,8 +78,13 @@ def _cached_get_attn_backend(
         )
 
     backend = which_attn_to_use(
-        head_size, dtype, kv_cache_dtype, block_size, is_attention_free, use_v1, use_mla
-    )
+        head_size,
+        dtype,
+        kv_cache_dtype,
+        block_size,
+        is_attention_free,
+        use_v1,
+        use_mla)
     if backend == _Backend.FLASH_ATTN:
         logger.info("Using Flash Attention backend.")
         from vllm_mindspore.attention.backends.ms_attn import MsAttentionBackend

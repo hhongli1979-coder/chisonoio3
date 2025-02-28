@@ -78,7 +78,8 @@ class DeepseekV3ForCausalLM(MsModelBase):
             vllm_config=vllm_config, prefix=prefix
         )
 
-        self.mf_config = MindFormerConfig(os.getenv("MINDFORMERS_MODEL_CONFIG"))
+        self.mf_config = MindFormerConfig(
+            os.getenv("MINDFORMERS_MODEL_CONFIG"))
         build_context(self.mf_config, is_set_ms_ctx=False, is_init_ms=False)
         build_parallel_config(self.mf_config)
         self.mf_config.model.model_config.parallel_config = (
@@ -89,7 +90,8 @@ class DeepseekV3ForCausalLM(MsModelBase):
         )
         self.mf_config.model.model_config.parallel_config.pipeline_stage = 1
 
-        self.mf_model_config = DeepseekV3Config_MF(**self.mf_config.model.model_config)
+        self.mf_model_config = DeepseekV3Config_MF(
+            **self.mf_config.model.model_config)
         self.mf_model_config.num_blocks = cal_block_num(
             self.cache_config, self.model_config, self.parallel_config
         )

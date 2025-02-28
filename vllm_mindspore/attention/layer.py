@@ -33,7 +33,9 @@ def _pad_to_max_tensor(
     """Temporary function, will be deprecated in the future."""
     if input_.shape[dim] == max_len:
         return input_
-    pad_shape = (input_.shape[0], max_len - input_.shape[dim], *input_.shape[dim + 1:])
+    pad_shape = (input_.shape[0],
+                 max_len - input_.shape[dim],
+                 *input_.shape[dim + 1:])
     pad_tensor = mint.ones(size=pad_shape, dtype=input_.dtype) * pad_value
     output = mint.cat([input_, pad_tensor], dim=dim)
     return output
@@ -50,7 +52,9 @@ def _generate_attn_mask(query: Tensor, value: Tensor, flatten: bool) -> Tensor:
     return mask
 
 
-def _hidden_states_th2bsh(input_: Tensor, batch_valid_length: Tensor) -> Tensor:
+def _hidden_states_th2bsh(
+        input_: Tensor,
+        batch_valid_length: Tensor) -> Tensor:
     """Temporary function, will be deprecated in the future."""
     max_seq_len = batch_valid_length.max().item()
     start_pos = 0
@@ -64,7 +68,9 @@ def _hidden_states_th2bsh(input_: Tensor, batch_valid_length: Tensor) -> Tensor:
     return bsh_output
 
 
-def _hidden_states_bsh2th(input_: Tensor, batch_valid_length: Tensor) -> Tensor:
+def _hidden_states_bsh2th(
+        input_: Tensor,
+        batch_valid_length: Tensor) -> Tensor:
     """Temporary function, will be deprecated in the future."""
     unpadded_input_list = []
     for batch_index, valid_length in enumerate(batch_valid_length):
@@ -124,13 +130,13 @@ class Attention(nn.Cell):
 
         self.reshape_and_cache = ReshapeAndCache()
         self.flash_attention = FlashAttentionScore(head_num=num_heads,
-            scale_value=scale,
-            pre_tokens=pre_tokens,
-            next_tokens=next_tokens,
-            input_layout=input_layout)
+                                                   scale_value=scale,
+                                                   pre_tokens=pre_tokens,
+                                                   next_tokens=next_tokens,
+                                                   input_layout=input_layout)
         self.paged_attention = PagedAttention(head_num=num_heads,
-            scale_value=scale,
-            kv_head_num=num_kv_heads)
+                                              scale_value=scale,
+                                              kv_head_num=num_kv_heads)
 
     @jit
     def construct(
@@ -161,12 +167,15 @@ class Attention(nn.Cell):
         """
         output = query
         key_cache, value_cache = kv_cache
-        cache_out = self.reshape_and_cache(key, value, key_cache, value_cache, slot_mapping)
+        cache_out = self.reshape_and_cache(
+            key, value, key_cache, value_cache, slot_mapping)
         query = ops.depend(query, cache_out)
         if num_prefill_tokens > 0:
-            output = self._run_prefill_forward(query, key, value, attn_mask, batch_valid_length, batch_valid_length)
+            output = self._run_prefill_forward(
+                query, key, value, attn_mask, batch_valid_length, batch_valid_length)
         if num_decode_tokens > 0:
-            output = self._run_decode_forward(query, key_cache, value_cache, block_tables, context_lens)
+            output = self._run_decode_forward(
+                query, key_cache, value_cache, block_tables, context_lens)
         return output
 
     def _run_prefill_forward(
@@ -192,15 +201,15 @@ class Attention(nn.Cell):
         key = key.view(-1, self.kv_hidden_size_per_partition)
         value = value.view(-1, self.kv_hidden_size_per_partition)
         _, _, _, output = self.flash_attention(query,
-            key,
-            value,
-            None,
-            None,
-            None,
-            attn_mask,
-            None,
-            actual_seq_qlen,
-            actual_seq_kvlen)
+                                               key,
+                                               value,
+                                               None,
+                                               None,
+                                               None,
+                                               attn_mask,
+                                               None,
+                                               actual_seq_qlen,
+                                               actual_seq_kvlen)
         output = output.view(1, -1, self.hidden_size_per_partition)
         return output
 
@@ -221,5 +230,10 @@ class Attention(nn.Cell):
             block_tables: shape = [block_size, num_block]
             context_lens: shape = [batch_size, ]
         """
-        output = self.paged_attention(query, key_cache, value_cache, block_tables, context_lens)
+        output = self.paged_attention(
+            query,
+            key_cache,
+            value_cache,
+            block_tables,
+            context_lens)
         return output

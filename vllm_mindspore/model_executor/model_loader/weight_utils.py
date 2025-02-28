@@ -30,9 +30,8 @@ def safetensors_weights_iterator(
     from safetensors import safe_open
     from vllm.model_executor.model_loader.weight_utils import _BAR_FORMAT
 
-    enable_tqdm = (
-            not torch.distributed.is_initialized() or torch.distributed.get_rank() == 0
-    )
+    enable_tqdm = (not torch.distributed.is_initialized()
+                   or torch.distributed.get_rank() == 0)
     for st_file in tqdm(
             hf_weights_files,
             desc="Loading safetensors checkpoint shards",

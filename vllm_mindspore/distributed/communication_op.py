@@ -65,8 +65,7 @@ def broadcast_tensor(tensor, src: int = 0):
 
 
 def broadcast_tensor_dict(
-        tensor_dict: Optional[Dict[Any, Union[Tensor, Any]]] = None, src: int = 0
-):
+        tensor_dict: Optional[Dict[Any, Union[Tensor, Any]]] = None, src: int = 0):
     ...
     # if not torch.distributed.is_initialized():
     #     return tensor_dict

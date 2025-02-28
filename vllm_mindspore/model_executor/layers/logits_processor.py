@@ -76,7 +76,8 @@ class LogitsProcessor(nn.Cell):
             logits = hidden_states
         else:
             if sampling_metadata is not None:
-                hidden_states = _prune_hidden_states(hidden_states, sampling_metadata)
+                hidden_states = _prune_hidden_states(
+                    hidden_states, sampling_metadata)
 
             # Get the logits for the next tokens.
             logits = self._get_logits(hidden_states, lm_head, embedding_bias)
@@ -135,7 +136,8 @@ def _prune_hidden_states(
     # (warmup, profile_run) we might not have selected_token_indices,
     # so we skip pruning.
     if sampling_metadata.selected_token_indices is not None:
-        return hidden_states.index_select(0, sampling_metadata.selected_token_indices)
+        return hidden_states.index_select(
+            0, sampling_metadata.selected_token_indices)
     else:
         return hidden_states
 
@@ -153,7 +155,8 @@ def _apply_logits_processors(
         if logits_processors:
             found_logits_processors = True
 
-            for seq_id, logits_row_idx in zip(seq_ids, seq_group.sample_indices):
+            for seq_id, logits_row_idx in zip(
+                    seq_ids, seq_group.sample_indices):
                 logits_row = logits[logits_row_idx]
                 past_tokens_ids = seq_group.seq_data[seq_id].output_token_ids
                 prompt_tokens_ids = seq_group.seq_data[seq_id].prompt_token_ids
@@ -165,7 +168,8 @@ def _apply_logits_processors(
                             prompt_tokens_ids, past_tokens_ids, logits_row
                         )
                     else:
-                        logits_row = logits_processor(past_tokens_ids, logits_row)
+                        logits_row = logits_processor(
+                            past_tokens_ids, logits_row)
 
                 logits[logits_row_idx] = logits_row
 
