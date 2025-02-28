@@ -116,8 +116,10 @@ def memory_profiling(
 
     The increase of ``torch.cuda.memory_stats()["allocated_bytes.all.peak"]` after profiling gives (b.).
 
-    (c.) is tricky. We measure the total memory used in this GPU (`torch.cuda.mem_get_info()[1] - torch.cuda.mem_get_info()[0]`),
-    subtract the baseline memory, the memory used by the model weights, and diff of `torch.cuda.memory_stats()["allocated_bytes.all.current"]`.
+    (c.) is tricky. We measure the total memory used in this GPU
+     (`torch.cuda.mem_get_info()[1] - torch.cuda.mem_get_info()[0]`),
+    subtract the baseline memory, the memory used by the model weights, 
+    and diff of `torch.cuda.memory_stats()["allocated_bytes.all.current"]`.
     """  # noqa
     torch.cuda.reset_peak_memory_stats()
 

@@ -394,7 +394,8 @@ class MsAttentionBackend(AttentionBackend):
             src_kv_cache: Source KV cache block.
             dst_kv_cache: Destination KV cache block.
             src_to_dst: A 2-D array contains src and dst blocks to swap.
-            swap_type: A bool value indicating the data direction: "True" for device-to-host, and "False" for host-to-device.
+            swap_type: A bool value indicating the data direction:
+            "True" for device-to-host, and "False" for host-to-device.
         """
         src_key_cache = src_kv_cache[0]
         dst_key_cache = dst_kv_cache[0]
