@@ -76,10 +76,11 @@ def _batch_seq(input_tokens, prefill):
 class Qwen2ForCausalLM(MsModelBase):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
         super(
-            Qwen2ForCausalLM,
-            self).__init__(
-            vllm_config=vllm_config,
-            prefix=prefix)
+                Qwen2ForCausalLM,
+                self).__init__(
+                vllm_config=vllm_config,
+                prefix=prefix
+        )
 
         self.mf_config = MindFormerConfig(
             os.getenv("MINDFORMERS_MODEL_CONFIG"))

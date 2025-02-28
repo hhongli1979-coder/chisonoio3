@@ -141,7 +141,7 @@ class InferRotaryEmbedding(CustomOp):
     ) -> None:
         super().__init__()
         freqs_base = np.arange(0, rotary_dim, 2)[: (
-                rotary_dim // 2)].astype(np.float32)  # (head_dim // 2, )
+            rotary_dim // 2)].astype(np.float32)  # (head_dim // 2, )
         freqs = 1.0 / (base ** (freqs_base / rotary_dim))  # (head_dim // 2, )
         mscale = 1.0
         t = np.arange(0, max_position_embeddings, 1).astype(np.float32)

@@ -130,8 +130,8 @@ class RequestMetrics:
 
 
 class SequenceDataDelta(
-    # type: ignore[call-arg]
-    msgspec.Struct, array_like=True, omit_defaults=True
+        # type: ignore[call-arg]
+        msgspec.Struct, array_like=True, omit_defaults=True
 ):  # type: ignore[call-arg]
     """Delta SequenceData to send to workers per step."""
 
@@ -146,8 +146,8 @@ class SequenceDataDelta(
 
 
 class SequenceData(
-    msgspec.Struct,
-    omit_defaults=True):  # type: ignore[call-arg]
+        msgspec.Struct,
+        omit_defaults=True):  # type: ignore[call-arg]
     """Data associated with a sequence.
 
     Args:
@@ -641,8 +641,8 @@ class Sequence:
 
 
 class SequenceGroupState(
-    msgspec.Struct,
-    omit_defaults=True):  # type: ignore[call-arg]
+        msgspec.Struct,
+        omit_defaults=True):  # type: ignore[call-arg]
     """Mutable state tied to a specific sequence group"""
 
     # for multi-step decoding

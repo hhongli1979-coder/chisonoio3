@@ -59,7 +59,7 @@ def determine_num_available_blocks(self) -> Tuple[int, int]:
 
     if os.getenv("vLLM_MODEL_MEMORY_USE_GB"):
         memory_use_for_model_run = (
-                int(os.environ["vLLM_MODEL_MEMORY_USE_GB"]) * 1024 * 1024 * 1024
+            int(os.environ["vLLM_MODEL_MEMORY_USE_GB"]) * 1024 * 1024 * 1024
         )
     else:
         # Execute a forward pass with dummy inputs to profile the memory usage
@@ -76,7 +76,7 @@ def determine_num_available_blocks(self) -> Tuple[int, int]:
         memory_use_for_model_run = result.non_kv_cache_memory_in_bytes
 
     memory_for_current_instance = (
-            total_gpu_memory * self.cache_config.gpu_memory_utilization
+        total_gpu_memory * self.cache_config.gpu_memory_utilization
     )
     available_kv_cache_memory = memory_for_current_instance - memory_use_for_model_run
 
