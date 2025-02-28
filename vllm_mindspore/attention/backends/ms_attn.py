@@ -21,26 +21,24 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Type
 
 import torch
+import mindspore as ms
+from mindspore import mutable
+from mindspore._c_expression import swap_cache
 from vllm.attention.backends.abstract import (AttentionBackend, AttentionImpl,
                                               AttentionMetadata,
                                               AttentionMetadataBuilder,
                                               AttentionState, AttentionType)
-
-if TYPE_CHECKING:
-    from vllm.worker.model_runner import ModelInputForGPUBuilder
-
-import mindspore as ms
-from mindspore import mutable
-from mindspore._c_expression import swap_cache
 from vllm.attention.backends.utils import (compute_slot_mapping,
                                            compute_slot_mapping_start_idx,
                                            is_block_tables_empty)
 from vllm.multimodal import MultiModalPlaceholderMap
 from vllm.utils import make_tensor_with_pad
-
 from vllm_mindspore.attention.backends.utils import MsAttentionState
 from vllm_mindspore.attention.ops.paged_attn import PagedAttentionMetadata
 from vllm_mindspore.utils import MsKVCache
+
+if TYPE_CHECKING:
+    from vllm.worker.model_runner import ModelInputForGPUBuilder
 
 
 @dataclass
@@ -91,8 +89,8 @@ class MSAttentionMetadata(AttentionMetadata, PagedAttentionMetadata):
         return self
 
     def get_seq_lens(
-        self,
-        attn_type: str,
+            self,
+            attn_type: str,
     ):
         """
         Extract appropriate sequence lengths from attention metadata
@@ -110,8 +108,8 @@ class MSAttentionMetadata(AttentionMetadata, PagedAttentionMetadata):
         """
 
         if (
-            attn_type == AttentionType.DECODER
-            or attn_type == AttentionType.ENCODER_ONLY
+                attn_type == AttentionType.DECODER
+                or attn_type == AttentionType.ENCODER_ONLY
         ):
             seq_lens_q = self.seq_lens
             seq_lens_kv = self.seq_lens
@@ -126,12 +124,12 @@ class MSAttentionMetadata(AttentionMetadata, PagedAttentionMetadata):
         return seq_lens_q, seq_lens_kv
 
     def get_seq_len_block_table_args(
-        self,
-        attn_type: str,
+            self,
+            attn_type: str,
     ) -> tuple:
         if (
-            attn_type == AttentionType.DECODER
-            or attn_type == AttentionType.ENCODER_ONLY
+                attn_type == AttentionType.DECODER
+                or attn_type == AttentionType.ENCODER_ONLY
         ):
             # Decoder self-attention
             # Choose max_seq_len based on whether we are in prompt_run
@@ -151,7 +149,8 @@ class MSAttentionMetadata(AttentionMetadata, PagedAttentionMetadata):
             raise AttributeError(f"Invalid attention type {str(attn_type)}")
 
     def keys(self):
-        return ["num_prefill_tokens", "num_decode_tokens", "slot_mapping", "batch_valid_length", "context_lens", "block_tables"]
+        return ["num_prefill_tokens", "num_decode_tokens", "slot_mapping", "batch_valid_length", "context_lens",
+                "block_tables"]
 
     def __getitem__(self, key):
         if key == "context_lens":
@@ -163,6 +162,7 @@ class MSAttentionMetadata(AttentionMetadata, PagedAttentionMetadata):
                 return mutable(getattr(self, key).expand_dims(0))
             return mutable(getattr(self, key))
         return mutable(getattr(self, key))
+
 
 class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
 
@@ -186,10 +186,10 @@ class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
         self.block_size = input_builder.block_size
 
     def _add_seq_group(
-        self,
-        inter_data: "ModelInputForGPUBuilder.InterDataForSeqGroup",
-        chunked_prefill_enabled: bool,
-        prefix_cache_hit: bool,
+            self,
+            inter_data: "ModelInputForGPUBuilder.InterDataForSeqGroup",
+            chunked_prefill_enabled: bool,
+            prefix_cache_hit: bool,
     ):
         """Add a sequence group to the metadata. Specifically update/append
         1. context length.
@@ -200,13 +200,13 @@ class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
         block_tables = inter_data.block_tables
 
         for (
-            seq_id,
-            token_len,
-            seq_len,
-            curr_seq_len,
-            query_len,
-            context_len,
-            curr_sliding_window_block,
+                seq_id,
+                token_len,
+                seq_len,
+                curr_seq_len,
+                query_len,
+                context_len,
+                curr_sliding_window_block,
         ) in zip(
             inter_data.seq_ids,
             [len(t) for t in inter_data.input_tokens],
@@ -241,7 +241,7 @@ class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
                 # include the entries for the incoming prefill tokens.
                 block_table = block_tables[seq_id]
             elif (
-                chunked_prefill_enabled or not is_prompt
+                    chunked_prefill_enabled or not is_prompt
             ) and block_tables is not None:
                 if curr_sliding_window_block == 0:
                     block_table = block_tables[seq_id]
@@ -266,20 +266,25 @@ class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
             )
 
     def build(
-        self,
-        seq_lens: List[int],
-        query_lens: List[int],
-        cuda_graph_pad_size: int,
-        batch_size: int,
+            self,
+            seq_lens: List[int],
+            query_lens: List[int],
+            cuda_graph_pad_size: int,
+            _batch_size: int,
     ):
-        """Build attention metadata with on-device tensors.
+        """
+        Build attention metadata with on-device tensors.
 
         Args:
+
             seq_lens: The maybe padded sequence lengths of the input sequences.
+
             query_lens: The query lengths of the input sequences.
+
             cuda_graph_pad_size: The padding size for cuda graph.
                                  -1 if cuda graph is not used.
-            batch_size: The maybe padded batch size.
+
+            _batch_size: The maybe padded batch size.
         """
         prefix_cache_hit = any(
             [
@@ -352,10 +357,10 @@ class MsAttentionBackend(AttentionBackend):
 
     @staticmethod
     def get_kv_cache_shape(
-        num_blocks: int,
-        block_size: int,
-        num_kv_heads: int,
-        head_size: int,
+            num_blocks: int,
+            block_size: int,
+            num_kv_heads: int,
+            head_size: int,
     ) -> Tuple[int, ...]:
         if block_size % 16 != 0:
             raise ValueError("Block size must be a multiple of 16.")
@@ -363,10 +368,10 @@ class MsAttentionBackend(AttentionBackend):
 
     @staticmethod
     def swap_blocks(
-        src_kv_cache: MsKVCache,
-        dst_kv_cache: MsKVCache,
-        src_to_dst: torch.Tensor,
-        swap_type: bool,
+            src_kv_cache: MsKVCache,
+            dst_kv_cache: MsKVCache,
+            src_to_dst: torch.Tensor,
+            swap_type: bool,
     ) -> None:
         """
         Swap key/value cache between host and device, to support multi-batch and long-sequence inference.
@@ -386,8 +391,8 @@ class MsAttentionBackend(AttentionBackend):
 
     @staticmethod
     def copy_blocks(
-        kv_caches: List[MsKVCache],
-        src_to_dists: torch.Tensor,
+            kv_caches: List[MsKVCache],
+            src_to_dists: torch.Tensor,
     ) -> None:
         # TODO(tronzhang): this may be slow, a faster interface should be implemented by custom op!
         blocks_to_copy = src_to_dists.asnumpy().tolist()
@@ -425,30 +430,30 @@ class MsAttentionImpl(AttentionImpl):
     """
 
     def __init__(
-        self,
-        num_heads: int,
-        head_size: int,
-        scale: float,
-        num_kv_heads: int,
-        alibi_slopes: Optional[List[float]],
-        sliding_window: Optional[int],
-        kv_cache_dtype: str,
-        blocksparse_params: Optional[Dict[str, Any]] = None,
-        logits_soft_cap: Optional[float] = None,
+            self,
+            num_heads: int,
+            head_size: int,
+            scale: float,
+            num_kv_heads: int,
+            alibi_slopes: Optional[List[float]],
+            sliding_window: Optional[int],
+            kv_cache_dtype: str,
+            blocksparse_params: Optional[Dict[str, Any]] = None,
+            logits_soft_cap: Optional[float] = None,
     ) -> None:
         pass
 
     def forward(
-        self,
-        query: torch.Tensor,
-        key: torch.Tensor,
-        value: torch.Tensor,
-        kv_cache: torch.Tensor,
-        attn_metadata: MSAttentionMetadata,
-        k_scale: float = 1.0,
-        v_scale: float = 1.0,
-        attn_type: str = AttentionType.DECODER,
-        output: Optional[torch.Tensor] = None,
+            self,
+            query: torch.Tensor,
+            key: torch.Tensor,
+            value: torch.Tensor,
+            kv_cache: torch.Tensor,
+            attn_metadata: MSAttentionMetadata,
+            k_scale: float = 1.0,
+            v_scale: float = 1.0,
+            attn_type: str = AttentionType.DECODER,
+            output: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
         """Forward pass with FlashAttention.
 
@@ -488,28 +493,27 @@ class MLABackend(AttentionBackend):
 
     @staticmethod
     def get_kv_cache_shape(
-        num_blocks: int,
-        block_size: int,
-        num_kv_heads: int,  # assumed to be 1 for MLA
-        head_size: int,
+            num_blocks: int,
+            block_size: int,
+            num_kv_heads: int,  # assumed to be 1 for MLA
+            head_size: int,
     ) -> Tuple[int, ...]:
         return (1, num_blocks, block_size, 1, head_size)
 
     @staticmethod
     def swap_blocks(
-        src_kv_cache: torch.Tensor,
-        dst_kv_cache: torch.Tensor,
-        src_to_dst: torch.Tensor,
+            src_kv_cache: torch.Tensor,
+            dst_kv_cache: torch.Tensor,
+            src_to_dst: torch.Tensor,
     ) -> None:
         src_key_cache = src_kv_cache[0]
         dst_key_cache = dst_kv_cache[0]
         swap_cache(src_key_cache, dst_key_cache, src_to_dst)
 
-
     @staticmethod
     def copy_blocks(
-        kv_caches: List[torch.Tensor],
-        src_to_dists: torch.Tensor,
+            kv_caches: List[torch.Tensor],
+            src_to_dists: torch.Tensor,
     ) -> None:
         blocks_to_copy = src_to_dists.asnumpy().tolist()
         for kv_cache in kv_caches:

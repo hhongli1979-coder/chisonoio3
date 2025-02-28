@@ -131,13 +131,13 @@ class Qwen2ForCausalLM(MsModelBase):
         self.mf_kvcaches_init = True
 
     def forward(
-        self,
-        input_ids: Tensor,
-        positions: Tensor,
-        kv_caches: List[Tensor],
-        attn_metadata: AttentionMetadata,
-        intermediate_tensors: Optional[IntermediateTensors] = None,
-        inputs_embeds: Optional[Tensor] = None,
+            self,
+            input_ids: Tensor,
+            positions: Tensor,
+            kv_caches: List[Tensor],
+            attn_metadata: AttentionMetadata,
+            intermediate_tensors: Optional[IntermediateTensors] = None,
+            inputs_embeds: Optional[Tensor] = None,
     ) -> Union[Tensor, IntermediateTensors]:
         self.update_mf_kvcaches(kv_caches)
 
@@ -169,16 +169,16 @@ class Qwen2ForCausalLM(MsModelBase):
         return None
 
     def compute_logits(
-        self,
-        hidden_states: Tensor,
-        sampling_metadata: SamplingMetadata,
+            self,
+            hidden_states: Tensor,
+            sampling_metadata: SamplingMetadata,
     ) -> Optional[Tensor]:
         return self.logits
 
     def sample(
-        self,
-        logits: Tensor,
-        sampling_metadata: SamplingMetadata,
+            self,
+            logits: Tensor,
+            sampling_metadata: SamplingMetadata,
     ) -> Optional[SamplerOutput]:
         next_tokens = self.sampler(logits, sampling_metadata)
         return next_tokens

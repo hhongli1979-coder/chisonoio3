@@ -154,13 +154,13 @@ class SamplingMetadata:
     """
 
     def __init__(
-        self,
-        seq_groups: List[SequenceGroupToSample],
-        selected_token_indices: Tensor,
-        categorized_sample_indices: Dict[SamplingType, Tensor],
-        num_prompts: int,
-        skip_sampler_cpu_output: bool = False,
-        reuse_sampling_tensors: bool = False,
+            self,
+            seq_groups: List[SequenceGroupToSample],
+            selected_token_indices: Tensor,
+            categorized_sample_indices: Dict[SamplingType, Tensor],
+            num_prompts: int,
+            skip_sampler_cpu_output: bool = False,
+            reuse_sampling_tensors: bool = False,
     ) -> None:
         self.seq_groups = seq_groups
         self.selected_token_indices = selected_token_indices
@@ -171,13 +171,13 @@ class SamplingMetadata:
 
     @staticmethod
     def prepare(
-        seq_group_metadata_list: List[SequenceGroupMetadata],
-        seq_lens: List[int],
-        query_lens: List[int],
-        device: str,
-        pin_memory: bool,
-        generators: Optional[Dict[str, ms.Generator]] = None,
-        cache: Optional[SamplingMetadataCache] = None,
+            seq_group_metadata_list: List[SequenceGroupMetadata],
+            seq_lens: List[int],
+            query_lens: List[int],
+            device: str,
+            pin_memory: bool,
+            generators: Optional[Dict[str, ms.Generator]] = None,
+            cache: Optional[SamplingMetadataCache] = None,
     ) -> "SamplingMetadata":
         """
 
@@ -235,12 +235,12 @@ class SamplingMetadata:
 
 
 def _prepare_seq_groups(
-    seq_group_metadata_list,  #: List[SequenceGroupMetadata],
-    seq_lens: List[int],
-    query_lens: List[int],
-    device: str,
-    generators: Optional[Dict[str, ms.Generator]] = None,
-    cache: Optional[SamplingMetadataCache] = None,
+        seq_group_metadata_list,  #: List[SequenceGroupMetadata],
+        seq_lens: List[int],
+        query_lens: List[int],
+        device: str,
+        generators: Optional[Dict[str, ms.Generator]] = None,
+        cache: Optional[SamplingMetadataCache] = None,
 ) -> Tuple[
     List[SequenceGroupToSample],
     List[int],
@@ -431,11 +431,11 @@ class SamplingTensors:
 
     @classmethod
     def from_sampling_metadata(
-        cls,
-        sampling_metadata: "SamplingMetadata",
-        vocab_size: int,
-        device,  #: torch.device,
-        dtype,  #: torch.dtype,
+            cls,
+            sampling_metadata: "SamplingMetadata",
+            vocab_size: int,
+            device,  #: torch.device,
+            dtype,  #: torch.dtype,
     ) -> Tuple["SamplingTensors", bool, bool, bool]:
         """
 
@@ -481,15 +481,15 @@ class SamplingTensors:
                 # Set the temperature to 1 to avoid division by zero.
                 temperature = 1.0
             if not do_top_p_top_k and (
-                top_p < 1.0 - _SAMPLING_EPS or top_k != vocab_size
+                    top_p < 1.0 - _SAMPLING_EPS or top_k != vocab_size
             ):
                 do_top_p_top_k = True
             if not do_min_p and min_p > _SAMPLING_EPS:
                 do_min_p = True
             if not do_penalties and (
-                abs(p) >= _SAMPLING_EPS
-                or abs(f) >= _SAMPLING_EPS
-                or abs(r - 1.0) >= _SAMPLING_EPS
+                    abs(p) >= _SAMPLING_EPS
+                    or abs(f) >= _SAMPLING_EPS
+                    or abs(r - 1.0) >= _SAMPLING_EPS
             ):
                 do_penalties = True
 
@@ -555,19 +555,19 @@ class SamplingTensors:
 
     @classmethod
     def from_lists(
-        cls,
-        temperatures: List[float],
-        top_ps: List[float],
-        top_ks: List[int],
-        min_ps: List[float],
-        presence_penalties: List[float],
-        frequency_penalties: List[float],
-        repetition_penalties: List[float],
-        prompt_tokens: List[array],
-        output_tokens: List[array],
-        vocab_size: int,
-        _device,
-        dtype,
+            cls,
+            temperatures: List[float],
+            top_ps: List[float],
+            top_ks: List[int],
+            min_ps: List[float],
+            presence_penalties: List[float],
+            frequency_penalties: List[float],
+            repetition_penalties: List[float],
+            prompt_tokens: List[array],
+            output_tokens: List[array],
+            vocab_size: int,
+            _device,
+            dtype,
     ) -> "SamplingTensors":
         """
 

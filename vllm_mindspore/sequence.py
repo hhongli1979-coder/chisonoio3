@@ -130,7 +130,7 @@ class RequestMetrics:
 
 
 class SequenceDataDelta(
-        msgspec.Struct, array_like=True, omit_defaults=True  # type: ignore[call-arg]
+    msgspec.Struct, array_like=True, omit_defaults=True  # type: ignore[call-arg]
 ):  # type: ignore[call-arg]
     """Delta SequenceData to send to workers per step."""
 
@@ -203,8 +203,8 @@ class SequenceData(msgspec.Struct, omit_defaults=True):  # type: ignore[call-arg
 
     @staticmethod
     def from_seqs(
-        prompt_token_ids: GenericSequence[int],
-        output_token_ids: Optional[GenericSequence[int]] = None,
+            prompt_token_ids: GenericSequence[int],
+            output_token_ids: Optional[GenericSequence[int]] = None,
     ) -> "SequenceData":
         """
         Construct a :class:`SequenceData` instance from prompt and output
@@ -897,10 +897,10 @@ class SequenceGroup:
 
 
 class SequenceGroupMetadataDelta(
-        msgspec.Struct,
-        tag=True,  # type: ignore[call-arg]
-        array_like=True,  # type: ignore[call-arg]
-        omit_defaults=True,
+    msgspec.Struct,
+    tag=True,  # type: ignore[call-arg]
+    array_like=True,  # type: ignore[call-arg]
+    omit_defaults=True,
 ):  # type: ignore[call-arg]
     """Delta of SequenceGroupMetadata.
 
@@ -921,10 +921,10 @@ class SequenceGroupMetadataDelta(
 
 
 class SequenceGroupMetadata(
-        msgspec.Struct,
-        tag=True,  # type: ignore[call-arg]
-        array_like=True,  # type: ignore[call-arg]
-        omit_defaults=True,
+    msgspec.Struct,
+    tag=True,  # type: ignore[call-arg]
+    array_like=True,  # type: ignore[call-arg]
+    omit_defaults=True,
 ):  # type: ignore[call-arg]
     """Metadata for a sequence group. Used to create `AttentionMetadata`.
 
@@ -1041,13 +1041,13 @@ class SequenceGroupMetadata(
     def finish_step(self) -> None:
         assert self.state is not None
         assert (
-            self.state.current_step < self.state.num_steps
+                self.state.current_step < self.state.num_steps
         ), f"current step {self.state.current_step}, num_steps {self.state.num_steps}"  # noqa
         self.state.current_step += 1
 
 
 class SequenceOutput(
-        msgspec.Struct, omit_defaults=True, array_like=True  # type: ignore[call-arg]
+    msgspec.Struct, omit_defaults=True, array_like=True  # type: ignore[call-arg]
 ):  # type: ignore[call-arg]
     """The model output associated with a sequence.
 
@@ -1074,8 +1074,8 @@ class SequenceOutput(
         if not isinstance(other, SequenceOutput):
             raise NotImplementedError()
         equal = (
-            self.parent_seq_id == other.parent_seq_id
-            and self.output_token == other.output_token
+                self.parent_seq_id == other.parent_seq_id
+                and self.output_token == other.output_token
         )
         log_probs_equal = other.logprobs == self.logprobs
         return equal and log_probs_equal

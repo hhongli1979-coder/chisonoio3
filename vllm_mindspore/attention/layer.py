@@ -93,16 +93,16 @@ class Attention(nn.Cell):
             head_size: int,
             scale: float,
             num_kv_heads: Optional[int] = None,
-            alibi_slopes: Optional[List[float]] = None,
-            cache_config: Optional[CacheConfig] = None,
-            quant_config: Optional[QuantizationConfig] = None,
-            blocksparse_params: Optional[Dict[str, Any]] = None,
-            logits_soft_cap: Optional[float] = None,
-            per_layer_sliding_window: Optional[int] = None,
-            use_mla: bool = False,
-            prefix: str = "",
+            _alibi_slopes: Optional[List[float]] = None,
+            _cache_config: Optional[CacheConfig] = None,
+            _quant_config: Optional[QuantizationConfig] = None,
+            _blocksparse_params: Optional[Dict[str, Any]] = None,
+            _logits_soft_cap: Optional[float] = None,
+            _per_layer_sliding_window: Optional[int] = None,
+            _use_mla: bool = False,
+            _prefix: str = "",
             attn_type: str = AttentionType.DECODER,
-            **extra_impl_args,
+            **_extra_impl_args,
     ) -> None:
         super().__init__()
         if attn_type != AttentionType.DECODER:
@@ -124,13 +124,13 @@ class Attention(nn.Cell):
 
         self.reshape_and_cache = ReshapeAndCache()
         self.flash_attention = FlashAttentionScore(head_num=num_heads,
-                                                   scale_value=scale,
-                                                   pre_tokens=pre_tokens,
-                                                   next_tokens=next_tokens,
-                                                   input_layout=input_layout)
+            scale_value=scale,
+            pre_tokens=pre_tokens,
+            next_tokens=next_tokens,
+            input_layout=input_layout)
         self.paged_attention = PagedAttention(head_num=num_heads,
-                                              scale_value=scale,
-                                              kv_head_num=num_kv_heads)
+            scale_value=scale,
+            kv_head_num=num_kv_heads)
 
     @jit
     def construct(
@@ -170,13 +170,13 @@ class Attention(nn.Cell):
         return output
 
     def _run_prefill_forward(
-        self,
-        query: Tensor,
-        key: Tensor,
-        value: Tensor,
-        attn_mask: Tensor,
-        actual_seq_qlen: Tuple[int],
-        actual_seq_kvlen: Tuple[int],
+            self,
+            query: Tensor,
+            key: Tensor,
+            value: Tensor,
+            attn_mask: Tensor,
+            actual_seq_qlen: Tuple[int],
+            actual_seq_kvlen: Tuple[int],
     ) -> Tensor:
         """Prefill with FlashAttention.
 
@@ -192,25 +192,25 @@ class Attention(nn.Cell):
         key = key.view(-1, self.kv_hidden_size_per_partition)
         value = value.view(-1, self.kv_hidden_size_per_partition)
         _, _, _, output = self.flash_attention(query,
-                                               key,
-                                               value,
-                                               None,
-                                               None,
-                                               None,
-                                               attn_mask,
-                                               None,
-                                               actual_seq_qlen,
-                                               actual_seq_kvlen)
+            key,
+            value,
+            None,
+            None,
+            None,
+            attn_mask,
+            None,
+            actual_seq_qlen,
+            actual_seq_kvlen)
         output = output.view(1, -1, self.hidden_size_per_partition)
         return output
 
     def _run_decode_forward(
-        self,
-        query: Tensor,
-        key_cache: Tensor,
-        value_cache: Tensor,
-        block_tables: Tensor,
-        context_lens: Tensor,
+            self,
+            query: Tensor,
+            key_cache: Tensor,
+            value_cache: Tensor,
+            block_tables: Tensor,
+            context_lens: Tensor,
     ) -> Tensor:
         """Decode with PagedAttention.
 

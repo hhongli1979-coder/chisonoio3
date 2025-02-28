@@ -55,13 +55,13 @@ def default_weight_loader(param, loaded_weight) -> None:
 
 class LlamaMLP(nn.Cell):
     def __init__(
-        self,
-        hidden_size: int,
-        intermediate_size: int,
-        hidden_act: str,
-        quant_config=None,
-        bias: bool = False,
-        prefix: str = "",
+            self,
+            hidden_size: int,
+            intermediate_size: int,
+            hidden_act: str,
+            quant_config=None,
+            bias: bool = False,
+            prefix: str = "",
     ) -> None:
         super().__init__()
         self.gate_up_proj = MergedColumnParallelLinear(
@@ -95,18 +95,18 @@ class LlamaMLP(nn.Cell):
 
 class LlamaAttention(nn.Cell):
     def __init__(
-        self,
-        config: LlamaConfig,
-        hidden_size: int,
-        num_heads: int,
-        num_kv_heads: int,
-        rope_theta: float = 10000,
-        rope_scaling: Optional[Dict[str, Any]] = None,
-        max_position_embeddings: int = 8192,
-        quant_config=None,
-        bias: bool = False,
-        cache_config=None,
-        prefix: str = "",
+            self,
+            config: LlamaConfig,
+            hidden_size: int,
+            num_heads: int,
+            num_kv_heads: int,
+            rope_theta: float = 10000,
+            rope_scaling: Optional[Dict[str, Any]] = None,
+            max_position_embeddings: int = 8192,
+            quant_config=None,
+            bias: bool = False,
+            cache_config=None,
+            prefix: str = "",
     ) -> None:
         super().__init__()
         layer_idx = extract_layer_index(prefix)
@@ -131,7 +131,7 @@ class LlamaAttention(nn.Cell):
         )
         self.q_size = self.num_heads * self.head_dim
         self.kv_size = self.num_kv_heads * self.head_dim
-        self.scaling = self.head_dim**-0.5
+        self.scaling = self.head_dim ** -0.5
         self.rope_theta = rope_theta
         self.max_position_embeddings = max_position_embeddings
 
@@ -190,17 +190,17 @@ class LlamaAttention(nn.Cell):
 
     @jit
     def construct(
-        self,
-        positions: Tensor,
-        hidden_states: Tensor,
-        kv_cache: Tuple[Tensor, Tensor],
-        # attn_metadata: AttentionMetadata,
-        num_prefill_tokens: int,
-        num_decode_tokens: int,
-        slot_mapping: Tensor,
-        batch_valid_length: Tuple[int],
-        context_lens: Tensor,
-        block_tables: Tensor,
+            self,
+            positions: Tensor,
+            hidden_states: Tensor,
+            kv_cache: Tuple[Tensor, Tensor],
+            # attn_metadata: AttentionMetadata,
+            num_prefill_tokens: int,
+            num_decode_tokens: int,
+            slot_mapping: Tensor,
+            batch_valid_length: Tuple[int],
+            context_lens: Tensor,
+            block_tables: Tensor,
     ) -> Tensor:
         qkv, _ = self.qkv_proj(hidden_states)
         q, k, v = mint.split(qkv, (self.q_size, self.kv_size, self.kv_size), -1)
@@ -213,18 +213,18 @@ class LlamaAttention(nn.Cell):
 
 class LlamaDecoderLayer(nn.Cell):
     def __init__(
-        self,
-        config: LlamaConfig,
-        cache_config=None,
-        quant_config=None,
-        prefix: str = "",
+            self,
+            config: LlamaConfig,
+            cache_config=None,
+            quant_config=None,
+            prefix: str = "",
     ):
         super().__init__()
         self.hidden_size = config.hidden_size
         rope_theta = getattr(config, "rope_theta", 10000)
         rope_scaling = getattr(config, "rope_scaling", None)
         if rope_scaling is not None and getattr(
-            config, "original_max_position_embeddings", None
+                config, "original_max_position_embeddings", None
         ):
             rope_scaling["original_max_position_embeddings"] = (
                 config.original_max_position_embeddings
@@ -265,18 +265,18 @@ class LlamaDecoderLayer(nn.Cell):
 
     @jit
     def construct(
-        self,
-        positions: Tensor,
-        hidden_states: Tensor,
-        kv_cache: Tuple[Tensor, Tensor],
-        # attn_metadata: AttentionMetadata,
-        num_prefill_tokens: int,
-        num_decode_tokens: int,
-        slot_mapping: Tensor,
-        batch_valid_length: Tuple[int],
-        context_lens: Tensor,
-        block_tables: Tensor,
-        residual: Optional[Tensor],
+            self,
+            positions: Tensor,
+            hidden_states: Tensor,
+            kv_cache: Tuple[Tensor, Tensor],
+            # attn_metadata: AttentionMetadata,
+            num_prefill_tokens: int,
+            num_decode_tokens: int,
+            slot_mapping: Tensor,
+            batch_valid_length: Tuple[int],
+            context_lens: Tensor,
+            block_tables: Tensor,
+            residual: Optional[Tensor],
     ) -> Tuple[Tensor, Tensor]:
         # Self Attention
         if residual is None:
@@ -308,11 +308,11 @@ class LlamaModel(nn.Cell):
     SUPPORT_PP = False
 
     def __init__(
-        self,
-        *,
-        vllm_config,
-        prefix: str = "",
-        layer_type: Type[LlamaDecoderLayer] = LlamaDecoderLayer,
+            self,
+            *,
+            vllm_config,
+            prefix: str = "",
+            layer_type: Type[LlamaDecoderLayer] = LlamaDecoderLayer,
     ):
         super().__init__()
         config = vllm_config
@@ -330,7 +330,7 @@ class LlamaModel(nn.Cell):
         cache_config = None
 
         if get_pp_group().is_first_rank or (
-            config.tie_word_embeddings and get_pp_group().is_last_rank
+                config.tie_word_embeddings and get_pp_group().is_last_rank
         ):
             self.embed_tokens = VocabParallelEmbedding(
                 self.vocab_size,
@@ -366,19 +366,19 @@ class LlamaModel(nn.Cell):
 
     @jit
     def construct(
-        self,
-        input_ids: Optional[Tensor],
-        positions: Tensor,
-        kv_caches: List[Tuple[Tensor, Tensor]],
-        # attn_metadata: AttentionMetadata,
-        num_prefill_tokens: int,
-        num_decode_tokens: int,
-        slot_mapping: Tensor,
-        batch_valid_length: Tuple[int],
-        context_lens: Tensor,
-        block_tables: Tensor,
-        intermediate_tensors: Optional[IntermediateTensors] = None,
-        inputs_embeds: Optional[Tensor] = None,
+            self,
+            input_ids: Optional[Tensor],
+            positions: Tensor,
+            kv_caches: List[Tuple[Tensor, Tensor]],
+            # attn_metadata: AttentionMetadata,
+            num_prefill_tokens: int,
+            num_decode_tokens: int,
+            slot_mapping: Tensor,
+            batch_valid_length: Tuple[int],
+            context_lens: Tensor,
+            block_tables: Tensor,
+            intermediate_tensors: Optional[IntermediateTensors] = None,
+            inputs_embeds: Optional[Tensor] = None,
     ) -> Union[Tensor, IntermediateTensors]:
         if get_pp_group().is_first_rank:
             if inputs_embeds is not None:
@@ -506,13 +506,13 @@ class LlamaForCausalLM(MsModelBase, SupportsPP):
         self.lm_head = self.lm_head.tie_weights(self.model.embed_tokens)
 
     def forward(
-        self,
-        input_ids,
-        positions,
-        kv_caches,
-        attn_metadata,
-        intermediate_tensors=None,
-        inputs_embeds=None,
+            self,
+            input_ids,
+            positions,
+            kv_caches,
+            attn_metadata,
+            intermediate_tensors=None,
+            inputs_embeds=None,
     ):
         if attn_metadata.num_prefill_tokens > 0:
             input_ids = input_ids.expand_dims(0)
@@ -535,15 +535,15 @@ class LlamaForCausalLM(MsModelBase, SupportsPP):
         self.model.load_weights(weights, params_dict)
 
     def sample(
-        self, logits: Tensor, sampling_metadata: SamplingMetadata
+            self, logits: Tensor, sampling_metadata: SamplingMetadata
     ) -> Optional[SamplerOutput]:
         next_tokens = self.sampler(logits, sampling_metadata)
         return next_tokens
 
     def compute_logits(
-        self,
-        hidden_states: Tensor,
-        sampling_metadata: SamplingMetadata,
+            self,
+            hidden_states: Tensor,
+            sampling_metadata: SamplingMetadata,
     ) -> Optional[Tensor]:
         logits = self.logits_processor(self.lm_head, hidden_states, sampling_metadata)
         return logits

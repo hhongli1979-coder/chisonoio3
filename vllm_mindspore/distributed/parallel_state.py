@@ -22,12 +22,12 @@ import torch.distributed
 
 
 def init_model_parallel_group(
-    group_ranks: List[List[int]],
-    local_rank: int,
-    backend: str,
-    use_custom_allreduce: Optional[bool] = None,
-    _use_message_queue_broadcaster: bool = False,
-    group_name: Optional[str] = None,
+        group_ranks: List[List[int]],
+        local_rank: int,
+        backend: str,
+        use_custom_allreduce: Optional[bool] = None,
+        _use_message_queue_broadcaster: bool = False,
+        group_name: Optional[str] = None,
 ) -> "GroupCoordinator":
     from vllm.distributed.parallel_state import (_ENABLE_CUSTOM_ALL_REDUCE,
                                                  GroupCoordinator)

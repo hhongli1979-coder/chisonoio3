@@ -36,13 +36,13 @@ from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
 
 class Qwen2MLP(nn.Cell):
     def __init__(
-        self,
-        hidden_size: int,
-        intermediate_size: int,
-        hidden_act: str,
-        quant_config=None,
-        bias: bool = False,
-        prefix: str = "",
+            self,
+            hidden_size: int,
+            intermediate_size: int,
+            hidden_act: str,
+            quant_config=None,
+            bias: bool = False,
+            prefix: str = "",
     ) -> None:
         super().__init__()
         self.gate_up_proj = MergedColumnParallelLinear(
@@ -107,7 +107,7 @@ class Qwen2Attention(nn.Cell):
         self.head_dim = hidden_size // self.total_num_heads
         self.q_size = self.num_heads * self.head_dim
         self.kv_size = self.num_kv_heads * self.head_dim
-        self.scaling = self.head_dim**-0.5
+        self.scaling = self.head_dim ** -0.5
         self.rope_theta = rope_theta
 
         self.qkv_proj = QKVParallelLinear(
@@ -151,17 +151,17 @@ class Qwen2Attention(nn.Cell):
 
     @jit
     def construct(
-        self,
-        positions: Tensor,
-        hidden_states: Tensor,
-        kv_cache: Tuple[Tensor, Tensor],
-        # attn_metadata: AttentionMetadata,
-        num_prefill_tokens: int,
-        num_decode_tokens: int,
-        slot_mapping: Tensor,
-        batch_valid_length: Tuple[int],
-        context_lens: Tensor,
-        block_tables: Tensor,
+            self,
+            positions: Tensor,
+            hidden_states: Tensor,
+            kv_cache: Tuple[Tensor, Tensor],
+            # attn_metadata: AttentionMetadata,
+            num_prefill_tokens: int,
+            num_decode_tokens: int,
+            slot_mapping: Tensor,
+            batch_valid_length: Tuple[int],
+            context_lens: Tensor,
+            block_tables: Tensor,
     ) -> Tensor:
         qkv, _ = self.qkv_proj(hidden_states)
         q, k, v = mint.split(qkv, (self.q_size, self.kv_size, self.kv_size), -1)
@@ -175,11 +175,11 @@ class Qwen2Attention(nn.Cell):
 class Qwen2DecoderLayer(nn.Cell):
 
     def __init__(
-        self,
-        config: Qwen2Config,
-        cache_config: Optional[CacheConfig] = None,
-        quant_config: Optional[QuantizationConfig] = None,
-        prefix: str = "",
+            self,
+            config: Qwen2Config,
+            cache_config: Optional[CacheConfig] = None,
+            quant_config: Optional[QuantizationConfig] = None,
+            prefix: str = "",
     ) -> None:
         super().__init__()
         self.hidden_size = config.hidden_size
@@ -217,25 +217,25 @@ class Qwen2DecoderLayer(nn.Cell):
         )
         self.input_layernorm = RMSNorm(config.hidden_size,
                                        eps=config.rms_norm_eps,
-                                       params_dtype=mstype.bfloat16,)
+                                       params_dtype=mstype.bfloat16, )
         self.post_attention_layernorm = RMSNorm(config.hidden_size,
                                                 eps=config.rms_norm_eps,
-                                                params_dtype=mstype.bfloat16,)
+                                                params_dtype=mstype.bfloat16, )
 
     @jit
     def construct(
-        self,
-        positions: Tensor,
-        hidden_states: Tensor,
-        kv_cache: Tuple[Tensor, Tensor],
-        # attn_metadata: AttentionMetadata,
-        num_prefill_tokens: int,
-        num_decode_tokens: int,
-        slot_mapping: Tensor,
-        batch_valid_length: Tuple[int],
-        context_lens: Tensor,
-        block_tables: Tensor,
-        residual: Optional[Tensor],
+            self,
+            positions: Tensor,
+            hidden_states: Tensor,
+            kv_cache: Tuple[Tensor, Tensor],
+            # attn_metadata: AttentionMetadata,
+            num_prefill_tokens: int,
+            num_decode_tokens: int,
+            slot_mapping: Tensor,
+            batch_valid_length: Tuple[int],
+            context_lens: Tensor,
+            block_tables: Tensor,
+            residual: Optional[Tensor],
     ) -> Tuple[Tensor, Tensor]:
         # Self Attention
         if residual is None:
@@ -301,7 +301,7 @@ class Qwen2Model(nn.Cell):
                 ["hidden_states", "residual"], config.hidden_size))
         if get_pp_group().is_last_rank:
             self.norm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps,
-                                params_dtype=mstype.bfloat16,)
+                                params_dtype=mstype.bfloat16, )
         else:
             self.norm = PPMissingLayer()
 
@@ -310,19 +310,19 @@ class Qwen2Model(nn.Cell):
 
     @jit
     def construct(
-        self,
-        input_ids: Optional[Tensor],
-        positions: Tensor,
-        kv_caches: List[Tuple[Tensor, Tensor]],
-        # attn_metadata: AttentionMetadata,
-        num_prefill_tokens: int,
-        num_decode_tokens: int,
-        slot_mapping: Tensor,
-        batch_valid_length: Tuple[int],
-        context_lens: Tensor,
-        block_tables: Tensor,
-        intermediate_tensors: Optional[IntermediateTensors] = None,
-        inputs_embeds: Optional[Tensor] = None,
+            self,
+            input_ids: Optional[Tensor],
+            positions: Tensor,
+            kv_caches: List[Tuple[Tensor, Tensor]],
+            # attn_metadata: AttentionMetadata,
+            num_prefill_tokens: int,
+            num_decode_tokens: int,
+            slot_mapping: Tensor,
+            batch_valid_length: Tuple[int],
+            context_lens: Tensor,
+            block_tables: Tensor,
+            intermediate_tensors: Optional[IntermediateTensors] = None,
+            inputs_embeds: Optional[Tensor] = None,
     ) -> Union[Tensor, IntermediateTensors]:
         if get_pp_group().is_first_rank:
             if inputs_embeds is not None:
@@ -457,13 +457,13 @@ class Qwen2ForCausalLM(MsModelBase):
         return self.model.get_input_embeddings(input_ids)
 
     def forward(
-        self,
-        input_ids: Tensor,
-        positions: Tensor,
-        kv_caches: List[Tuple[Tensor, Tensor]],
-        attn_metadata: AttentionMetadata,
-        intermediate_tensors: IntermediateTensors = None,
-        inputs_embeds: Tensor = None
+            self,
+            input_ids: Tensor,
+            positions: Tensor,
+            kv_caches: List[Tuple[Tensor, Tensor]],
+            attn_metadata: AttentionMetadata,
+            intermediate_tensors: IntermediateTensors = None,
+            inputs_embeds: Tensor = None
     ) -> Union[Tensor, IntermediateTensors]:
         if attn_metadata.num_prefill_tokens > 0:
             input_ids = input_ids.expand_dims(0)
@@ -486,15 +486,15 @@ class Qwen2ForCausalLM(MsModelBase):
         self.model.load_weights(weights, params_dict)
 
     def sample(
-        self, logits: Tensor, sampling_metadata: SamplingMetadata
+            self, logits: Tensor, sampling_metadata: SamplingMetadata
     ) -> Optional[SamplerOutput]:
         next_tokens = self.sampler(logits, sampling_metadata)
         return next_tokens
 
     def compute_logits(
-        self,
-        hidden_states: Tensor,
-        sampling_metadata: SamplingMetadata,
+            self,
+            hidden_states: Tensor,
+            sampling_metadata: SamplingMetadata,
     ) -> Optional[Tensor]:
         logits = self.logits_processor(self.lm_head, hidden_states, sampling_metadata)
         return logits

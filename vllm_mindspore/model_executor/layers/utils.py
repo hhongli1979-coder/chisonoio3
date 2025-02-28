@@ -6,9 +6,9 @@ import torch
 
 
 def get_token_bin_counts_and_mask(
-    tokens: torch.Tensor,
-    vocab_size: int,
-    num_seqs: int,
+        tokens: torch.Tensor,
+        vocab_size: int,
+        num_seqs: int,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
     """
 

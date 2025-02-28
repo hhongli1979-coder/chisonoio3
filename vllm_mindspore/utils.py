@@ -38,7 +38,6 @@ MsKVCache = Tuple[ms.Tensor, ms.Tensor]
 
 logger = logging.getLogger(__name__)
 
-
 STR_DTYPE_TO_MS_DTYPE = {
     "half": ms.float16,
     "float16": ms.float16,
@@ -57,18 +56,18 @@ def get_valid_dtype(dtype):
 
 
 def direct_register_custom_op(
-    op_name: str,
-    op_func: Callable,
-    mutates_args: List[str],
-    fake_impl: Optional[Callable] = None,
-    target_lib: Optional[Library] = None,
-    dispatch_key: str = "CUDA",
+        op_name: str,
+        op_func: Callable,
+        mutates_args: List[str],
+        fake_impl: Optional[Callable] = None,
+        target_lib: Optional[Library] = None,
+        dispatch_key: str = "CUDA",
 ): ...
 
 
 @contextlib.contextmanager
 def memory_profiling(
-    baseline_memory_in_bytes: int, weights_memory_in_bytes: int
+        baseline_memory_in_bytes: int, weights_memory_in_bytes: int
 ) -> Generator["MemoryProfilingResult", None, None]:
     """Memory profiling context manager.
     baseline_memory_in_bytes: memory used by all the components other than
@@ -146,16 +145,16 @@ def memory_profiling(
     # For mindspore, the memory is allocated and free in memory pool, so cannot read the current used memory by `torch.cuda.mem_get_info`.
     current_cuda_memory_bytes = result.after_profile.torch_memory_in_bytes
     result.non_torch_increase_in_bytes = (
-        current_cuda_memory_bytes
-        - baseline_memory_in_bytes
-        - weights_memory_in_bytes
-        - diff.torch_memory_in_bytes
+            current_cuda_memory_bytes
+            - baseline_memory_in_bytes
+            - weights_memory_in_bytes
+            - diff.torch_memory_in_bytes
     )  # noqa
     result.profile_time = diff.timestamp
     result.non_kv_cache_memory_in_bytes = (
-        result.non_torch_increase_in_bytes
-        + result.torch_peak_increase_in_bytes
-        + result.weights_memory_in_bytes
+            result.non_torch_increase_in_bytes
+            + result.torch_peak_increase_in_bytes
+            + result.weights_memory_in_bytes
     )  # noqa
 
 
@@ -169,13 +168,13 @@ def _create_empty_tensor(ms_type):
 
 
 def make_tensor_with_pad(
-    x: List[List[T]],
-    pad: T,
-    dtype: torch.dtype,
-    *,
-    max_len: Optional[int] = None,
-    device: Optional[Union[str, torch.device]] = None,
-    pin_memory: bool = False,
+        x: List[List[T]],
+        pad: T,
+        dtype: torch.dtype,
+        *,
+        max_len: Optional[int] = None,
+        device: Optional[Union[str, torch.device]] = None,
+        pin_memory: bool = False,
 ) -> torch.Tensor:
     """
     Make a padded tensor from 2D inputs.
@@ -197,10 +196,10 @@ def make_tensor_with_pad(
 
 
 def async_tensor_h2d(
-    data: list,
-    dtype: torch.dtype,
-    target_device: Union[str, torch.device],
-    pin_memory: bool,
+        data: list,
+        dtype: torch.dtype,
+        target_device: Union[str, torch.device],
+        pin_memory: bool,
 ) -> torch.Tensor:
     """Asynchronously create a tensor and copy it from host to device."""
     if not data:
@@ -281,8 +280,8 @@ def ascend_is_initialized():
 
 def is_mindformers_model_backend():
     return (
-        os.getenv("vLLM_MODEL_BACKEND")
-        and os.environ["vLLM_MODEL_BACKEND"] == "MindFormers"
+            os.getenv("vLLM_MODEL_BACKEND")
+            and os.environ["vLLM_MODEL_BACKEND"] == "MindFormers"
     )
 
 

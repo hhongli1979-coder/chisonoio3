@@ -39,10 +39,10 @@ logger = logging.getLogger(__name__)
 
 if not sys.platform.startswith("linux"):
     logger.warning(
-        "vllm_mindspore only supports Linux platform."
-        "Building on %s, "
-        "so vllm_mindspore may not be able to run correctly",
-        sys.platform,
+            "vllm_mindspore only supports Linux platform."
+            "Building on %s, "
+            "so vllm_mindspore may not be able to run correctly",
+            sys.platform,
     )
 
 
@@ -84,6 +84,7 @@ def get_requirements() -> List[str]:
 
 def prepare_submodules() -> None:
     """prepare submodules for vllm_mindspore."""
+
     def _run_cmd(args: str, check: bool = True) -> None:
         cmds = args.split(" ")
         returned = subprocess.run(cmds, stderr=subprocess.STDOUT)
@@ -92,11 +93,13 @@ def prepare_submodules() -> None:
         elif returned.returncode != 0:
             # 将参数直接传递给 logger.warning
             logger.warning("Run %s error, please check!", args)
+
     old_dir = os.getcwd()
     os.chdir(ROOT_DIR)
 
     _run_cmd("rm -rf vllm_mindspore/msadapter")
-    _run_cmd("git submodule update --init vllm_mindspore/msadapter", check=False)
+    _run_cmd("git submodule update --init vllm_mindspore/msadapter",
+             check=False)
     os.chdir(get_path("vllm_mindspore", "msadapter"))
 
     # Add __init__.py for packing.
@@ -108,36 +111,33 @@ def prepare_submodules() -> None:
 
 prepare_submodules()
 
-
 setup(
-    name="vllm-mindspore",
-    use_scm_version=True,
-    setup_requires=["setuptools_scm"],
-    author="MindSpore Team",
-    license="Apache 2.0",
-    description=(
-        "A high-throughput and memory-efficient inference and "
-        "serving engine for LLMs"
-    ),
-    long_description=read_readme(),
-    long_description_content_type="text/markdown",
-    url="https://gitee.com/mindspore/vllm_mindspore",
-    project_urls={
-        "Homepage": "https://gitee.com/mindspore/vllm_mindspore",
-        "Documentation": "",
-    },
-    classifiers=[
-        "Programming Language :: Python :: 3.9",
-        "Programming Language :: Python :: 3.10",
-        "Programming Language :: Python :: 3.11",
-        "License :: OSI Approved :: Apache Software License",
-        "Intended Audience :: Developers",
-        "Intended Audience :: Information Technology",
-        "Intended Audience :: Science/Research",
-        "Topic :: Scientific/Engineering :: Artificial Intelligence",
-        "Topic :: Scientific/Engineering :: Information Analysis",
-    ],
-    packages=find_packages(),
-    python_requires=">=3.9",
-    install_requires=get_requirements(),
+        name="vllm-mindspore",
+        use_scm_version=True,
+        setup_requires=["setuptools_scm"],
+        author="MindSpore Team",
+        license="Apache 2.0",
+        description=("A high-throughput and memory-efficient inference and "
+                     "serving engine for LLMs"),
+        long_description=read_readme(),
+        long_description_content_type="text/markdown",
+        url="https://gitee.com/mindspore/vllm_mindspore",
+        project_urls={
+                "Homepage": "https://gitee.com/mindspore/vllm_mindspore",
+                "Documentation": "",
+        },
+        classifiers=[
+                "Programming Language :: Python :: 3.9",
+                "Programming Language :: Python :: 3.10",
+                "Programming Language :: Python :: 3.11",
+                "License :: OSI Approved :: Apache Software License",
+                "Intended Audience :: Developers",
+                "Intended Audience :: Information Technology",
+                "Intended Audience :: Science/Research",
+                "Topic :: Scientific/Engineering :: Artificial Intelligence",
+                "Topic :: Scientific/Engineering :: Information Analysis",
+        ],
+        packages=find_packages(),
+        python_requires=">=3.9",
+        install_requires=get_requirements(),
 )

@@ -55,14 +55,14 @@ class LinearMethodBase(QuantizeMethodBase):
 
     @abstractmethod
     def create_weights(
-        self,
-        layer: ms.nn.Cell,
-        input_size_per_partition: int,
-        output_partition_sizes: List[int],
-        input_size: int,
-        output_size: int,
-        params_dtype,
-        **extra_weight_attrs
+            self,
+            layer: ms.nn.Cell,
+            input_size_per_partition: int,
+            output_partition_sizes: List[int],
+            input_size: int,
+            output_size: int,
+            params_dtype,
+            **extra_weight_attrs
     ):
         """Create weights for a linear layer.
            The weights will be set as attributes of the layer.
@@ -81,7 +81,7 @@ class LinearMethodBase(QuantizeMethodBase):
 
     @abstractmethod
     def apply(
-        self, layer: ms.nn.Cell, x: ms.Tensor, bias: Optional[ms.Tensor] = None
+            self, layer: ms.nn.Cell, x: ms.Tensor, bias: Optional[ms.Tensor] = None
     ) -> ms.Tensor:
         """Apply the weights in layer to the input tensor.
         Expects create_weights to have been called before on the layer."""
@@ -92,14 +92,14 @@ class UnquantizedLinearMethod(LinearMethodBase):
     """Linear method without quantization."""
 
     def create_weights(
-        self,
-        layer: ms.nn.Cell,
-        input_size_per_partition: int,
-        output_partition_sizes: List[int],
-        input_size: int,
-        output_size: int,
-        params_dtype,
-        **extra_weight_attrs
+            self,
+            layer: ms.nn.Cell,
+            input_size_per_partition: int,
+            output_partition_sizes: List[int],
+            input_size: int,
+            output_size: int,
+            params_dtype,
+            **extra_weight_attrs
     ):
         weight = Parameter(
             mint.zeros(
@@ -143,13 +143,13 @@ class LinearBase(ms.nn.Cell):
     """
 
     def __init__(
-        self,
-        input_size: int,
-        output_size: int,
-        skip_bias_add: bool = False,
-        params_dtype=None,
-        quant_config: Optional[QuantizationConfig] = None,
-        prefix: str = "",
+            self,
+            input_size: int,
+            output_size: int,
+            skip_bias_add: bool = False,
+            params_dtype=None,
+            quant_config: Optional[QuantizationConfig] = None,
+            prefix: str = "",
     ):
         super().__init__()
 
@@ -175,16 +175,16 @@ class LinearBase(ms.nn.Cell):
 
 class ColumnParallelLinear(LinearBase):
     def __init__(
-        self,
-        input_size: int,
-        output_size: int,
-        bias: bool = True,
-        gather_output: bool = False,
-        skip_bias_add: bool = False,
-        params_dtype=None,
-        quant_config: Optional[QuantizationConfig] = None,
-        output_sizes: Optional[List[int]] = None,
-        prefix: str = "",
+            self,
+            input_size: int,
+            output_size: int,
+            bias: bool = True,
+            gather_output: bool = False,
+            skip_bias_add: bool = False,
+            params_dtype=None,
+            quant_config: Optional[QuantizationConfig] = None,
+            output_sizes: Optional[List[int]] = None,
+            prefix: str = "",
     ):
         super().__init__(
             input_size, output_size, skip_bias_add, params_dtype, quant_config, prefix
@@ -308,15 +308,15 @@ class MergedColumnParallelLinear(ColumnParallelLinear):
     """
 
     def __init__(
-        self,
-        input_size: int,
-        output_sizes: List[int],
-        bias: bool = True,
-        gather_output: bool = False,
-        skip_bias_add: bool = False,
-        params_dtype=None,
-        quant_config: Optional[QuantizationConfig] = None,
-        prefix: str = "",
+            self,
+            input_size: int,
+            output_sizes: List[int],
+            bias: bool = True,
+            gather_output: bool = False,
+            skip_bias_add: bool = False,
+            params_dtype=None,
+            quant_config: Optional[QuantizationConfig] = None,
+            prefix: str = "",
     ):
         self.output_sizes = output_sizes
         tp_size = get_tensor_model_parallel_world_size()
@@ -333,7 +333,7 @@ class MergedColumnParallelLinear(ColumnParallelLinear):
         )
 
     def weight_loader(
-        self, param, loaded_weight, loaded_shard_id: Optional[int] = None
+            self, param, loaded_weight, loaded_shard_id: Optional[int] = None
     ):
         use_bitsandbytes_4bit = getattr(param, "use_bitsandbytes_4bit", False)
         param_data = param.data
@@ -377,16 +377,16 @@ class MergedColumnParallelLinear(ColumnParallelLinear):
 
 class QKVParallelLinear(ColumnParallelLinear):
     def __init__(
-        self,
-        hidden_size: int,
-        head_size: int,
-        total_num_heads: int,
-        total_num_kv_heads: Optional[int] = None,
-        bias: bool = True,
-        skip_bias_add: bool = False,
-        params_dtype=None,
-        quant_config: Optional[QuantizationConfig] = None,
-        prefix: str = "",
+            self,
+            hidden_size: int,
+            head_size: int,
+            total_num_heads: int,
+            total_num_kv_heads: Optional[int] = None,
+            bias: bool = True,
+            skip_bias_add: bool = False,
+            params_dtype=None,
+            quant_config: Optional[QuantizationConfig] = None,
+            prefix: str = "",
     ):
         self.hidden_size = hidden_size
         self.head_size = head_size
@@ -405,7 +405,7 @@ class QKVParallelLinear(ColumnParallelLinear):
             self.num_kv_head_replicas = 1
         input_size = self.hidden_size
         output_size = (
-            (self.num_heads + 2 * self.num_kv_heads) * tp_size * self.head_size
+                (self.num_heads + 2 * self.num_kv_heads) * tp_size * self.head_size
         )
         self.output_sizes = [
             self.num_heads * self.head_size * tp_size,  # q_proj
@@ -475,16 +475,16 @@ class QKVParallelLinear(ColumnParallelLinear):
 
 class RowParallelLinear(LinearBase):
     def __init__(
-        self,
-        input_size: int,
-        output_size: int,
-        bias: bool = True,
-        input_is_parallel: bool = True,
-        skip_bias_add: bool = False,
-        params_dtype=None,
-        reduce_results: bool = True,
-        quant_config: Optional[QuantizationConfig] = None,
-        prefix: str = "",
+            self,
+            input_size: int,
+            output_size: int,
+            bias: bool = True,
+            input_is_parallel: bool = True,
+            skip_bias_add: bool = False,
+            params_dtype=None,
+            reduce_results: bool = True,
+            quant_config: Optional[QuantizationConfig] = None,
+            prefix: str = "",
     ):
         super().__init__(
             input_size, output_size, skip_bias_add, params_dtype, quant_config, prefix

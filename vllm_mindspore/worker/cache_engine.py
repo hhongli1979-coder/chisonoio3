@@ -37,9 +37,9 @@ def create_block(shape, dtype, name=None, device=None):
 
 
 def ms_allocate_kv_cache(
-    self,
-    num_blocks: int,
-    device: str,
+        self,
+        num_blocks: int,
+        device: str,
 ) -> List[MsKVCache]:
     """Allocates KV cache on the specified device."""
     kv_cache_shape = self.attn_backend.get_kv_cache_shape(
@@ -77,13 +77,12 @@ def ms_swap_out(self, src_to_dst: ms.Tensor) -> None:
 
 
 def cache_engine_init(
-    self,
-    cache_config,
-    model_config,
-    parallel_config,
-    device_config,
+        self,
+        cache_config,
+        model_config,
+        parallel_config,
+        device_config,
 ) -> None:
-
     from vllm.attention import get_attn_backend
     from vllm.utils import STR_DTYPE_TO_TORCH_DTYPE, LayerBlockType
 
@@ -113,9 +112,9 @@ def cache_engine_init(
         self.dtype = STR_DTYPE_TO_TORCH_DTYPE[cache_config.cache_dtype]
 
     if (
-        is_mindformers_model_backend()
-        and hasattr(model_config.hf_text_config, "model_type")
-        and (model_config.hf_text_config.model_type in ("deepseek_v3",))
+            is_mindformers_model_backend()
+            and hasattr(model_config.hf_text_config, "model_type")
+            and (model_config.hf_text_config.model_type in ("deepseek_v3",))
     ):
         is_mla = True
     else:

@@ -25,20 +25,20 @@ from vllm_mindspore.model_executor.custom_op import CustomOp
 
 class RMSNorm(CustomOp):
     def __init__(
-        self,
-        hidden_size: int,
-        eps: float = 1e-6,
-        var_hidden_size: Optional[int] = None,
-        params_dtype: Optional[Any] = mstype.float16,
+            self,
+            hidden_size: int,
+            eps: float = 1e-6,
+            _var_hidden_size: Optional[int] = None,
+            params_dtype: Optional[Any] = mstype.float16,
     ) -> None:
         super().__init__()
         self.weight = Parameter(mint.ones(hidden_size, dtype=params_dtype))
         self.rms_norm = ops.RmsNorm(eps)
 
     def forward_native(
-        self,
-        x: Tensor,
-        residual: Optional[Tensor] = None
+            self,
+            x: Tensor,
+            residual: Optional[Tensor] = None
     ) -> Union[Tensor, Tuple[Tensor, Tensor]]:
         if residual is not None:
             x = x + residual

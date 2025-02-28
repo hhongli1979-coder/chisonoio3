@@ -33,7 +33,7 @@ LORA_WARMUP_RANK = 8
 
 
 def _get_cuda_graph_pad_size(
-    self, num_seqs: int, max_decode_seq_len: int, max_encoder_seq_len: int = 0
+        self, num_seqs: int, max_decode_seq_len: int, max_encoder_seq_len: int = 0
 ) -> int:
     # No need to use cuda graph for mindspore.
     return -1

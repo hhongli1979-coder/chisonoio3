@@ -28,13 +28,13 @@ logger = init_logger(__name__)
 
 
 def which_attn_to_use(
-    head_size: int,
-    dtype: torch.dtype,
-    kv_cache_dtype: Optional[str],
-    block_size: int,
-    is_attention_free: bool,
-    use_v1: bool = False,
-    use_mla: bool = False,
+        _head_size: int,
+        _dtype: torch.dtype,
+        _kv_cache_dtype: Optional[str],
+        _block_size: int,
+        is_attention_free: bool,
+        _use_v1: bool = False,
+        use_mla: bool = False,
 ):
     """Returns which flash attention backend to use."""
     if use_mla:
@@ -62,14 +62,14 @@ def which_attn_to_use(
 
 @lru_cache(maxsize=None)
 def _cached_get_attn_backend(
-    head_size: int,
-    dtype: torch.dtype,
-    kv_cache_dtype: Optional[str],
-    block_size: int,
-    is_attention_free: bool,
-    is_blocksparse: bool = False,
-    use_v1: bool = False,
-    use_mla: bool = False,
+        head_size: int,
+        dtype: torch.dtype,
+        kv_cache_dtype: Optional[str],
+        block_size: int,
+        is_attention_free: bool,
+        is_blocksparse: bool = False,
+        use_v1: bool = False,
+        use_mla: bool = False,
 ) -> Type[AttentionBackend]:
     if is_blocksparse:
         logger.warning(
@@ -94,13 +94,13 @@ def _cached_get_attn_backend(
 
 
 def get_ms_attn_backend(
-    head_size: int,
-    dtype: torch.dtype,
-    kv_cache_dtype: Optional[str],
-    block_size: int,
-    is_attention_free: bool,
-    is_blocksparse: bool = False,
-    use_mla: bool = False,
+        head_size: int,
+        dtype: torch.dtype,
+        kv_cache_dtype: Optional[str],
+        block_size: int,
+        is_attention_free: bool,
+        is_blocksparse: bool = False,
+        use_mla: bool = False,
 ) -> Type[AttentionBackend]:
     """Selects which attention backend to use and lazily imports it."""
     # Accessing envs.* behind an @lru_cache decorator can cause the wrong
