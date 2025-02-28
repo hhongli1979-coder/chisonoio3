@@ -512,8 +512,7 @@ class Sequence:
         # We return the full output text if the sequence is finished.
         truncate = buffer_length and not self.is_finished()
         if not delta:
-            return self.output_text[:-
-            buffer_length] if truncate else (self.output_text)
+            return self.output_text[:-buffer_length] if truncate else (self.output_text)
         length = len(self.output_text)
         if truncate:
             length -= buffer_length
@@ -914,10 +913,10 @@ class SequenceGroup:
 
 
 class SequenceGroupMetadataDelta(
-    msgspec.Struct,
-    tag=True,  # type: ignore[call-arg]
-    array_like=True,  # type: ignore[call-arg]
-    omit_defaults=True,
+        msgspec.Struct,
+        tag=True,  # type: ignore[call-arg]
+        array_like=True,  # type: ignore[call-arg]
+        omit_defaults=True,
 ):  # type: ignore[call-arg]
     """Delta of SequenceGroupMetadata.
 
@@ -938,10 +937,10 @@ class SequenceGroupMetadataDelta(
 
 
 class SequenceGroupMetadata(
-    msgspec.Struct,
-    tag=True,  # type: ignore[call-arg]
-    array_like=True,  # type: ignore[call-arg]
-    omit_defaults=True,
+        msgspec.Struct,
+        tag=True,  # type: ignore[call-arg]
+        array_like=True,  # type: ignore[call-arg]
+        omit_defaults=True,
 ):  # type: ignore[call-arg]
     """Metadata for a sequence group. Used to create `AttentionMetadata`.
 
@@ -1061,14 +1060,14 @@ class SequenceGroupMetadata(
     def finish_step(self) -> None:
         assert self.state is not None
         assert (
-                self.state.current_step < self.state.num_steps
+            self.state.current_step < self.state.num_steps
         ), f"current step {self.state.current_step}, num_steps {self.state.num_steps}"  # noqa
         self.state.current_step += 1
 
 
 class SequenceOutput(
-    # type: ignore[call-arg]
-    msgspec.Struct, omit_defaults=True, array_like=True
+        # type: ignore[call-arg]
+        msgspec.Struct, omit_defaults=True, array_like=True
 ):  # type: ignore[call-arg]
     """The model output associated with a sequence.
 
@@ -1095,8 +1094,8 @@ class SequenceOutput(
         if not isinstance(other, SequenceOutput):
             raise NotImplementedError()
         equal = (
-                self.parent_seq_id == other.parent_seq_id
-                and self.output_token == other.output_token
+            self.parent_seq_id == other.parent_seq_id
+            and self.output_token == other.output_token
         )
         log_probs_equal = other.logprobs == self.logprobs
         return equal and log_probs_equal

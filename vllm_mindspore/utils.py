@@ -55,12 +55,12 @@ def get_valid_dtype(dtype):
 
 
 def direct_register_custom_op(
-        op_name: str,
-        op_func: Callable,
-        mutates_args: List[str],
-        fake_impl: Optional[Callable] = None,
-        target_lib: Optional[Library] = None,
-        dispatch_key: str = "CUDA",
+    op_name: str,
+    op_func: Callable,
+    mutates_args: List[str],
+    fake_impl: Optional[Callable] = None,
+    target_lib: Optional[Library] = None,
+    dispatch_key: str = "CUDA",
 ): ...
 
 
@@ -145,16 +145,16 @@ def memory_profiling(
     # cannot read the current used memory by `torch.cuda.mem_get_info`.
     current_cuda_memory_bytes = result.after_profile.torch_memory_in_bytes
     result.non_torch_increase_in_bytes = (
-            current_cuda_memory_bytes
-            - baseline_memory_in_bytes
-            - weights_memory_in_bytes
-            - diff.torch_memory_in_bytes
+        current_cuda_memory_bytes
+        - baseline_memory_in_bytes
+        - weights_memory_in_bytes
+        - diff.torch_memory_in_bytes
     )  # noqa
     result.profile_time = diff.timestamp
     result.non_kv_cache_memory_in_bytes = (
-            result.non_torch_increase_in_bytes
-            + result.torch_peak_increase_in_bytes
-            + result.weights_memory_in_bytes
+        result.non_torch_increase_in_bytes
+        + result.torch_peak_increase_in_bytes
+        + result.weights_memory_in_bytes
     )  # noqa
 
 

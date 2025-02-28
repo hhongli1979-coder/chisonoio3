@@ -55,8 +55,7 @@ SampleResultType = List[Tuple[List[int], List[int]]]
 
 # Types of temporary data structures used for
 # computing sample_result
-SampleMetadataType = Dict[SamplingType,
-Tuple[List[int], List[SequenceGroupToSample]]]
+SampleMetadataType = Dict[SamplingType, Tuple[List[int], List[SequenceGroupToSample]]]
 MultinomialSamplesType = Dict[SamplingType, torch.Tensor]
 SampleResultsDictType = Dict[int, Tuple[List[int], List[int]]]
 
@@ -531,14 +530,11 @@ def _random_sample(
         if is_prompt:
             # Prompt phase.
             parent_ids = [0] * sampling_params.n
-            next_token_ids = random_samples[sample_idx,
-                             : sampling_params.n].tolist()
+            next_token_ids = random_samples[sample_idx, : sampling_params.n].tolist()
         else:
             # Generation phase.
             parent_ids = list(range(num_parent_seqs))
-            next_token_ids = random_samples[
-                             sample_idx: sample_idx + num_parent_seqs, 0
-                             ].tolist()
+            next_token_ids = random_samples[sample_idx: sample_idx + num_parent_seqs, 0].tolist()
         results.append((next_token_ids, parent_ids))
         sample_idx += num_parent_seqs
     return results
@@ -593,11 +589,8 @@ def _beam_search_sample(
                 seq_group.seq_data[seq_id].cumulative_logprob for seq_id in seq_ids]
             cumulative_logprobs_tensor = torch.tensor(
                 cumulative_logprobs, dtype=torch.float, device=seq_group_logprobs.device)
-            seq_group_logprobs = (
-                    seq_group_logprobs + cumulative_logprobs_tensor.unsqueeze(1)
-            )
-            _, topk_ids = torch.topk(
-                seq_group_logprobs.flatten(), 2 * beam_width)
+            seq_group_logprobs = (seq_group_logprobs + cumulative_logprobs_tensor.unsqueeze(1))
+            _, topk_ids = torch.topk(seq_group_logprobs.flatten(), 2 * beam_width)
             topk_ids = topk_ids.tolist()
             vocab_size = seq_group_logprobs.size(-1)
             parent_ids = [i // vocab_size for i in topk_ids]
