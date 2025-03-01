@@ -14,10 +14,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-
+"""Multiproc Worker utils"""
 import multiprocessing
 
 
 def get_mp_context():
-    # TODO(tronzhang): support spawn latter...
+    """get mp context"""
     return multiprocessing.get_context("fork")
