@@ -26,13 +26,12 @@ from vllm.distributed import (
     tensor_model_parallel_all_gather,
     tensor_model_parallel_gather,
 )
+from vllm.platforms import current_platform
+
 from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import (
     VocabParallelEmbedding,
 )
 from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
-from vllm.platforms import current_platform
-
-# TODO(tronzhang): Use vllm's logits_processor.py latter...
 
 
 class LogitsProcessor(nn.Cell):
@@ -44,14 +43,12 @@ class LogitsProcessor(nn.Cell):
     3. Apply logits processors (if any).
     """
 
-    def __init__(
-        self,
-        vocab_size: int,
-        org_vocab_size: Optional[int] = None,
-        scale: float = 1.0,
-        logits_as_input: bool = False,
-        soft_cap: Optional[float] = None,
-    ) -> None:
+    def __init__(self,
+                 vocab_size: int,
+                 org_vocab_size: Optional[int] = None,
+                 scale: float = 1.0,
+                 logits_as_input: bool = False,
+                 soft_cap: Optional[float] = None) -> None:
         """
         Args:
             scale: A scaling factor to apply to the logits.
@@ -68,13 +65,12 @@ class LogitsProcessor(nn.Cell):
         # Whether to use gather or all-gather to gather the logits.
         self.use_gather = not current_platform.is_tpu()
 
-    def construct(
-        self,
-        lm_head: VocabParallelEmbedding,
-        hidden_states: Tensor,
-        sampling_metadata: Optional[SamplingMetadata] = None,
-        embedding_bias: Optional[Tensor] = None,
-    ) -> Optional[Tensor]:
+    def construct(self,
+                  lm_head: VocabParallelEmbedding,
+                  hidden_states: Tensor,
+                  sampling_metadata: Optional[SamplingMetadata] = None,
+                  embedding_bias: Optional[Tensor] = None) -> Optional[Tensor]:
+        """construct"""
         if self.logits_as_input:
             logits = hidden_states
         else:
@@ -98,12 +94,11 @@ class LogitsProcessor(nn.Cell):
 
         return logits
 
-    def _get_logits(
-        self,
-        hidden_states: Tensor,
-        lm_head: VocabParallelEmbedding,
-        embedding_bias: Optional[Tensor],
-    ) -> Optional[Tensor]:
+    def _get_logits(self,
+                    hidden_states: Tensor,
+                    lm_head: VocabParallelEmbedding,
+                    embedding_bias: Optional[Tensor]) -> Optional[Tensor]:
+        """get_logits"""
         # Get the logits for the next tokens.
         logits = lm_head.linear_method.apply(
             lm_head, hidden_states, bias=embedding_bias
@@ -124,29 +119,27 @@ class LogitsProcessor(nn.Cell):
         return logits
 
     def extra_repr(self) -> str:
+        """Extra repr"""
         s = f"vocab_size={self.vocab_size}"
         s += f", forg_vocab_size={self.org_vocab_size}"
         s += f", scale={self.scale}, logits_as_input={self.logits_as_input}"
         return s
 
 
-def _prune_hidden_states(
-    hidden_states: Tensor,
-    sampling_metadata: SamplingMetadata,
-) -> Tensor:
+def _prune_hidden_states(hidden_states: Tensor,
+                         sampling_metadata: SamplingMetadata) -> Tensor:
+    """Prune hidden states."""
     # NOTE(kzawora): The if guard is needed for Gaudi - in some scenarios
     # (warmup, profile_run) we might not have selected_token_indices,
     # so we skip pruning.
     if sampling_metadata.selected_token_indices is not None:
         return hidden_states.index_select(0, sampling_metadata.selected_token_indices)
-    else:
-        return hidden_states
+    return hidden_states
 
 
-def _apply_logits_processors(
-    logits: Tensor,
-    sampling_metadata: SamplingMetadata,
-) -> Tensor:
+def _apply_logits_processors(logits: Tensor,
+                             sampling_metadata: SamplingMetadata) -> Tensor:
+    """_apply_logits_processors"""
     found_logits_processors = False
     logits_processed = 0
     for seq_group in sampling_metadata.seq_groups:

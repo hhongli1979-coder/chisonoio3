@@ -14,17 +14,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-
+"""Utils"""
 from typing import Any, Dict, Optional
 from mindspore import Tensor
 
-# TODO(tronzhang): Use vllm's latter...
 
-
-def set_weight_attrs(
-    weight: Tensor,
-    weight_attrs: Optional[Dict[str, Any]],
-):
+def set_weight_attrs(weight: Tensor, weight_attrs: Optional[Dict[str, Any]]):
+    """set weight attrs"""
     if weight_attrs is None:
         return
     for key, value in weight_attrs.items():
