@@ -1,5 +1,6 @@
 #!/bin/bash
 
+
 validate_args() {
     if [ $# -lt 2 ]; then
         echo "Usage: $0 <MODEL> <VERSION>"
