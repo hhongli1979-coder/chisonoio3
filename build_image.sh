@@ -142,6 +142,7 @@ load_docker_image() {
 
 build_docker_image() {
     local tag=$1
+
     docker build \
         --network=host \
         --build-arg http_proxy=$http_proxy \
