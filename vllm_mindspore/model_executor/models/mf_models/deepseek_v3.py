@@ -31,6 +31,8 @@ from vllm.logger import init_logger
 
 
 from mindformers.tools.register.config import MindFormerConfig
+from mindformers.trainer import BaseTrainer
+from mindformers.tools.utils import set_output_path, set_strategy_save_path
 
 from mindformers.core.context import build_context
 from mindformers.core.parallel_config import build_parallel_config
@@ -128,6 +130,15 @@ class DeepseekV3ForCausalLM(MsModelBase):
         self.network._jit_config_dict = JitConfig(
             jit_level="O0", infer_boost="on"
         ).jit_config_dict
+        
+        set_output_path(self.mf_config.output_dir)
+        set_strategy_save_path(self.mf_config.parallel)
+        # update safetensor path
+        ms_safetensors_path = BaseTrainer._get_load_path_after_hf_convert(
+            self.mf_config, self.network
+        )
+        self.mf_config.load_checkpoint = ms_safetensors_path
+
         self.mf_kvcaches_init = False
         self.logits = None
 
