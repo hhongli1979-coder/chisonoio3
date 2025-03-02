@@ -1,20 +1,31 @@
-import vllm_mindspore
-import itertools
-import random
-from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
-from unittest.mock import Mock, patch
+# Copyright 2025 Huawei Technologies Co., Ltd
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ============================================================================
+"""Unit Test for sampler"""
 
-import pytest
+import random
+from typing import List, Tuple
+
 import torch
 
 from vllm_mindspore.model_executor.layers.sampler import Sampler
 from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
-# from vllm_mindspore.model_executor.utils import set_random_seed
 from vllm_mindspore.sequence import SamplingParams, SequenceData, SequenceGroupMetadata
 
 VOCAB_SIZE = 32000
 RANDOM_SEEDS = list(range(128))
+
 
 class MockLogitsSampler(Sampler):
 
@@ -22,8 +33,6 @@ class MockLogitsSampler(Sampler):
         super().__init__()
         self.fake_logits = fake_logits
 
-    def forward(self, *args, **kwargs):
-        return super().forward(*args, **kwargs)
 
 def _prepare_test(
         batch_size: int
@@ -35,13 +44,17 @@ def _prepare_test(
     sampler = MockLogitsSampler(fake_logits)
     return input_tensor, fake_logits, sampler
 
+
 def _do_sample(
-    batch_size: int,
-    input_tensor: torch.Tensor,
-    sampler: MockLogitsSampler,
-    sampling_params: SamplingParams,
-    device: str,
+        batch_size: int,
+        input_tensor: torch.Tensor,
+        sampler: MockLogitsSampler,
+        sampling_params: SamplingParams,
+        device: str,
 ):
+    """
+    _do_sample
+    """
     seq_group_metadata_list: List[SequenceGroupMetadata] = []
     seq_lens: List[int] = []
     for i in range(batch_size):
@@ -61,14 +74,20 @@ def _do_sample(
         query_lens=seq_lens,
         device=device,
         pin_memory=False)
-    return sampler(logits=input_tensor, sampling_metadata=sampling_metadata)
+    return sampler.forward(logits=input_tensor, sampling_metadata=sampling_metadata)
+
 
 def test_sampler_all_greedy():
+    """
+    Feature: test_sampler_all_greedy
+    Description: test_sampler_all_greedy
+    Expectation: success
+    """
     # set_random_seed(seed)
-    device='cuda'
+    device = 'cuda'
     # torch.set_default_device(device)
     batch_size = random.randint(1, 256)
-    input_tensor, fake_logits, sampler = _prepare_test(batch_size)
+    _, fake_logits, sampler = _prepare_test(batch_size)
 
     sampling_params = SamplingParams(temperature=0)
     sampler_output = _do_sample(batch_size, fake_logits, sampler,
@@ -80,9 +99,14 @@ def test_sampler_all_greedy():
 
 
 def test_sampler_all_random():
+    """
+    Feature: test_sampler_all_random
+    Description: test_sampler_all_random
+    Expectation: success
+    """
     # set_random_seed(seed)
     # torch.set_default_device(device)
-    device='cuda'
+    device = 'cuda'
     batch_size = random.randint(1, 256)
     _, fake_logits, sampler = _prepare_test(batch_size)
 
@@ -101,9 +125,13 @@ def test_sampler_all_random():
             assert nth_output.output_token == i
 
 
-
 def test_sampler_repetition_penalty_mixed():
-    device='cuda'
+    """
+    Feature: Test sampler method repetiion_penalty_mixed
+    Description: Test sampler method repetiion_penalty_mixed
+    Expectation: success
+    """
+    device = 'cuda'
     vocab_size = 8
 
     def test_sampling_params(sampling_params: List[SamplingParams]):
@@ -136,10 +164,10 @@ def test_sampler_repetition_penalty_mixed():
         fake_logits[:, 1] = 1.2e-2
 
         sampler = MockLogitsSampler(fake_logits)
-        print(f'fake_logits is: {fake_logits}', flush = True)
+        print(f'fake_logits is: {fake_logits}', flush=True)
 
-        sampler_output = sampler(logits=fake_logits,
-                                 sampling_metadata=sampling_metadata)
+        sampler_output = sampler.forward(logits=fake_logits,
+                                         sampling_metadata=sampling_metadata)
 
         generated_tokens = []
         for output in sampler_output:
