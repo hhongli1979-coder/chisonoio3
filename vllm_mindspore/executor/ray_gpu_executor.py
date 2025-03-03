@@ -1,20 +1,19 @@
-#!/usr/bin/env python3
-# encoding: utf-8
-# Copyright 2025 Huawei Technologies Co., Ltd
+# Copyright 2024 The vLLM team.
+# Copyright 2024 Microsoft and the HuggingFace Inc. team. All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-# http://www.apache.org/licenses/LICENSE-2.0
+#    http://wwww.apache.org/licenses/LICENSE-2.0
 #
-# Unless required by applicable law or agreed to in writing, software
+# Unless required by application law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-
+"""Ray GPU Executor"""
 from typing import Dict, List, Optional
 from collections import defaultdict
 
@@ -26,7 +25,6 @@ from vllm.platforms import current_platform
 from vllm.executor.ray_utils import RayWorkerWrapper, ray, available_resources_per_node
 from vllm.executor.ray_gpu_executor import PlacementGroupSchedulingStrategy
 
-
 logger = init_logger(__name__)
 
 
@@ -36,7 +34,7 @@ class MsRayWorkerWrapper(RayWorkerWrapper):
 
 
 def ms_init_workers_ray(self, placement_group: "PlacementGroup",
-                      **ray_remote_kwargs):
+                        **ray_remote_kwargs):
     if (self.parallel_config.tensor_parallel_size == 1
             and self.parallel_config.pipeline_parallel_size == 1):
         # For single GPU case, we use a ray worker with constrained memory.
@@ -146,7 +144,7 @@ def ms_init_workers_ray(self, placement_group: "PlacementGroup",
             continue
         worker_node_and_gpu_ids.append(
             ray.get(worker.get_node_and_gpu_ids.remote()) \
-        ) # type: ignore
+            )  # type: ignore
 
     node_workers = defaultdict(list)  # node id -> list of worker ranks
     node_gpus = defaultdict(list)  # node id -> list of gpu ids
@@ -169,23 +167,23 @@ def ms_init_workers_ray(self, placement_group: "PlacementGroup",
 
     if n_nodes != n_ips:
         raise RuntimeError(
-            f"Every node should have a unique IP address. Got {n_nodes}"
-            f" nodes with node ids {list(node_workers.keys())} and "
-            f"{n_ips} unique IP addresses {all_ips}. Please check your"
+            "Every node should have a unique IP address. Got %s"
+            " nodes with node ids %s and "
+            "%s unique IP addresses %s. Please check your"
             " network configuration. If you set `VLLM_HOST_IP`"
             " environment variable, make sure it is unique for"
-            " each node.")
+            " each node." % (n_nodes, list(node_workers.keys()), n_ips, all_ips))
 
     # Set environment variables for the driver and workers.
     all_args_to_update_environment_variables = [({
-        "CUDA_VISIBLE_DEVICES":
-        ",".join(map(str, node_gpus[node_id])),
-        "VLLM_TRACE_FUNCTION":
-        str(envs.VLLM_TRACE_FUNCTION),
-        **({
-            "VLLM_ATTENTION_BACKEND": envs.VLLM_ATTENTION_BACKEND
-        } if envs.VLLM_ATTENTION_BACKEND is not None else {})
-    }, ) for (node_id, _) in worker_node_and_gpu_ids]
+                                                     "CUDA_VISIBLE_DEVICES":
+                                                         ",".join(map(str, node_gpus[node_id])),
+                                                     "VLLM_TRACE_FUNCTION":
+                                                         str(envs.VLLM_TRACE_FUNCTION),
+                                                     **({
+                                                            "VLLM_ATTENTION_BACKEND": envs.VLLM_ATTENTION_BACKEND
+                                                        } if envs.VLLM_ATTENTION_BACKEND is not None else {})
+                                                 },) for (node_id, _) in worker_node_and_gpu_ids]
 
     self._env_vars_for_all_workers = (
         all_args_to_update_environment_variables)
@@ -254,8 +252,8 @@ def ms_init_workers_ray(self, placement_group: "PlacementGroup",
 
 
 def initialize_ray_cluster(
-    parallel_config: ParallelConfig,
-    ray_address: Optional[str] = None,
+        parallel_config: ParallelConfig,
+        ray_address: Optional[str] = None,
 ):
     """Initialize the distributed cluster with Ray.
 
@@ -286,7 +284,7 @@ def initialize_ray_cluster(
                      num_gpus=parallel_config.world_size)
     else:
         ray.init(address=ray_address, ignore_reinit_error=True,
-                 runtime_env={"env_vars":{"RAY_EXPERIMENTAL_NOSET_ASCEND_RT_VISIBLE_DEVICES": "1"}})
+                 runtime_env={"env_vars": {"RAY_EXPERIMENTAL_NOSET_ASCEND_RT_VISIBLE_DEVICES": "1"}})
 
     if parallel_config.placement_group:
         # Placement group is already set.
@@ -303,17 +301,16 @@ def initialize_ray_cluster(
         for bundle in bundles:
             bundle_devices = bundle.get(device_str, 0)
             if bundle_devices > 1:
-                raise ValueError(
-                    "Placement group bundle cannot have more than 1 "
-                    f"{device_str}.")
+                raise ValueError("Placement group bundle cannot have more than 1 %s" % device_str)
             if bundle_devices:
                 device_bundles += 1
         if parallel_config.world_size > device_bundles:
             raise ValueError(
-                f"The number of required {device_str}s exceeds the total "
-                f"number of available {device_str}s in the placement group."
-                f"Required number of devices: {parallel_config.world_size}. "
-                f"Total number of devices: {device_bundles}.")
+                "The number of required %ss exceeds the total "
+                "number of available %ss in the placement group."
+                "Required number of devices: %s. "
+                "Total number of devices: %s."
+                % (device_str, device_str, parallel_config.world_size, device_bundles))
     else:
         num_devices_in_cluster = ray.cluster_resources().get(device_str, 0)
         # Log a warning message and delay resource allocation failure response.
@@ -337,13 +334,14 @@ def initialize_ray_cluster(
         current_node_resource = available_resources_per_node()[current_node_id]
         if current_node_resource.get(device_str, 0) < 1:
             raise ValueError(
-                f"Current node has no {device_str} available. "
-                f"{current_node_resource=}. vLLM engine cannot start without "
-                f"{device_str}. Make sure you have at least 1 {device_str} "
-                f"available in a node {current_node_id=} {current_ip=}.")
+                "Current node has no %s available. "
+                "%s. vLLM engine cannot start without "
+                "%s. Make sure you have at least 1 %s "
+                "available in a node %s %s."
+                % (device_str, current_node_resource, device_str, device_str, current_node_id, current_ip))
         # This way, at least bundle is required to be created in a current
         # node.
-        placement_group_specs[0][f"node:{current_ip}"] = 0.001
+        placement_group_specs[0]["node:%s" % current_ip] = 0.001
 
         # By default, Ray packs resources as much as possible.
         current_placement_group = ray.util.placement_group(
