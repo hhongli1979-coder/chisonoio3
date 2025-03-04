@@ -85,7 +85,8 @@ ENV USE_TF="FALSE"
 RUN git clone -b v0.6.6.post1 https://gitee.com/mirrors/vllm.git /workspace/vllm && \
     cd vllm && \
     VLLM_TARGET_DEVICE=empty pip install --no-cache-dir . && \
-    rm -rf /workspace/vllm
+    rm -rf /workspace/vllm && \
+    pip uninstall torch torch-npu torchvision -y
 
 RUN git clone https://openi.pcl.ac.cn/OpenI/MSAdapter.git /workspace/msadapter && \
     cd /workspace/msadapter && \
@@ -99,10 +100,8 @@ RUN cd /workspace/vllm_mindspore && \
     rm -rf /workspace/vllm_mindspore
 
 RUN wget -O mindspore-2.5.0-cp311-cp311-linux_aarch64.whl \
-https://repo.mindspore.cn/mindspore/mindspore/version/202503/20250303/br_infer_deepseek_os_20250303004707_705727d59236c8c197b25ad0e464c4908434d42f_newest/unified/aarch64/mindspore-2.5.0-cp311-cp311-linux_aarch64.whl && \
+https://repo.mindspore.cn/mindspore/mindspore/version/202503/20250309/br_infer_deepseek_os_20250309004532_4011166933d7e6230601ac1ad07bfe1a8329541d/unified/aarch64/ && \
 pip install --no-cache-dir mindspore-2.5.0-cp311-cp311-linux_aarch64.whl && \
 rm -f mindspore-2.5.0-cp311-cp311-linux_aarch64.whl
-
-RUN pip uninstall torch torch-npu torchvision -y
 
 CMD ["bash"]
