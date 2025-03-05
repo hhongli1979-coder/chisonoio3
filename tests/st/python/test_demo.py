@@ -28,6 +28,7 @@ class TestDemo:
         """
         test case aaa
         """
+        import os; os.environ['USE_TF'] = 'FALSE'; os.environ['USE_TORCH'] = 'FALSE'; 
         import vllm_mindspore # Add this line on the top of script.
         from vllm import LLM, SamplingParams
 
