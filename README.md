@@ -38,6 +38,12 @@ pip install .
 
 ```
 
+#### Installation from script
+
+```shell
+bash install.sh clean
+```
+
 #### Set up using Docker
 
 ##### Pre-built images
