@@ -29,6 +29,7 @@ from vllm_mindspore.model_executor.layers.sampler import Sampler
 from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
 # from vllm_mindspore.model_executor.utils import set_random_seed
 from vllm_mindspore.sequence import SamplingParams, SequenceData, SequenceGroupMetadata
+from mindspore import mint
 
 VOCAB_SIZE = 32000
 RANDOM_SEEDS = list(range(128))
