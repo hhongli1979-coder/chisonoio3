@@ -28,6 +28,7 @@ class TestDemo:
         """
         test case aaa
         """
+        import vllm_mindspore # Add this line on the top of script.
         from vllm import LLM, SamplingParams
 
         # Sample prompts.
