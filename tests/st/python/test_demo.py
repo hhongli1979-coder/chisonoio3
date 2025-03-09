@@ -24,10 +24,11 @@ class TestDemo:
     @pytest.mark.level0
     @pytest.mark.platform_arm_ascend910b_training
     @pytest.mark.env_single
-    def test_aaa(self):
+    def test_base_demo_inference(self):
         """
-        test case aaa
+        test case test_base_demo_inference
         """
+        import vllm_mindspore # Add this line on the top of script.
         from vllm import LLM, SamplingParams
 
         # Sample prompts.
