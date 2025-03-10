@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -7,7 +5,7 @@
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-# http://www.apache.org/licenses/LICENSE-2.0
+#    http://www.apache.org/licenses/LICENSE-2.0
 #
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
@@ -15,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""utils"""
 
 from typing import List, Tuple
 
@@ -31,14 +30,17 @@ class PPMissingLayer(ms.nn.Cell):
     A placeholder layer for missing layers in a pipeline parallel model.
     """
 
+    # pylint: disable=W0613
     def __init__(self, *args, **kwargs):
         super().__init__()
 
     def construct(self, inputs):
+        """construct"""
         return inputs
 
 
 def maybe_offload_to_cpu(module):
+    """maybe_offload_to_cpu"""
     # TODO: support
     return module
 
@@ -78,11 +80,9 @@ def extract_layer_index(layer_name: str) -> int:
     return int_vals[0]
 
 
-def make_layers(
-    num_hidden_layers: int,
-    layer_fn,
-    prefix: str,
-) -> Tuple[int, int, ms.nn.CellList]:
+def make_layers(num_hidden_layers: int,
+                layer_fn,
+                prefix: str) -> Tuple[int, int, ms.nn.CellList]:
     """Make a list of layers with the given layer function, taking
     pipeline parallelism into account.
     """
@@ -104,12 +104,13 @@ def make_layers(
 
 
 def make_empty_intermediate_tensors_factory(keys: List[str], hidden_size: int):
+    """make_empty_intermediate_tensors_factory"""
 
-    def make_empty_intermediate_tensors(
-        batch_size: int,
-        dtype,
-        device,
-    ) -> IntermediateTensors:
+    # pylint: disable=W0613
+    def make_empty_intermediate_tensors(batch_size: int,
+                                        dtype,
+                                        device) -> IntermediateTensors:
+        """make_empty_intermediate_tensors"""
         dtype = get_valid_dtype(dtype)
         return IntermediateTensors(
             {key: mint.zeros((batch_size, hidden_size), dtype=dtype) for key in keys}

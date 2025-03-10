@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -7,7 +5,7 @@
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-# http://www.apache.org/licenses/LICENSE-2.0
+#    http://www.apache.org/licenses/LICENSE-2.0
 #
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
@@ -21,8 +19,6 @@ from typing import List
 
 from vllm.logger import init_logger
 
-logger = init_logger(__name__)
-
 from vllm_mindspore.utils import (
     MsKVCache,
     get_valid_dtype,
@@ -32,19 +28,21 @@ from vllm_mindspore.utils import (
 import mindspore as ms
 from mindspore import mutable
 
+logger = init_logger(__name__)
 
+
+# pylint: disable=W0613
 def create_block(shape, dtype, name=None, device=None):
+    """create_block"""
     from mindspore.ops.function.array_func import empty as empty_tensor
 
     blocks = empty_tensor(*shape, dtype=dtype, device=device)
     return blocks
 
 
-def ms_allocate_kv_cache(
-    self,
-    num_blocks: int,
-    device: str,
-) -> List[MsKVCache]:
+def ms_allocate_kv_cache(self,
+                         num_blocks: int,
+                         device: str) -> List[MsKVCache]:
     """Allocates KV cache on the specified device."""
     kv_cache_shape = self.attn_backend.get_kv_cache_shape(
         num_blocks, self.block_size, self.num_kv_heads, self.head_size
@@ -53,11 +51,10 @@ def ms_allocate_kv_cache(
 
     self.dtype = get_valid_dtype(self.dtype)
 
-    # TODO(tronzhang): A shape with (2, ...) for a kv tensor cannot support in mindspore's tensor and block operation, so split it to two tensor.
     for _ in range(self.num_attention_layers):
         device_type = "CPU" if device == "cpu" else "Ascend"
         current_cache = []
-        for i in range(kv_cache_shape[0]):
+        for _ in range(kv_cache_shape[0]):
             cache_blocks = create_block(
                 kv_cache_shape[1:], self.dtype, device=device_type
             )
@@ -67,6 +64,7 @@ def ms_allocate_kv_cache(
 
 
 def ms_swap_in(self, src_to_dst: ms.Tensor) -> None:
+    """ms_swap_in"""
     for i in range(self.num_attention_layers):
         self.attn_backend.swap_blocks(
             self.cpu_cache[i], self.gpu_cache[i], src_to_dst, False
@@ -74,20 +72,19 @@ def ms_swap_in(self, src_to_dst: ms.Tensor) -> None:
 
 
 def ms_swap_out(self, src_to_dst: ms.Tensor) -> None:
+    """ms_swap_out"""
     for i in range(self.num_attention_layers):
         self.attn_backend.swap_blocks(
             self.gpu_cache[i], self.cpu_cache[i], src_to_dst, True
         )
 
 
-def cache_engine_init(
-    self,
-    cache_config,
-    model_config,
-    parallel_config,
-    device_config,
-) -> None:
-
+def cache_engine_init(self,
+                      cache_config,
+                      model_config,
+                      parallel_config,
+                      device_config) -> None:
+    """cache_engine_init"""
     from vllm.utils import STR_DTYPE_TO_TORCH_DTYPE, LayerBlockType
     from vllm.attention import get_attn_backend
 
@@ -115,11 +112,11 @@ def cache_engine_init(
         self.dtype = model_config.dtype
     else:
         self.dtype = STR_DTYPE_TO_TORCH_DTYPE[cache_config.cache_dtype]
-
+    # pylint: disable=R1703
     if (
-        is_mindformers_model_backend()
-        and hasattr(model_config.hf_text_config, "model_type")
-        and (model_config.hf_text_config.model_type in ("deepseek_v3",))
+            is_mindformers_model_backend()
+            and hasattr(model_config.hf_text_config, "model_type")
+            and (model_config.hf_text_config.model_type in ("deepseek_v3",))
     ):
         is_mla = True
     else:
@@ -136,7 +133,9 @@ def cache_engine_init(
     )
 
     # Initialize the cache.
+    # pylint: disable=W0212
     self.gpu_cache = self._allocate_kv_cache(
         self.num_gpu_blocks, self.device_config.device_type
     )
+    # pylint: disable=W0212
     self.cpu_cache = self._allocate_kv_cache(self.num_cpu_blocks, "cpu")

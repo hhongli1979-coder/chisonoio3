@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -7,7 +5,7 @@
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-# http://www.apache.org/licenses/LICENSE-2.0
+#    http://www.apache.org/licenses/LICENSE-2.0
 #
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
@@ -31,8 +29,6 @@ if HAS_TRITON:
 # Should be the same as PARTITION_SIZE in `paged_attention_v2_launcher`.
 _PARTITION_SIZE = 512
 
-# TODO(tronzhang): delete all not work codes.
-
 
 @dataclass
 class PagedAttentionMetadata:
@@ -53,26 +49,28 @@ class PagedAttentionMetadata:
 
 
 class PagedAttention:
+    """
+    Class PagedAttention
+    """
 
     @staticmethod
     def get_supported_head_sizes() -> List[int]:
+        """get supported head sizes"""
         return [32, 64, 80, 96, 112, 120, 128, 192, 256]
 
     @staticmethod
-    def get_kv_cache_shape(
-        num_blocks: int,
-        block_size: int,
-        num_kv_heads: int,
-        head_size: int,
-    ) -> Tuple[int, ...]:
+    def get_kv_cache_shape(num_blocks: int,
+                           block_size: int,
+                           num_kv_heads: int,
+                           head_size: int) -> Tuple[int, ...]:
+        """get kv cache shape"""
         return (2, num_blocks, block_size * num_kv_heads * head_size)
 
     @staticmethod
-    def split_kv_cache(
-        kv_cache: torch.Tensor,
-        num_kv_heads: int,
-        head_size: int,
-    ) -> Tuple[torch.Tensor, torch.Tensor]:
+    def split_kv_cache(kv_cache: torch.Tensor,
+                       num_kv_heads: int,
+                       head_size: int) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Split kv cache"""
         x = 16 // kv_cache.element_size()
         num_blocks = kv_cache.shape[1]
 
@@ -83,16 +81,15 @@ class PagedAttention:
         return key_cache, value_cache
 
     @staticmethod
-    def write_to_paged_cache(
-        key: torch.Tensor,
-        value: torch.Tensor,
-        key_cache: torch.Tensor,
-        value_cache: torch.Tensor,
-        slot_mapping: torch.Tensor,
-        kv_cache_dtype: str,
-        k_scale: float,
-        v_scale: float,
-    ) -> None:
+    def write_to_paged_cache(key: torch.Tensor,
+                             value: torch.Tensor,
+                             key_cache: torch.Tensor,
+                             value_cache: torch.Tensor,
+                             slot_mapping: torch.Tensor,
+                             kv_cache_dtype: str,
+                             k_scale: float,
+                             v_scale: float) -> None:
+        """Write to paged cache"""
         ops.reshape_and_cache(
             key,
             value,
@@ -105,34 +102,29 @@ class PagedAttention:
         )
 
     @staticmethod
-    def forward_decode(
-        query: torch.Tensor,
-        key_cache: torch.Tensor,
-        value_cache: torch.Tensor,
-        block_tables: torch.Tensor,
-        seq_lens: torch.Tensor,
-        max_seq_len: int,
-        kv_cache_dtype: str,
-        num_kv_heads: int,
-        scale: float,
-        alibi_slopes: Optional[torch.Tensor],
-        k_scale: float,
-        v_scale: float,
-        tp_rank: int = 0,
-        blocksparse_local_blocks: int = 0,
-        blocksparse_vert_stride: int = 0,
-        blocksparse_block_size: int = 64,
-        blocksparse_head_sliding_step: int = 0,
-    ) -> torch.Tensor:
+    def forward_decode(query: torch.Tensor,
+                       key_cache: torch.Tensor,
+                       value_cache: torch.Tensor,
+                       block_tables: torch.Tensor,
+                       seq_lens: torch.Tensor,
+                       max_seq_len: int,
+                       kv_cache_dtype: str,
+                       num_kv_heads: int,
+                       scale: float,
+                       alibi_slopes: Optional[torch.Tensor],
+                       k_scale: float,
+                       v_scale: float,
+                       tp_rank: int = 0,
+                       blocksparse_local_blocks: int = 0,
+                       blocksparse_vert_stride: int = 0,
+                       blocksparse_block_size: int = 64,
+                       blocksparse_head_sliding_step: int = 0) -> torch.Tensor:
+        """Forward decode"""
         if blocksparse_vert_stride is not None and blocksparse_vert_stride > 1:
             # use blocksparse paged attention
             block_size = value_cache.size(-1)
-            assert (
-                blocksparse_block_size > 0 and blocksparse_block_size % block_size == 0
-            ), (
-                f"{blocksparse_block_size=} needs to be a multiple of"
-                f"{block_size=} used in block_tables."
-            )
+            assert blocksparse_block_size > 0 and blocksparse_block_size % block_size == 0, (
+                "%s needs to be a multiple of %s used in block_tables." % (blocksparse_block_size, block_size))
 
         output = torch.empty_like(query)
         block_size = value_cache.shape[3]
@@ -145,9 +137,7 @@ class PagedAttention:
         # to parallelize.
         # TODO(woosuk): Tune this heuristic.
         # For context len > 8192, use V2 kernel to avoid shared memory shortage.
-        use_v1 = max_seq_len <= 8192 and (
-            max_num_partitions == 1 or num_seqs * num_heads > 512
-        )
+        use_v1 = max_seq_len <= 8192 and (max_num_partitions == 1 or num_seqs * num_heads > 512)
 
         if use_v1:
             # Run PagedAttention V1.
@@ -213,23 +203,22 @@ class PagedAttention:
         return output
 
     @staticmethod
-    def forward_prefix(
-        query: torch.Tensor,
-        key: torch.Tensor,
-        value: torch.Tensor,
-        kv_cache_dtype: str,
-        key_cache: torch.Tensor,
-        value_cache: torch.Tensor,
-        block_tables: torch.Tensor,
-        query_start_loc: torch.Tensor,
-        seq_lens_tensor: torch.Tensor,
-        context_lens: torch.Tensor,
-        max_query_len: int,
-        alibi_slopes: Optional[torch.Tensor],
-        sliding_window: Optional[int],
-        k_scale: float,
-        v_scale: float,
-    ) -> torch.Tensor:
+    def forward_prefix(query: torch.Tensor,
+                       key: torch.Tensor,
+                       value: torch.Tensor,
+                       kv_cache_dtype: str,
+                       key_cache: torch.Tensor,
+                       value_cache: torch.Tensor,
+                       block_tables: torch.Tensor,
+                       query_start_loc: torch.Tensor,
+                       seq_lens_tensor: torch.Tensor,
+                       context_lens: torch.Tensor,
+                       max_query_len: int,
+                       alibi_slopes: Optional[torch.Tensor],
+                       sliding_window: Optional[int],
+                       k_scale: float,
+                       v_scale: float) -> torch.Tensor:
+        """Forward prefix"""
         output = torch.empty_like(query)
         context_attention_fwd(
             query,
@@ -253,11 +242,10 @@ class PagedAttention:
         return output
 
     @staticmethod
-    def swap_blocks(
-        src_kv_cache: torch.Tensor,
-        dst_kv_cache: torch.Tensor,
-        src_to_dst: torch.Tensor,
-    ) -> None:
+    def swap_blocks(src_kv_cache: torch.Tensor,
+                    dst_kv_cache: torch.Tensor,
+                    src_to_dst: torch.Tensor) -> None:
+        """Swap blocks"""
         src_key_cache = src_kv_cache[0]
         dst_key_cache = dst_kv_cache[0]
         ops.swap_blocks(src_key_cache, dst_key_cache, src_to_dst)
@@ -267,10 +255,9 @@ class PagedAttention:
         ops.swap_blocks(src_value_cache, dst_value_cache, src_to_dst)
 
     @staticmethod
-    def copy_blocks(
-        kv_caches: List[torch.Tensor],
-        src_to_dists: torch.Tensor,
-    ) -> None:
+    def copy_blocks(kv_caches: List[torch.Tensor],
+                    src_to_dists: torch.Tensor) -> None:
+        """Copy blocks"""
         key_caches = [kv_cache[0] for kv_cache in kv_caches]
         value_caches = [kv_cache[1] for kv_cache in kv_caches]
         ops.copy_blocks(key_caches, value_caches, src_to_dists)

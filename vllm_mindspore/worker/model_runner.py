@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -7,7 +5,7 @@
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-# http://www.apache.org/licenses/LICENSE-2.0
+#    http://www.apache.org/licenses/LICENSE-2.0
 #
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
@@ -15,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""model_runner"""
 
 from typing import List
 
@@ -26,22 +25,22 @@ from vllm.sampling_params import SamplingParams
 from vllm.sequence import SequenceGroupMetadata
 from vllm_mindspore.utils import STR_DTYPE_TO_TENSOR_DTYPE
 
-from mindspore.common import dtype as mstype
-from mindspore import mutable, Tensor
+from mindspore import mutable
 
 logger = init_logger(__name__)
 
 LORA_WARMUP_RANK = 8
 
 
-def _get_cuda_graph_pad_size(
-    self, num_seqs: int, max_decode_seq_len: int, max_encoder_seq_len: int = 0
-) -> int:
-    # No need to use cuda graph for mindspore.
+# pylint: disable=W0613
+def _get_cuda_graph_pad_size(self, num_seqs: int, max_decode_seq_len: int, max_encoder_seq_len: int = 0) -> int:
+    """No need to use cuda graph for mindspore."""
     return -1
 
 
+# pylint: disable=R1711
 def profile_run(self) -> None:
+    """profile_run"""
     # Enable top-k sampling to reflect the accurate memory usage.
     sampling_params = SamplingParams(top_p=0.99, top_k=self.vocab_size - 1)
     max_num_batched_tokens = self.scheduler_config.max_num_batched_tokens
@@ -128,7 +127,6 @@ def profile_run(self) -> None:
     # multiplying the list, to avoid Dynamo from treating them as
     # tensor aliasing.
 
-    # TODO(tronzhang): MindSpore's tensor view is limit now, delete this whole funtion patching latter.
     kv_cache_dtype = self.model_config.dtype if self.cache_config.cache_dtype == "auto" \
         else self.cache_config.cache_dtype
     kv_cache_dtype = STR_DTYPE_TO_TENSOR_DTYPE[kv_cache_dtype]

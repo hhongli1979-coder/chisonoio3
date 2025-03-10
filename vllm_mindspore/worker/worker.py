@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -7,7 +5,7 @@
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-# http://www.apache.org/licenses/LICENSE-2.0
+#    http://www.apache.org/licenses/LICENSE-2.0
 #
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
@@ -20,30 +18,21 @@
 import gc
 import os
 import math
-from typing import Tuple, Optional
+from typing import Tuple
 
 import torch
 
-from vllm.config import VllmConfig
-from vllm.distributed import (
-    ensure_kv_transfer_initialized,
-    ensure_model_parallel_initialized,
-    init_distributed_environment,
-    set_custom_all_reduce,
-)
-
 from vllm.logger import init_logger
 
-from vllm_mindspore.utils import is_mindformers_model_backend
 from vllm.model_executor import set_random_seed
 from vllm.sequence import SequenceGroupMetadata
 from vllm.sampling_params import SamplingParams
-
 
 logger = init_logger(__name__)
 
 
 def _prepare_input_for_warmup(model_config, model_runner, cache_engine, is_prefill):
+    """_prepare_input_for_warmup"""
     bs = 1
     seq_len = model_config.max_seq_len_to_capture if is_prefill else 1
     dummy_data = model_runner.input_registry.dummy_data_for_profiling(model_config, seq_len, model_runner.mm_registry)
@@ -67,7 +56,7 @@ def _prepare_input_for_warmup(model_config, model_runner, cache_engine, is_prefi
 
 
 def _warm_up_model(self) -> None:
-    # cache_engine is a list with length equal to the size of pipeline-parallel, and only pp=1 is supported.
+    """cache_engine is a list with length equal to the size of pipeline-parallel, and only pp=1 is supported."""
     kv_cache = self.cache_engine[0].gpu_cache
 
     # warmup for prefill
@@ -89,10 +78,10 @@ def determine_num_available_blocks(self) -> Tuple[int, int]:
     KV blocks may be allocated without OOMs.
 
     The engine will first conduct a profiling of the existing memory usage.
-    Then, it calculate the maximum possible number of GPU and CPU blocks
+    Then, it calculates the maximum possible number of GPU and CPU blocks
     that can be allocated with the remaining free memory.
 
-    .. tip::
+    tip::
         You may limit the usage of GPU memory
         by adjusting the `gpu_memory_utilization` parameter.
     """
@@ -112,20 +101,16 @@ def determine_num_available_blocks(self) -> Tuple[int, int]:
         # Execute a forward pass with dummy inputs to profile the memory usage
         # of the model.
         _, total_gpu_memory = torch.cuda.mem_get_info()
-        with memory_profiling(
-            baseline_memory_in_bytes=total_gpu_memory - self.init_gpu_memory,
-            weights_memory_in_bytes=self.model_runner.model_memory_usage,
-        ) as result:
+        with memory_profiling(baseline_memory_in_bytes=total_gpu_memory - self.init_gpu_memory,
+                              weights_memory_in_bytes=self.model_runner.model_memory_usage) as result:
             self.model_runner.profile_run()
             torch.cuda.synchronize()
-
+        # pylint: disable=W0212
         self._assert_memory_footprint_increased_during_profiling()
 
         memory_use_for_model_run = result.non_kv_cache_memory_in_bytes
 
-    memory_for_current_instance = (
-        total_gpu_memory * self.cache_config.gpu_memory_utilization
-    )
+    memory_for_current_instance = total_gpu_memory * self.cache_config.gpu_memory_utilization
     available_kv_cache_memory = memory_for_current_instance - memory_use_for_model_run
 
     # Calculate the number of blocks that can be allocated with the

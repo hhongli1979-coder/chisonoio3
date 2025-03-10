@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -7,7 +5,7 @@
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-# http://www.apache.org/licenses/LICENSE-2.0
+#    http://www.apache.org/licenses/LICENSE-2.0
 #
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
@@ -15,15 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""Llama model"""
 
 from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Set, Tuple, Type, Union
 
-if TYPE_CHECKING:
-    from transformers import LlamaConfig
-else:
-    LlamaConfig = None
-
 from vllm.distributed import get_pp_group, get_tensor_model_parallel_world_size
+from vllm.sequence import IntermediateTensors
+from vllm.model_executor.models.interfaces import SupportsPP
 
 from vllm_mindspore.model_executor.layers.linear import (
     MergedColumnParallelLinear,
@@ -49,15 +45,16 @@ from vllm_mindspore.model_executor.layers.sampler import get_sampler, SamplerOut
 from vllm_mindspore.model_executor.layers.layernorm import RMSNorm
 from vllm_mindspore.model_executor.layers.rotary_embedding import get_rope
 from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
-
 from vllm_mindspore.model_executor.models.model_base import MsModelBase
-
-from vllm.sequence import IntermediateTensors
-from vllm.attention import AttentionMetadata
-from vllm.model_executor.models.interfaces import SupportsPP
 
 from mindspore import Tensor, mint, jit, nn
 from mindspore import dtype as mstype
+
+# pylint: disable=C0103
+if TYPE_CHECKING:
+    from transformers import LlamaConfig
+else:
+    LlamaConfig = None
 
 
 def default_weight_loader(param, loaded_weight) -> None:
@@ -65,15 +62,15 @@ def default_weight_loader(param, loaded_weight) -> None:
 
 
 class LlamaMLP(nn.Cell):
-    def __init__(
-        self,
-        hidden_size: int,
-        intermediate_size: int,
-        hidden_act: str,
-        quant_config=None,
-        bias: bool = False,
-        prefix: str = "",
-    ) -> None:
+    """LlamaMLP"""
+
+    def __init__(self,
+                 hidden_size: int,
+                 intermediate_size: int,
+                 hidden_act: str,
+                 quant_config=None,
+                 bias: bool = False,
+                 prefix: str = "") -> None:
         super().__init__()
         self.gate_up_proj = MergedColumnParallelLinear(
             input_size=hidden_size,
@@ -105,20 +102,20 @@ class LlamaMLP(nn.Cell):
 
 
 class LlamaAttention(nn.Cell):
-    def __init__(
-        self,
-        config: LlamaConfig,
-        hidden_size: int,
-        num_heads: int,
-        num_kv_heads: int,
-        rope_theta: float = 10000,
-        rope_scaling: Optional[Dict[str, Any]] = None,
-        max_position_embeddings: int = 8192,
-        quant_config=None,
-        bias: bool = False,
-        cache_config=None,
-        prefix: str = "",
-    ) -> None:
+    """LlamaAttention"""
+
+    def __init__(self,
+                 config: LlamaConfig,
+                 hidden_size: int,
+                 num_heads: int,
+                 num_kv_heads: int,
+                 rope_theta: float = 10000,
+                 rope_scaling: Optional[Dict[str, Any]] = None,
+                 max_position_embeddings: int = 8192,
+                 quant_config=None,
+                 bias: bool = False,
+                 cache_config=None,
+                 prefix: str = "") -> None:
         super().__init__()
         layer_idx = extract_layer_index(prefix)
         self.hidden_size = hidden_size
@@ -137,12 +134,10 @@ class LlamaAttention(nn.Cell):
             assert tp_size % self.total_num_kv_heads == 0
         self.num_kv_heads = max(1, self.total_num_kv_heads // tp_size)
         # MistralConfig has an optional head_dim introduced by Mistral-Nemo
-        self.head_dim = getattr(
-            config, "head_dim", self.hidden_size // self.total_num_heads
-        )
+        self.head_dim = getattr(config, "head_dim", self.hidden_size // self.total_num_heads)
         self.q_size = self.num_heads * self.head_dim
         self.kv_size = self.num_kv_heads * self.head_dim
-        self.scaling = self.head_dim**-0.5
+        self.scaling = self.head_dim ** -0.5
         self.rope_theta = rope_theta
         self.max_position_embeddings = max_position_embeddings
 
@@ -200,19 +195,18 @@ class LlamaAttention(nn.Cell):
         self.attn_mask = mint.triu(mint.ones(size=(128, 128), dtype=mstype.float16), 1) * -10000.0
 
     @jit
-    def construct(
-        self,
-        positions: Tensor,
-        hidden_states: Tensor,
-        kv_cache: Tuple[Tensor, Tensor],
-        # attn_metadata: AttentionMetadata,
-        num_prefill_tokens: int,
-        num_decode_tokens: int,
-        slot_mapping: Tensor,
-        batch_valid_length: Tuple[int],
-        context_lens: Tensor,
-        block_tables: Tensor,
-    ) -> Tensor:
+    def construct(self,
+                  positions: Tensor,
+                  hidden_states: Tensor,
+                  kv_cache: Tuple[Tensor, Tensor],
+                  # attn_metadata: AttentionMetadata,
+                  num_prefill_tokens: int,
+                  num_decode_tokens: int,
+                  slot_mapping: Tensor,
+                  batch_valid_length: Tuple[int],
+                  context_lens: Tensor,
+                  block_tables: Tensor) -> Tensor:
+        """construct"""
         qkv, _ = self.qkv_proj(hidden_states)
         q, k, v = mint.split(qkv, (self.q_size, self.kv_size, self.kv_size), -1)
         q, k = self.rotary_emb(positions, q, k, context_lens, num_prefill_tokens)
@@ -223,36 +217,30 @@ class LlamaAttention(nn.Cell):
 
 
 class LlamaDecoderLayer(nn.Cell):
-    def __init__(
-        self,
-        config: LlamaConfig,
-        cache_config=None,
-        quant_config=None,
-        prefix: str = "",
-    ):
+    """LlamaDecoder"""
+
+    def __init__(self,
+                 config: LlamaConfig,
+                 cache_config=None,
+                 quant_config=None,
+                 prefix: str = ""):
         super().__init__()
         self.hidden_size = config.hidden_size
         rope_theta = getattr(config, "rope_theta", 10000)
         rope_scaling = getattr(config, "rope_scaling", None)
         if rope_scaling is not None and getattr(
-            config, "original_max_position_embeddings", None
+                config, "original_max_position_embeddings", None
         ):
-            rope_scaling["original_max_position_embeddings"] = (
-                config.original_max_position_embeddings
-            )
+            rope_scaling["original_max_position_embeddings"] = config.original_max_position_embeddings
         max_position_embeddings = getattr(config, "max_position_embeddings", 8192)
         # Support abacusai/Smaug-72B-v0.1 with attention_bias
         # Support internlm/internlm-7b with bias
-        attention_bias = getattr(config, "attention_bias", False) or getattr(
-            config, "bias", False
-        )
+        attention_bias = getattr(config, "attention_bias", False) or getattr(config, "bias", False)
         self.self_attn = LlamaAttention(
             config=config,
             hidden_size=self.hidden_size,
             num_heads=config.num_attention_heads,
-            num_kv_heads=getattr(
-                config, "num_key_value_heads", config.num_attention_heads
-            ),
+            num_kv_heads=getattr(config, "num_key_value_heads", config.num_attention_heads),
             rope_theta=rope_theta,
             rope_scaling=rope_scaling,
             max_position_embeddings=max_position_embeddings,
@@ -270,25 +258,22 @@ class LlamaDecoderLayer(nn.Cell):
             prefix=f"{prefix}.mlp",
         )
         self.input_layernorm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps)
-        self.post_attention_layernorm = RMSNorm(
-            config.hidden_size, eps=config.rms_norm_eps
-        )
+        self.post_attention_layernorm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps)
 
     @jit
-    def construct(
-        self,
-        positions: Tensor,
-        hidden_states: Tensor,
-        kv_cache: Tuple[Tensor, Tensor],
-        # attn_metadata: AttentionMetadata,
-        num_prefill_tokens: int,
-        num_decode_tokens: int,
-        slot_mapping: Tensor,
-        batch_valid_length: Tuple[int],
-        context_lens: Tensor,
-        block_tables: Tensor,
-        residual: Optional[Tensor],
-    ) -> Tuple[Tensor, Tensor]:
+    def construct(self,
+                  positions: Tensor,
+                  hidden_states: Tensor,
+                  kv_cache: Tuple[Tensor, Tensor],
+                  # attn_metadata: AttentionMetadata,
+                  num_prefill_tokens: int,
+                  num_decode_tokens: int,
+                  slot_mapping: Tensor,
+                  batch_valid_length: Tuple[int],
+                  context_lens: Tensor,
+                  block_tables: Tensor,
+                  residual: Optional[Tensor]) -> Tuple[Tensor, Tensor]:
+        """construct"""
         # Self Attention
         if residual is None:
             residual = hidden_states
@@ -315,16 +300,15 @@ class LlamaDecoderLayer(nn.Cell):
 
 
 class LlamaModel(nn.Cell):
+    """LlamaModel"""
     SUPPORT_LORA = False
     SUPPORT_PP = False
 
-    def __init__(
-        self,
-        *,
-        vllm_config,
-        prefix: str = "",
-        layer_type: Type[LlamaDecoderLayer] = LlamaDecoderLayer,
-    ):
+    def __init__(self,
+                 *,
+                 vllm_config,
+                 prefix: str = "",
+                 layer_type: Type[LlamaDecoderLayer] = LlamaDecoderLayer):
         super().__init__()
         config = vllm_config
         self.config = config
@@ -340,9 +324,7 @@ class LlamaModel(nn.Cell):
         quant_config = None
         cache_config = None
 
-        if get_pp_group().is_first_rank or (
-            config.tie_word_embeddings and get_pp_group().is_last_rank
-        ):
+        if get_pp_group().is_first_rank or (config.tie_word_embeddings and get_pp_group().is_last_rank):
             self.embed_tokens = VocabParallelEmbedding(
                 self.vocab_size,
                 config.hidden_size,
@@ -376,21 +358,20 @@ class LlamaModel(nn.Cell):
         return self.embed_tokens(input_ids)
 
     @jit
-    def construct(
-        self,
-        input_ids: Optional[Tensor],
-        positions: Tensor,
-        kv_caches: List[Tuple[Tensor, Tensor]],
-        # attn_metadata: AttentionMetadata,
-        num_prefill_tokens: int,
-        num_decode_tokens: int,
-        slot_mapping: Tensor,
-        batch_valid_length: Tuple[int],
-        context_lens: Tensor,
-        block_tables: Tensor,
-        intermediate_tensors: Optional[IntermediateTensors] = None,
-        inputs_embeds: Optional[Tensor] = None,
-    ) -> Union[Tensor, IntermediateTensors]:
+    def construct(self,
+                  input_ids: Optional[Tensor],
+                  positions: Tensor,
+                  kv_caches: List[Tuple[Tensor, Tensor]],
+                  # attn_metadata: AttentionMetadata,
+                  num_prefill_tokens: int,
+                  num_decode_tokens: int,
+                  slot_mapping: Tensor,
+                  batch_valid_length: Tuple[int],
+                  context_lens: Tensor,
+                  block_tables: Tensor,
+                  intermediate_tensors: Optional[IntermediateTensors] = None,
+                  inputs_embeds: Optional[Tensor] = None) -> Union[Tensor, IntermediateTensors]:
+        """construct"""
         if get_pp_group().is_first_rank:
             if inputs_embeds is not None:
                 hidden_states = inputs_embeds
@@ -426,6 +407,7 @@ class LlamaModel(nn.Cell):
         return hidden_states
 
     def load_weights(self, weights: Iterable[Tuple[str, Tensor]], params_dict):
+        """load_weights"""
         loaded_params: Set[str] = set()
         stacked_params_mapping = [
             # (param_name, shard_name, shard_id)
@@ -457,9 +439,7 @@ class LlamaModel(nn.Cell):
             else:
                 if name in params_dict:
                     param = params_dict[name]
-                    weight_loader = getattr(
-                        param, "weight_loader", default_weight_loader
-                    )
+                    weight_loader = getattr(param, "weight_loader", default_weight_loader)
                     weight_loader(param, loaded_weight)
                     loaded_params.add(name)
 
@@ -467,6 +447,8 @@ class LlamaModel(nn.Cell):
 
 
 class LlamaForCausalLM(MsModelBase, SupportsPP):
+    """LlamaForCausalLM"""
+
     def __init__(self, vllm_config, prefix: str = ""):
         super().__init__(vllm_config=vllm_config, prefix=prefix)
 
@@ -505,9 +487,7 @@ class LlamaForCausalLM(MsModelBase, SupportsPP):
         else:
             self.lm_head = PPMissingLayer()
 
-        self.make_empty_intermediate_tensors = (
-            self.model.make_empty_intermediate_tensors
-        )
+        self.make_empty_intermediate_tensors = self.model.make_empty_intermediate_tensors
 
         self.set_modules({"model": self.model, "lm_head": self.lm_head})
 
@@ -516,15 +496,14 @@ class LlamaForCausalLM(MsModelBase, SupportsPP):
     def tie_lmhead_weights(self):
         self.lm_head = self.lm_head.tie_weights(self.model.embed_tokens)
 
-    def forward(
-        self,
-        input_ids,
-        positions,
-        kv_caches,
-        attn_metadata,
-        intermediate_tensors=None,
-        inputs_embeds=None,
-    ):
+    def forward(self,
+                input_ids,
+                positions,
+                kv_caches,
+                attn_metadata,
+                intermediate_tensors=None,
+                inputs_embeds=None):
+        """forward"""
         if attn_metadata.num_prefill_tokens > 0:
             input_ids = input_ids.expand_dims(0)
         if attn_metadata.num_decode_tokens > 0:
@@ -542,19 +521,18 @@ class LlamaForCausalLM(MsModelBase, SupportsPP):
         return model_output
 
     def load_weights(self, weights: Iterable[Tuple[str, Tensor]]) -> Set[str]:
+        """load_weights"""
         params_dict = self.get_params_dict()
         self.model.load_weights(weights, params_dict)
 
-    def sample(
-        self, logits: Tensor, sampling_metadata: SamplingMetadata
-    ) -> Optional[SamplerOutput]:
+    def sample(self, logits: Tensor, sampling_metadata: SamplingMetadata) -> Optional[SamplerOutput]:
+        """sample"""
         next_tokens = self.sampler(logits, sampling_metadata)
         return next_tokens
 
-    def compute_logits(
-        self,
-        hidden_states: Tensor,
-        sampling_metadata: SamplingMetadata,
-    ) -> Optional[Tensor]:
+    def compute_logits(self,
+                       hidden_states: Tensor,
+                       sampling_metadata: SamplingMetadata) -> Optional[Tensor]:
+        """compute_logits"""
         logits = self.logits_processor(self.lm_head, hidden_states, sampling_metadata)
         return logits

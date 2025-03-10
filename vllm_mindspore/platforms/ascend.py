@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -7,7 +5,7 @@
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-# http://www.apache.org/licenses/LICENSE-2.0
+#    http://www.apache.org/licenses/LICENSE-2.0
 #
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
@@ -16,16 +14,17 @@
 # limitations under the License.
 # ============================================================================
 """Ascend platform."""
-
+import os
 from typing import TYPE_CHECKING, Optional
 
 import torch
-import os
+
 import mindspore as ms
 
 from vllm.platforms.interface import DeviceCapability, Platform, PlatformEnum, _Backend
 from vllm.logger import init_logger
 
+# pylint: disable=C0103
 if TYPE_CHECKING:
     from vllm.config import VllmConfig
 else:
@@ -35,21 +34,22 @@ logger = init_logger(__name__)
 
 
 class AscendPlatform(Platform):
+    """AscendPlatform"""
     _enum = PlatformEnum.CUDA
     device_name: str = "cuda"
     device_type: str = "cuda"
     dispatch_key: str = "CUDA"
 
+    # pylint: disable=W0613
     @classmethod
     def get_default_attn_backend(cls, selected_backend: _Backend):
         """Get the default attention backend of a device."""
         return _Backend.FLASH_ATTN
 
     @classmethod
-    def get_device_capability(
-        cls,
-        device_id: int = 0,
-    ) -> Optional[DeviceCapability]:
+    def get_device_capability(cls,
+                              device_id: int = 0) -> Optional[DeviceCapability]:
+        """get_device_capability"""
         major, minor = torch.cuda.get_device_capability(device_id)
         return DeviceCapability(major=major, minor=minor)
 
@@ -107,6 +107,7 @@ class AscendPlatform(Platform):
         if parallel_config.worker_cls == "auto":
             import vllm.envs as envs
 
+            # pylint: disable=R1720
             if scheduler_config.is_multi_step:
                 if envs.VLLM_USE_V1:
                     raise NotImplementedError
@@ -115,6 +116,7 @@ class AscendPlatform(Platform):
                         "vllm.worker.multi_step_worker.MultiStepWorker"
                     )
             elif vllm_config.speculative_config:
+                # pylint: disable=R1720
                 if envs.VLLM_USE_V1:
                     raise NotImplementedError
                 else:

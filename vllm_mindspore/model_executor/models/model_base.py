@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -7,7 +5,7 @@
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-# http://www.apache.org/licenses/LICENSE-2.0
+#    http://www.apache.org/licenses/LICENSE-2.0
 #
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
@@ -15,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""model_base"""
 
 import os
 from abc import abstractmethod
@@ -32,7 +31,10 @@ from mindspore import dtype as mstype
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
 
-class MsModelBase():
+class MsModelBase:
+    """MsModelBase"""
+
+    # pylint: disable=W0613
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
         super(MsModelBase, self).__init__()
         config = vllm_config.model_config.hf_config
@@ -48,7 +50,9 @@ class MsModelBase():
         self.modules_dict = None
 
     def get_model_path(self):
+        """get_model_path"""
         model_name_or_path = self.model_config.model
+        # pylint: disable=R1705
         if os.path.isdir(model_name_or_path):
             return model_name_or_path
         else:
@@ -64,13 +68,16 @@ class MsModelBase():
             )
 
     def set_modules(self, model_dicts: Dict[str, nn.Cell]):
+        """set_modules"""
         self.modules_dict = model_dicts
 
     def _check_modules_valid(self):
+        """_check_modules_valid"""
         if self.modules_dict is None:
             raise RuntimeError("Should set modules firstly!")
 
     def named_parameters(self):
+        """named_parameters"""
         self._check_modules_valid()
 
         for cell_name, module in self.modules_dict.items():
@@ -81,6 +88,7 @@ class MsModelBase():
                 yield par_name, par
 
     def get_params_dict(self):
+        """get_params_dict"""
         self._check_modules_valid()
 
         params_dict = dict()
@@ -95,7 +103,9 @@ class MsModelBase():
 
         return params_dict
 
+    # pylint: disable=W0612
     def named_modules(self, remove_duplicate: bool = True):
+        """named_modules"""
         self._check_modules_valid()
 
         res_modules = set()
@@ -106,9 +116,11 @@ class MsModelBase():
                 yield module_name, sub_module
 
     def get_submodule(self):
+        """get_submodule"""
         raise RuntimeError("Cannot get submodule for mindspore model now!")
 
     def eval(self):
+        """eval"""
         self._check_modules_valid()
 
         for _, module in self.modules_dict.items():
@@ -116,15 +128,13 @@ class MsModelBase():
 
         return self
 
-    def __call__(
-        self,
-        input_ids: Tensor,
-        positions: Tensor,
-        kv_caches: List[Tensor],
-        attn_metadata: AttentionMetadata,
-        intermediate_tensors: Optional[IntermediateTensors] = None,
-        inputs_embeds: Optional[Tensor] = None,
-    ) -> Union[Tensor, IntermediateTensors]:
+    def __call__(self,
+                 input_ids: Tensor,
+                 positions: Tensor,
+                 kv_caches: List[Tensor],
+                 attn_metadata: AttentionMetadata,
+                 intermediate_tensors: Optional[IntermediateTensors] = None,
+                 inputs_embeds: Optional[Tensor] = None) -> Union[Tensor, IntermediateTensors]:
         return self.forward(
             input_ids,
             positions,
@@ -134,18 +144,18 @@ class MsModelBase():
             inputs_embeds,
         )
 
-    def forward(
-        self,
-        input_ids: Tensor,
-        positions: Tensor,
-        kv_caches: List[Tensor],
-        attn_metadata: AttentionMetadata,
-        intermediate_tensors: Optional[IntermediateTensors] = None,
-        inputs_embeds: Optional[Tensor] = None,
-    ) -> Union[Tensor, IntermediateTensors]:
+    def forward(self,
+                input_ids: Tensor,
+                positions: Tensor,
+                kv_caches: List[Tensor],
+                attn_metadata: AttentionMetadata,
+                intermediate_tensors: Optional[IntermediateTensors] = None,
+                inputs_embeds: Optional[Tensor] = None) -> Union[Tensor, IntermediateTensors]:
+        """forward"""
         raise NotImplementedError
 
     def set_model_inputs(self):
+        """set_model_inputs"""
         dyn_input_ids = Tensor(shape=[None, None], dtype=mstype.int64)
         dyn_position_ids = Tensor(shape=[None], dtype=mstype.int64)
 
@@ -167,9 +177,9 @@ class MsModelBase():
 
         dyn_num_prefill_tokens = mutable(1)
         dyn_num_decode_tokens = mutable(0)
-        dyn_context_lens = Tensor(shape=[None, ], dtype=mstype.int32)
+        dyn_context_lens = Tensor(shape=[None,], dtype=mstype.int32)
         dyn_batch_valid_length = mutable([0, 0, 0], dynamic_len=True)
-        dyn_slot_mapping = Tensor(shape=[None, ], dtype=mstype.int32)
+        dyn_slot_mapping = Tensor(shape=[None,], dtype=mstype.int32)
         dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
         dyn_intermediate_tensors = None
         dyn_inputs_embeds = None
@@ -189,21 +199,20 @@ class MsModelBase():
         )
 
     @abstractmethod
-    def compute_logits(
-        self,
-        hidden_states: Tensor,
-        sampling_metadata: SamplingMetadata,
-    ) -> Optional[Tensor]:
+    def compute_logits(self,
+                       hidden_states: Tensor,
+                       sampling_metadata: SamplingMetadata) -> Optional[Tensor]:
+        """compute_logits"""
         raise NotImplementedError("Function compute_logits should be Implemented!")
 
     @abstractmethod
-    def sample(
-        self,
-        logits: Tensor,
-        sampling_metadata: SamplingMetadata,
-    ) -> Optional[SamplerOutput]:
+    def sample(self,
+               logits: Tensor,
+               sampling_metadata: SamplingMetadata) -> Optional[SamplerOutput]:
+        """sample"""
         raise NotImplementedError("Function sample should be Implemented!")
 
     @abstractmethod
     def load_weights(self, weights: Iterable[Tuple[str, Tensor]]) -> Set[str]:
+        """load_weights"""
         raise NotImplementedError("Function load_weights should be Implemented!")
