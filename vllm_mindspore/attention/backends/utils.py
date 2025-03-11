@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -7,7 +5,7 @@
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-# http://www.apache.org/licenses/LICENSE-2.0
+#    http://www.apache.org/licenses/LICENSE-2.0
 #
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
@@ -27,33 +25,41 @@ if TYPE_CHECKING:
 
 
 class MsAttentionState(AttentionState):
+    """
+    Class MsAttentionState
+    """
 
     def __init__(self, runner: "ModelRunnerBase"):
         self.runner = runner
         self._is_graph_capturing = False
 
+    # pylint: disable=W0613
     def begin_forward(self, model_input) -> None:
+        """begin forward"""
         return
 
-    def get_graph_input_buffers(
-        self, attn_metadata, is_encoder_decoder_model: bool = False
-    ):
+    # pylint: disable=W0104, W0613
+    def get_graph_input_buffers(self, attn_metadata, is_encoder_decoder_model: bool = False):
         """Get attention-specific input buffers for CUDA graph capture."""
         ...
 
+    # pylint: disable=W0613
     @contextmanager
     def graph_capture(self, max_batch_size: int):
         """Context manager used when capturing CUDA graphs."""
         yield
 
-    def graph_capture_get_metadata_for_batch(
-        self, batch_size: int, is_encoder_decoder_model: bool = False
-    ): ...
+    # pylint: disable=W0104, W0613
+    def graph_capture_get_metadata_for_batch(self, batch_size: int, is_encoder_decoder_model: bool = False):
+        """Graph capture get metadata for batch"""
+        ...
 
-    def graph_clone(self, batch_size: int): ...
+    # pylint: disable=W0104, W0613
+    def graph_clone(self, batch_size: int):
+        """Graph Clone"""
+        ...
 
-    def prepare_graph_input_buffers(
-        self, input_buffers, attn_metadata, is_encoder_decoder_model: bool = False
-    ) -> None:
+    # pylint: disable=W0104, W0613
+    def prepare_graph_input_buffers(self, input_buffers, attn_metadata, is_encoder_decoder_model: bool = False) -> None:
         """In-place modify input buffers dict for CUDA graph replay."""
         ...

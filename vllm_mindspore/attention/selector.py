@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -7,7 +5,7 @@
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-# http://www.apache.org/licenses/LICENSE-2.0
+#    http://www.apache.org/licenses/LICENSE-2.0
 #
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
@@ -15,11 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-
-from typing import Optional, Type
-
-import torch
-from vllm.attention.backends.abstract import AttentionBackend
+"""Selector"""
 
 from functools import lru_cache
 from typing import Optional, Type
@@ -34,15 +28,14 @@ from vllm.platforms import _Backend, current_platform
 logger = init_logger(__name__)
 
 
-def which_attn_to_use(
-    head_size: int,
-    dtype: torch.dtype,
-    kv_cache_dtype: Optional[str],
-    block_size: int,
-    is_attention_free: bool,
-    use_v1: bool = False,
-    use_mla: bool = False,
-):
+# pylint: disable=W0613
+def which_attn_to_use(head_size: int,
+                      dtype: torch.dtype,
+                      kv_cache_dtype: Optional[str],
+                      block_size: int,
+                      is_attention_free: bool,
+                      use_v1: bool = False,
+                      use_mla: bool = False):
     """Returns which flash attention backend to use."""
     if use_mla:
         return "MLA_ATTN"
@@ -68,24 +61,24 @@ def which_attn_to_use(
 
 
 @lru_cache(maxsize=None)
-def _cached_get_attn_backend(
-    head_size: int,
-    dtype: torch.dtype,
-    kv_cache_dtype: Optional[str],
-    block_size: int,
-    is_attention_free: bool,
-    is_blocksparse: bool = False,
-    use_v1: bool = False,
-    use_mla: bool = False,
-) -> Type[AttentionBackend]:
+def _cached_get_attn_backend(head_size: int,
+                             dtype: torch.dtype,
+                             kv_cache_dtype: Optional[str],
+                             block_size: int,
+                             is_attention_free: bool,
+                             is_blocksparse: bool = False,
+                             use_v1: bool = False,
+                             use_mla: bool = False) -> Type[AttentionBackend]:
+    """Cached get attn backend"""
     if is_blocksparse:
         logger.warning(
-            "MindSpore doesnot support BlocksparseFlashAttention backend now."
+            "MindSpore does not support BlocksparseFlashAttention backend now."
         )
 
     backend = which_attn_to_use(
         head_size, dtype, kv_cache_dtype, block_size, is_attention_free, use_v1, use_mla
     )
+    # pylint: disable=R1705
     if backend == _Backend.FLASH_ATTN:
         logger.info("Using Flash Attention backend.")
         from vllm_mindspore.attention.backends.ms_attn import (  # noqa: F401
@@ -102,17 +95,15 @@ def _cached_get_attn_backend(
         raise ValueError("Invalid attention backend.")
 
 
-def get_ms_attn_backend(
-    head_size: int,
-    dtype: torch.dtype,
-    kv_cache_dtype: Optional[str],
-    block_size: int,
-    is_attention_free: bool,
-    is_blocksparse: bool = False,
-    use_mla: bool = False,
-) -> Type[AttentionBackend]:
+def get_ms_attn_backend(head_size: int,
+                        dtype: torch.dtype,
+                        kv_cache_dtype: Optional[str],
+                        block_size: int,
+                        is_attention_free: bool,
+                        is_blocksparse: bool = False,
+                        use_mla: bool = False) -> Type[AttentionBackend]:
     """Selects which attention backend to use and lazily imports it."""
-    # Accessing envs.* behind an @lru_cache decorator can cause the wrong
+    # Accessing envs.* behind a @lru_cache decorator can cause the wrong
     # value to be returned from the cache if the value changes between calls.
     # To avoid this, we read envs.VLLM_USE_V1 here and pass it explicitly to the
     # private function.
