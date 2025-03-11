@@ -29,7 +29,6 @@ from vllm.sequence import IntermediateTensors
 from vllm.distributed import get_tensor_model_parallel_world_size
 from vllm.logger import init_logger
 
-
 from mindformers.tools.register.config import MindFormerConfig
 
 from mindformers.core.context import build_context
@@ -49,9 +48,9 @@ import mindspore as ms
 from mindspore import Tensor, JitConfig, Model
 from vllm_mindspore.model_executor.models.mf_models.qwen2_infer_parallelism import Qwen2InferParallelism
 
-
 logger = init_logger(__name__)
 
+ms.set_context(pynative_synchronize=True)
 
 def _pad_to_max(x, max_len):
     return x + [-1] * (max_len - len(x))
@@ -106,6 +105,7 @@ class Qwen2ForCausalLM(MsModelBase):
             self.mf_model_config.moe_config = self.mf_config.moe_config
 
         # qwen qkv concat will support in next version
+        self.mf_model_config.chunk_prefill = self.enable_chunked_prefill
         self.mf_model_config.qkv_concat = False
         self.mf_config.model.model_config.qkv_concat = False
         # Initial network
@@ -138,18 +138,50 @@ class Qwen2ForCausalLM(MsModelBase):
         self.mf_kvcaches_init = True
 
     def forward(
-        self,
-        input_ids: Tensor,
-        positions: Tensor,
-        kv_caches: List[Tensor],
-        attn_metadata: AttentionMetadata,
-        intermediate_tensors: Optional[IntermediateTensors] = None,
-        inputs_embeds: Optional[Tensor] = None,
+            self,
+            input_ids: Tensor,
+            positions: Tensor,
+            kv_caches: List[Tensor],
+            attn_metadata: AttentionMetadata,
+            intermediate_tensors: Optional[IntermediateTensors] = None,
+            inputs_embeds: Optional[Tensor] = None,
     ) -> Union[Tensor, IntermediateTensors]:
+        print("input_ids shape:{},value:{}\n"
+              "positions shape:{},value:{}\n"
+              "kv_caches size:{}\n"
+              "slot_mapping shape:{},value:{}\n"
+              "num_prefills_batch:{}\n"
+              "num_prefill_tokens:{}\n"
+              "num_decode_tokens:{}\n".
+            format(
+            input_ids.shape,
+            input_ids,
+            positions.shape,
+            positions,
+            len(kv_caches),
+            attn_metadata.slot_mapping.shape,
+            attn_metadata.slot_mapping,
+            attn_metadata.num_prefills,
+            attn_metadata.num_prefill_tokens,
+            attn_metadata.num_decode_tokens,
+            flush=True
+        ))
+
         self.update_mf_kvcaches(kv_caches)
+        print("attn_metadata.context_lens---",attn_metadata.context_lens)
+        if max(attn_metadata.context_lens) <= 0:
+            is_prefill = True
+        else:
+            is_prefill = False
+        # is_prefill = True if attn_metadata.prefill_metadata else False
 
-        is_prefill = True if attn_metadata.prefill_metadata else False
-
+        q_seq_lens = None
+        position_ids = None
+        if self.enable_chunked_prefill:
+            q_seq_lens = ms.Tensor(attn_metadata.seq_lens_tensor - attn_metadata.context_lens, dtype=ms.int32)
+            position_ids = ms.Tensor(positions, dtype=ms.int32)
+        # q_seq_lens = ms.Tensor(attn_metadata.seq_lens_tensor - attn_metadata.context_lens, dtype=ms.int32)
+        # position_ids = ms.Tensor(positions, dtype=ms.int32)
         self.logits = None
 
         model_inputs = {}
@@ -163,29 +195,50 @@ class Qwen2ForCausalLM(MsModelBase):
             self.mf_model_config.block_size,
         )
         model_inputs["slot_mapping"] = attn_metadata.slot_mapping
+        model_inputs["position_ids"] = position_ids
+        model_inputs["q_seq_lens"] = q_seq_lens
 
         if is_prefill:
             self.network.phase = "prefill"
             self.network.add_flags_custom(is_first_iteration=True)
+            print("prefill----model_inputs---",model_inputs)
             self.logits = self.network(**model_inputs)
+            print("prefill----self.logits shape:{}".format(self.logits.shape))
             self.network.phase = "increment"
             self.network.add_flags_custom(is_first_iteration=False)
         else:
+            print("decode----model_inputs---",model_inputs)
             self.logits = self.network(**model_inputs)
+            print("decode----self.logits shape:{}".format(self.logits.shape))
 
         return None
 
     def compute_logits(
-        self,
-        hidden_states: Tensor,
-        sampling_metadata: SamplingMetadata,
+            self,
+            hidden_states: Tensor,
+            sampling_metadata: SamplingMetadata,
     ) -> Optional[Tensor]:
+        print("sampling_metadata.selected_token_indices-----------", sampling_metadata.selected_token_indices)
+        if self.enable_chunked_prefill:
+            selected_token_indices = sampling_metadata.selected_token_indices
+            if selected_token_indices.numel() <= 0:
+                self.logits = ms.ops.zeros((0, self.mf_model_config.vocab_size),
+                                           dtype=self.mf_model_config.compute_dtype)
+                print("selected_token_indices.numel() <= 0---", self.logits.shape)
+            else:
+                hidden_states = self.logits
+                print("self.logits----shape----", self.logits.shape)
+                print("hidden_states----shape----", hidden_states.shape)
+                hidden_states = hidden_states.index_select(0, sampling_metadata.selected_token_indices)
+                self.logits = self.network.lm_head(hidden_states)
+                self.logits = self.logits.reshape(-1, self.logits.shape[-1])
+
         return self.logits
 
     def sample(
-        self,
-        logits: Tensor,
-        sampling_metadata: SamplingMetadata,
+            self,
+            logits: Tensor,
+            sampling_metadata: SamplingMetadata,
     ) -> Optional[SamplerOutput]:
         next_tokens = self.sampler(logits, sampling_metadata)
         return next_tokens

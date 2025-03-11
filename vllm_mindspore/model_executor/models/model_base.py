@@ -46,6 +46,8 @@ class MsModelBase():
         self.load_config = vllm_config.load_config
 
         self.modules_dict = None
+        self.enable_chunked_prefill = vllm_config.scheduler_config.enable_chunked_prefill
+        self.enable_prefix_caching = vllm_config.cache_config.enable_prefix_caching
 
     def get_model_path(self):
         model_name_or_path = self.model_config.model
