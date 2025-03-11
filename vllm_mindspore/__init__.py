@@ -37,6 +37,10 @@ import vllm.config
 
 vllm.config.current_platform = ascend_platform
 
+import vllm.platforms
+
+vllm.platforms.current_platform = ascend_platform
+
 import vllm.utils
 
 vllm.utils.current_platform = ascend_platform
@@ -47,6 +51,8 @@ from vllm_mindspore.utils import (
     make_tensor_with_pad,
     async_tensor_h2d,
     get_dtype_size,
+    ascend_device_count_stateless,
+    ascend_is_initialized,
 )
 
 vllm.utils.direct_register_custom_op = direct_register_custom_op
@@ -54,20 +60,31 @@ vllm.utils.memory_profiling = memory_profiling
 vllm.utils.make_tensor_with_pad = make_tensor_with_pad
 vllm.utils.async_tensor_h2d = async_tensor_h2d
 vllm.utils.get_dtype_size = get_dtype_size
+vllm.utils.cuda_device_count_stateless = ascend_device_count_stateless
+vllm.utils.cuda_is_initialized = ascend_is_initialized
+vllm.config.cuda_device_count_stateless = ascend_device_count_stateless
 
 import vllm.executor
 
+vllm.executor.cuda_device_count_stateless = ascend_device_count_stateless
+
 from vllm_mindspore.model_executor.models.registry import (
+    MindSporeModelRegistry,
     _run_in_subprocess,
 )
 
 import vllm.model_executor
 
-from vllm.model_executor import model_loader
+vllm.model_executor.models.ModelRegistry = MindSporeModelRegistry
+vllm.config.ModelRegistry = MindSporeModelRegistry
 
 from vllm_mindspore.model_executor.model_loader.utils import get_ms_model_architecture
+from vllm.model_executor.model_loader import get_model_architecture
 
 vllm.model_executor.model_loader.get_model_architecture = get_ms_model_architecture
+vllm.model_executor.model_loader.utils.get_model_architecture = (
+    get_ms_model_architecture
+)
 vllm.model_executor.model_loader.loader.get_model_architecture = (
     get_ms_model_architecture
 )
@@ -89,7 +106,7 @@ vllm.attention.get_attn_backend = get_ms_attn_backend
 
 from vllm_mindspore.worker.cache_engine import (
     ms_allocate_kv_cache,
-    cache_engine_init
+    cache_engine_init,
 )
 
 import vllm.worker.cache_engine
