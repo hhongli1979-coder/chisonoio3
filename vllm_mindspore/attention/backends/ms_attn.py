@@ -84,7 +84,7 @@ class MSAttentionMetadata(AttentionMetadata, PagedAttentionMetadata):
     # and block tables
     cross_slot_mapping: Optional[torch.Tensor] = None
     cross_block_tables: Optional[torch.Tensor] = None
-
+    context_lens: Optional[int] = None
     # TODO(tronzhang): No need to use cuda_graph for mindspore.
     use_cuda_graph: bool = False
 
@@ -334,6 +334,7 @@ class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
             num_prefill_tokens=self.num_prefill_tokens,
             num_decode_tokens=num_decode_tokens,
             multi_modal_placeholder_index_maps=None,
+            context_lens=self.context_lens,
         )
 
 
