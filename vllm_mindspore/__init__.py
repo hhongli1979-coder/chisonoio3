@@ -107,12 +107,14 @@ vllm.attention.get_attn_backend = get_ms_attn_backend
 from vllm_mindspore.worker.cache_engine import (
     ms_allocate_kv_cache,
     cache_engine_init,
+    get_cache_block_size,
 )
 
 import vllm.worker.cache_engine
 
 vllm.worker.cache_engine.CacheEngine._allocate_kv_cache = ms_allocate_kv_cache
 vllm.worker.cache_engine.CacheEngine.__init__ = cache_engine_init
+vllm.worker.cache_engine.CacheEngine.get_cache_block_size = get_cache_block_size
 
 from vllm_mindspore.model_executor.model_loader.weight_utils import (
     safetensors_weights_iterator,

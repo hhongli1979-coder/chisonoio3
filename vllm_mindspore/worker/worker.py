@@ -19,6 +19,7 @@
 """Worker functions"""
 import gc
 import os
+import math
 from typing import Tuple, Optional
 
 import torch
@@ -34,18 +35,52 @@ from vllm.distributed import (
 from vllm.logger import init_logger
 
 from vllm_mindspore.utils import is_mindformers_model_backend
+from vllm.model_executor import set_random_seed
+from vllm.sequence import SequenceGroupMetadata
+from vllm.sampling_params import SamplingParams
 
 
 logger = init_logger(__name__)
 
 
+def _prepare_input_for_warmup(model_config, model_runner, cache_engine, is_prefill):
+    bs = 1
+    seq_len = model_config.max_seq_len_to_capture if is_prefill else 1
+    dummy_data = model_runner.input_registry.dummy_data_for_profiling(model_config, seq_len, model_runner.mm_registry)
+    block_tables = [i for i in range(math.ceil(seq_len / cache_engine.block_size))]
+    seqs = [
+        SequenceGroupMetadata(
+            request_id=str(idx),
+            is_prompt=is_prefill,
+            seq_data={idx: dummy_data.seq_data},
+            sampling_params=SamplingParams(),
+            block_tables={idx: block_tables},
+            lora_request=None,
+            multi_modal_data=None,
+            multi_modal_placeholders=None,
+        )
+        for idx in range(bs)
+    ]
+
+    model_input = model_runner.prepare_model_input(seqs)
+    return model_input
+
+
 def _warm_up_model(self) -> None:
+    # cache_engine is a list with length equal to the size of pipeline-parallel, and only pp=1 is supported.
+    kv_cache = self.cache_engine[0].gpu_cache
+
+    # warmup for prefill
+    model_input = _prepare_input_for_warmup(self.model_config, self.model_runner, self.cache_engine[0], True)
+    self.model_runner.execute_model(model_input, kv_cache, None)
+    torch.cuda.synchronize()
+    # warmup for decode
+    model_input = _prepare_input_for_warmup(self.model_config, self.model_runner, self.cache_engine[0], False)
+    self.model_runner.execute_model(model_input, kv_cache, None)
+    torch.cuda.synchronize()
+
     # Reset the seed to ensure that the random state is not affected by
     # the model initialization and profiling.
-    from vllm.model_executor import set_random_seed
-
-    # TODO(tronzhang): model compile here.
-
     set_random_seed(self.model_config.seed)
 
 
@@ -68,13 +103,15 @@ def determine_num_available_blocks(self) -> Tuple[int, int]:
     torch.cuda.empty_cache()
     torch.cuda.reset_peak_memory_stats()
 
-    _, total_gpu_memory = torch.cuda.mem_get_info()
+    total_gpu_memory = int(os.environ["ASCEND_TOTAL_MEMORY_GB"]) if os.getenv("ASCEND_TOTAL_MEMORY_GB") else 64
+    total_gpu_memory = total_gpu_memory * 1024 * 1024 * 1024
 
     if os.getenv("vLLM_MODEL_MEMORY_USE_GB"):
         memory_use_for_model_run = int(os.environ["vLLM_MODEL_MEMORY_USE_GB"]) * 1024 * 1024 * 1024
     else:
         # Execute a forward pass with dummy inputs to profile the memory usage
         # of the model.
+        _, total_gpu_memory = torch.cuda.mem_get_info()
         with memory_profiling(
             baseline_memory_in_bytes=total_gpu_memory - self.init_gpu_memory,
             weights_memory_in_bytes=self.model_runner.model_memory_usage,
