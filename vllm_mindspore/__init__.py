@@ -92,15 +92,11 @@ vllm.model_executor.models.registry._run_in_subprocess = _run_in_subprocess
 
 from vllm_mindspore.model_executor.sampling_metadata import (
     SequenceGroupToSample,
-    SamplingMetadataCache,
     SamplingMetadata,
 )
 
-vllm.model_executor.SamplingMetadataCache = SamplingMetadataCache
 vllm.model_executor.SamplingMetadata = SamplingMetadata
 vllm.model_executor.sampling_metadata.SequenceGroupToSample = SequenceGroupToSample
-vllm.model_executor.sampling_metadata.SamplingMetadataCache = SamplingMetadataCache
-vllm.model_executor.sampling_metadata.SamplingMetadata = SamplingMetadata
 
 from vllm_mindspore.attention.selector import get_ms_attn_backend
 
@@ -110,8 +106,6 @@ vllm.attention.get_attn_backend = get_ms_attn_backend
 
 from vllm_mindspore.worker.cache_engine import (
     ms_allocate_kv_cache,
-    ms_swap_in,
-    ms_swap_out,
     cache_engine_init,
     get_cache_block_size,
 )
@@ -120,8 +114,6 @@ import vllm.worker.cache_engine
 
 vllm.worker.cache_engine.CacheEngine._allocate_kv_cache = ms_allocate_kv_cache
 vllm.worker.cache_engine.CacheEngine.__init__ = cache_engine_init
-vllm.worker.cache_engine.CacheEngine.swap_in = ms_swap_in
-vllm.worker.cache_engine.CacheEngine.swap_out = ms_swap_out
 vllm.worker.cache_engine.CacheEngine.get_cache_block_size = get_cache_block_size
 
 from vllm_mindspore.model_executor.model_loader.weight_utils import (
@@ -148,23 +140,6 @@ vllm.worker.model_runner.ModelInputForGPUBuilder._get_cuda_graph_pad_size = (
 )
 vllm.worker.model_runner.GPUModelRunnerBase.profile_run = profile_run
 
-from vllm_mindspore.distributed.parallel_state import (
-    all_reduce_for_GroupCoordinator,
-    init_model_parallel_group,
-)
-
-vllm.distributed.parallel_state.GroupCoordinator.all_reduce = (
-    all_reduce_for_GroupCoordinator
-)
-vllm.distributed.parallel_state.init_model_parallel_group = init_model_parallel_group
-
-from vllm_mindspore.executor.multiproc_worker_utils import (
-    get_mp_context as ms_get_mp_context,
-)
-from vllm.executor.multiproc_worker_utils import get_mp_context
-
-vllm.executor.multiproc_worker_utils.get_mp_context = ms_get_mp_context
-
 from vllm_mindspore.executor.ray_gpu_executor import (
     ms_init_workers_ray,
     initialize_ray_cluster,
@@ -183,11 +158,9 @@ vllm.engine.llm_engine.initialize_ray_cluster = initialize_ray_cluster
 vllm.engine.async_llm_engine.initialize_ray_cluster = initialize_ray_cluster
 
 
-from .config import get_head_size, _verify_quantization, get_num_kv_heads
-
+from .config import get_head_size, _verify_quantization
 vllm.config.ModelConfig.get_head_size = get_head_size
 vllm.config.ModelConfig._verify_quantization = _verify_quantization
-vllm.config.ModelConfig.get_num_kv_heads = get_num_kv_heads
 
 from .utils import check_ready
 

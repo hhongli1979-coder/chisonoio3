@@ -61,21 +61,6 @@ def ms_allocate_kv_cache(
         kv_cache.append(mutable(tuple(current_cache)))
     return mutable(kv_cache)
 
-
-def ms_swap_in(self, src_to_dst: ms.Tensor) -> None:
-    for i in range(self.num_attention_layers):
-        self.attn_backend.swap_blocks(
-            self.cpu_cache[i], self.gpu_cache[i], src_to_dst, False
-        )
-
-
-def ms_swap_out(self, src_to_dst: ms.Tensor) -> None:
-    for i in range(self.num_attention_layers):
-        self.attn_backend.swap_blocks(
-            self.gpu_cache[i], self.cpu_cache[i], src_to_dst, True
-        )
-
-
 def cache_engine_init(
     self,
     cache_config,
