@@ -54,6 +54,7 @@ from vllm_mindspore.utils import calc_block_num
 import mindspore as ms
 from mindspore import Tensor, JitConfig, Model
 from mindspore.communication.comm_func import barrier
+from mindspore.common.api import _pynative_executor
 
 from vllm_mindspore.model_executor.models.mf_models.deepseekv3_infer_parallelism import DeepseekInferParallelism
 
@@ -211,7 +212,9 @@ class DeepseekV3ForCausalLM(MsModelBase):
             self.mf_model_config.block_size,
         )
         model_inputs["slot_mapping"] = attn_metadata.slot_mapping
-
+        
+        _pynative_executor.sync()
+        _pynative_executor.set_async_for_graph(False)
         if is_prefill:
             self.network.phase = "prefill"
             self.network.add_flags_custom(is_first_iteration=True)
@@ -220,6 +223,9 @@ class DeepseekV3ForCausalLM(MsModelBase):
             self.network.add_flags_custom(is_first_iteration=False)
         else:
             self.logits = self.network(**model_inputs)
+        ms.runtime.synchronize()
+        _pynative_executor.sync()
+        _pynative_executor.set_async_for_graph(True)
 
         return None
 
