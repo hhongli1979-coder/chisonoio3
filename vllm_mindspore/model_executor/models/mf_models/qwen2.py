@@ -104,7 +104,7 @@ class Qwen2ForCausalLM(MsModelBase):
         self.mf_model_config.block_size = self.cache_config.block_size
         if self.mf_config.moe_config:
             self.mf_model_config.moe_config = self.mf_config.moe_config
-        self.mf_model_config.return_hidden_states = True
+        # self.mf_model_config.return_hidden_states = True
 
         # qwen qkv concat will support in next version
         self.mf_model_config.qkv_concat = False
@@ -175,9 +175,9 @@ class Qwen2ForCausalLM(MsModelBase):
         else:
             is_prefill = False
 
-        q_seq_lens = ms.Tensor(query_lens, dtype=ms.int32)
-        position_ids = ms.Tensor(positions, dtype=ms.int32)
-        attention_mask = self.gen_attention_mask(is_prefill, position_ids, query_lens)
+        # q_seq_lens = ms.Tensor(query_lens, dtype=ms.int32)
+        # position_ids = ms.Tensor(positions, dtype=ms.int32)
+        # attention_mask = self.gen_attention_mask(is_prefill, position_ids, query_lens)
 
         model_inputs = {}
         model_inputs["input_ids"] = _batch_seq(input_ids, is_prefill)
@@ -189,9 +189,9 @@ class Qwen2ForCausalLM(MsModelBase):
             self.mf_model_config.block_size,
         )
         model_inputs["slot_mapping"] = attn_metadata.slot_mapping
-        model_inputs["position_ids"] = position_ids
-        model_inputs["q_seq_lens"] = q_seq_lens
-        model_inputs["attention_mask"] = attention_mask
+        # model_inputs["position_ids"] = position_ids
+        # model_inputs["q_seq_lens"] = q_seq_lens
+        # model_inputs["attention_mask"] = attention_mask
 
         if is_prefill:
             self.network.phase = "prefill"
@@ -212,16 +212,17 @@ class Qwen2ForCausalLM(MsModelBase):
         hidden_states: Tensor,
         sampling_metadata: SamplingMetadata,
     ) -> Optional[Tensor]:
-        selected_token_indices = sampling_metadata.selected_token_indices
-        if selected_token_indices is not None and selected_token_indices.numel() <= 0:
-            logits = ms.mint.zeros((0, self.mf_model_config.vocab_size),
-                                    dtype=self.mf_model_config.compute_dtype)
-        else:
-            hidden_states = hidden_states.index_select(0, selected_token_indices)
-            logits = self.network.lm_head(hidden_states)
-            logits = logits.reshape(-1, logits.shape[-1])
-
-        return logits
+        return hidden_states
+        # selected_token_indices = sampling_metadata.selected_token_indices
+        # if selected_token_indices is not None and selected_token_indices.numel() <= 0:
+        #     logits = ms.mint.zeros((0, self.mf_model_config.vocab_size),
+        #                             dtype=self.mf_model_config.compute_dtype)
+        # else:
+        #     hidden_states = hidden_states.index_select(0, selected_token_indices)
+        #     logits = self.network.lm_head(hidden_states)
+        #     logits = logits.reshape(-1, logits.shape[-1])
+        #
+        # return logits
 
     def sample(
         self,
