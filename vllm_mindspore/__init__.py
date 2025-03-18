@@ -202,6 +202,11 @@ vllm.config.ModelConfig._verify_quantization = _verify_quantization
 vllm.config.ModelConfig.get_num_kv_heads = get_num_kv_heads
 vllm.config.SchedulerConfig._verify_args = _verify_args
 
+
+from vllm_mindspore.worker.model_runner import _pythonize_sampler_output
+
+vllm.worker.multi_step_model_runner._pythonize_sampler_output = _pythonize_sampler_output
+
 from .utils import check_ready
 
 check_ready()
