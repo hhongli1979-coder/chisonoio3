@@ -275,15 +275,49 @@ class MSAttentionMetadata(AttentionMetadata, PagedAttentionMetadata):
         # default use python op
         if os.getenv("vLLM_USE_NPU_ADV_STEP_FLASH_OP", "off") == "on":
             from vllm_mindspore import npu_ops
+            import mindspore as ms
+
+            origin_dtype_dict = {}
+            def convert_to_int32(name, tensor):
+                # print(f"{name} dtype: {tensor.dtype}, shape {tensor.shape}", flush=True)
+                if tensor.dtype != torch.int:
+                    origin_dtype_dict[name] = tensor.dtype
+                    tensor = tensor.to(ms.int32)
+                return tensor
+            def create_empty_int32(name, tensor):
+                if tensor.dtype != torch.int:
+                    origin_dtype_dict[name] = tensor.dtype
+                    tensor = ms.mint.empty(tensor.shape, dtype=ms.int32)
+                return tensor
+            def revert_dtype(name, tensor, assign_to=None):
+                if name in origin_dtype_dict:
+                    tensor = tensor.to(origin_dtype_dict[name])
+                    if assign_to is not None:
+                        assign_to.assign_value(tensor)
+                return tensor
+
+            tmp_sampled_token_ids = convert_to_int32("sampled_token_ids", sampled_token_ids) # input
+            tmp_block_tables = convert_to_int32("block_tables", self.block_tables) # input
+            self.seq_lens_tensor = convert_to_int32("seq_lens_tensor", self.seq_lens_tensor) # input&output (inplace)
+            self.slot_mapping = create_empty_int32("slot_mapping", self.slot_mapping) # output
+            input_tokens = create_empty_int32("input_tokens", model_input.input_tokens) # output
+            input_positions = create_empty_int32("input_positions", model_input.input_positions) # output
+
             npu_ops.adv_step_flash(num_seqs=num_seqs,
                                     num_queries=num_queries,
                                     block_size=block_size,
-                                    input_tokens=model_input.input_tokens,
-                                    sampled_token_ids=sampled_token_ids,
-                                    input_positions=model_input.input_positions,
+                                    input_tokens=input_tokens,
+                                    sampled_token_ids=tmp_sampled_token_ids,
+                                    input_positions=input_positions,
                                     seq_lens=self.seq_lens_tensor,
                                     slot_mapping=self.slot_mapping,
-                                    block_tables=self.block_tables)
+                                    block_tables=tmp_block_tables)
+
+            self.seq_lens_tensor = revert_dtype("seq_lens_tensor", self.seq_lens_tensor)
+            self.slot_mapping = revert_dtype("slot_mapping", self.slot_mapping)
+            # need to update the model input tensor
+            revert_dtype("input_tokens", input_tokens, assign_to=model_input.input_tokens)
+            revert_dtype("input_positions", input_positions, assign_to=model_input.input_positions)
         else:
             sampled_token_ids_list = sampled_token_ids[:
                                                     num_queries].squeeze(  # type: ignore
