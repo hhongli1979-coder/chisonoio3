@@ -40,6 +40,7 @@ def env_setup(target_env_dict=None):
             "HCCL_EXEC_TIMEOUT": "7200",
             "DEVICE_NUM_PER_NODE": "16",
             "HCCL_OP_EXPANSION_MODE": "AIV",
+            "MS_ALLOC_CONF": "enable_vmm:True",
             "MS_JIT_MODULES": "vllm_mindspore,research",
             "GLOG_v": "3"
         }
