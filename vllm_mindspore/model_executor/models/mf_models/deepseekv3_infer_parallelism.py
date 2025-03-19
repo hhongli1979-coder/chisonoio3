@@ -37,6 +37,7 @@ class DeepseekInferParallelism(BaseModelParallelism):
 
     def __init__(self, config, network, is_quant):
         super().__init__(config, network, is_quant)
+        self.num_layers = self.config.model.model_config.num_layers
 
     def quant_convert_weight_name(self, weight_name: str):
         """replace quant net weight name"""
@@ -660,6 +661,25 @@ class DeepseekInferParallelism(BaseModelParallelism):
         weight_name = weight_name.replace('.input_layernorm.', '.attention_norm.')
         weight_name = weight_name.replace('.post_attention_layernorm.', '.ffn_norm.')
         weight_name = weight_name.replace('model.norm.weight', 'model.norm_out.weight')
+
+        weight_name = self.convert_mtp_weight_name(weight_name)
+        return weight_name
+
+    def convert_mtp_weight_name(self, weight_name: str):
+        layer = 0 if 'layers.' not in weight_name else int(weight_name[weight_name.find('layers.') : ].split('.')[1])
+        if layer < self.num_layers:
+            return weight_name
+        mtp_prefix = f'mtp_model'
+        is_mtp_layer = 'tok_embeddings' not in weight_name and 'shared_head.' not in weight_name
+        mtp_prefix = mtp_prefix if not is_mtp_layer else f'{mtp_prefix}.layers.{layer - self.num_layers}'
+        is_decode_layer = "ffn" in weight_name or "attention" in weight_name or "feed_forward" in weight_name
+        mtp_prefix = mtp_prefix if not is_decode_layer else f'{mtp_prefix}.decode_layer'
+
+        weight_name = weight_name.replace(f'model.layers.{layer}', mtp_prefix)
+        if "tok_embeddings" in weight_name:
+            weight_name = weight_name.replace(f'.weight', f'.embedding_weight')
+        if "shared_head." in weight_name:
+            weight_name = weight_name.replace(f'shared_head.', f'')
         return weight_name
 
     def infer_process_moe_routed_expert_ffn_weight(self, src_hf_dir, layer_id, hf_weight_map):
@@ -689,8 +709,12 @@ class DeepseekInferParallelism(BaseModelParallelism):
         w3_list = []
 
         w1_ms_name = f"model.layers.{layer_id}.feed_forward.routed_experts.ffn.w1.weight"
+        w1_ms_name = self.convert_mtp_weight_name(w1_ms_name)
         w2_ms_name = f"model.layers.{layer_id}.feed_forward.routed_experts.ffn.w2.weight"
+        w2_ms_name = self.convert_mtp_weight_name(w2_ms_name)
         w3_ms_name = f"model.layers.{layer_id}.feed_forward.routed_experts.ffn.w3.weight"
+        w3_ms_name = self.convert_mtp_weight_name(w3_ms_name)
+
         for index in range(0, num_router_experts):
             w1_hf_name = f"model.layers.{layer_id}.mlp.experts.{index}.gate_proj.weight"
             w1_ms_param = self.get_safetensor_from_file(w1_hf_name, src_hf_dir, hf_weight_map,
@@ -714,6 +738,7 @@ class DeepseekInferParallelism(BaseModelParallelism):
 
         if ffn_concat:
             w_gate_hidden_name = f"model.layers.{layer_id}.feed_forward.routed_experts.ffn.w_gate_hidden.weight"
+            w_gate_hidden_name = self.convert_mtp_weight_name(w_gate_hidden_name)
             w_gate_hidden_param = ms.Tensor(np.concatenate([w1_ms_stack_param, w3_ms_stack_param], axis=2),
                                             dtype=ms.bfloat16)
             parameter_dict[w_gate_hidden_name] = ms.Parameter(w_gate_hidden_param, name=w_gate_hidden_name,
@@ -749,6 +774,7 @@ class DeepseekInferParallelism(BaseModelParallelism):
 
         if ffn_concat:
             w_gate_hidden_name = f"model.layers.{layer_id}.feed_forward.shared_experts.w_gate_hidden.weight"
+            w_gate_hidden_name = self.convert_mtp_weight_name(w_gate_hidden_name)
             w_gate_hidden_param = ms.Tensor(np.concatenate([w1_ms_param, w3_ms_param], axis=0), dtype=ms.bfloat16)
             parameter_dict[w_gate_hidden_name] = ms.Parameter(w_gate_hidden_param, name=w_gate_hidden_name,
                                                               requires_grad=False)
@@ -918,6 +944,25 @@ class DeepseekInferParallelism(BaseModelParallelism):
         del parameter_dict
         gc.collect()
 
+    def infer_process_mtp_layer_weight(self, src_hf_dir, layer_id, hf_weight_map):
+        parameter_dict = {}
+        mtp_layer_names = ["embed_tokens.weight", "enorm.weight", "hnorm.weight", "eh_proj.weight",
+                           "shared_head.norm.weight", "shared_head.head.weight"]
+        head_names = ["eh_proj.weight", "shared_head.head.weight"]
+        for prefix_name in mtp_layer_names:
+            hf_name = f"model.layers.{layer_id}.{prefix_name}"
+            ms_name = self.convert_weight_name(hf_name)
+            if prefix_name in head_names and not self.config.parallel_config.vocab_emb_dp:
+                ms_param = self.get_safetensor_from_file(hf_name, src_hf_dir, hf_weight_map,
+                                                         is_split_param=True, split_axis=0)
+            else:
+                ms_param = self.get_safetensor_from_file(hf_name, src_hf_dir, hf_weight_map)
+            parameter_dict[ms_name] = ms.Parameter(ms.Tensor(ms_param, ms.bfloat16),
+                                                             name=ms_name,
+                                                             requires_grad=False)
+
+        _, ckpt_not_load = ms.load_param_into_net(self.network, parameter_dict)
+
     def infer_convert_layer_weight(self, src_hf_dir, layer_id, hf_weight_map):
         """infer convert layer weight"""
         print(f"..... start convert layer {layer_id} .......", flush=True)
@@ -931,13 +976,21 @@ class DeepseekInferParallelism(BaseModelParallelism):
         self.infer_process_attention_weight(src_hf_dir, layer_id, hf_weight_map)
         self.infer_process_norm_weight(src_hf_dir, layer_id, hf_weight_map)
 
+        # convert mtp shared weights.
+        if layer_id >= self.num_layers:
+            self.infer_process_mtp_layer_weight(src_hf_dir, layer_id, hf_weight_map)
+
         print(f"..... end convert layer {layer_id} .......", flush=True)
 
-    def infer_convert_and_parallelism(self, src_hf_dir):
+    def infer_convert_and_parallelism(self, src_hf_dir, is_mtp_model=False):
         """convert inference model weight """
         param_json_path = ""
         for file in os.listdir(src_hf_dir):
-            if file.endswith('index.json'):
+            if self.is_quant and not is_mtp_model:
+                if 'quant' in file and file.endswith('index.json'):
+                    param_json_path = os.path.join(src_hf_dir, file)
+                    break
+            elif 'quant' not in file and file.endswith('index.json'):
                 param_json_path = os.path.join(src_hf_dir, file)
                 break
         if not param_json_path:
@@ -947,9 +1000,12 @@ class DeepseekInferParallelism(BaseModelParallelism):
         with open(param_json_path, "r") as fp:
             hf_weight_map = json.load(fp)['weight_map']
 
-        self.infer_convert_outer_weight(src_hf_dir, hf_weight_map)
-        num_layers = self.config.model.model_config.num_layers
-        for layer_id in range(num_layers):
+        if not is_mtp_model:
+            self.infer_convert_outer_weight(src_hf_dir, hf_weight_map)
+        mtp_layers = self.config.model.model_config.num_nextn_predict_layers
+        start_layer = 0 if not is_mtp_model else self.num_layers
+        end_layer = self.num_layers if not is_mtp_model else self.num_layers + mtp_layers
+        for layer_id in range(start_layer, end_layer):
             if self.is_quant:
                 self.infer_quant_net_convert_layer_weight(src_hf_dir, layer_id, hf_weight_map)
             else:

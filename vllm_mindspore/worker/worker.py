@@ -20,6 +20,7 @@
 import gc
 import os
 import math
+import inspect
 from typing import Tuple, Optional
 
 import torch
@@ -34,7 +35,7 @@ from vllm.distributed import (
 
 from vllm.logger import init_logger
 
-from vllm_mindspore.utils import is_mindformers_model_backend
+from vllm_mindspore.utils import is_mindformers_model_backend, get_valid_dtype
 from vllm.model_executor import set_random_seed
 from vllm.sequence import SequenceGroupMetadata
 from vllm.sampling_params import SamplingParams
@@ -63,7 +64,10 @@ def _prepare_input_for_warmup(model_config, model_runner, cache_engine, is_prefi
     ]
 
     model_input = model_runner.prepare_model_input(seqs)
-    return model_input
+
+    dtype = get_valid_dtype(model_config.dtype)
+    previous_hidden_states = torch.ones([bs, seq_len, model_config.get_hidden_size()], dtype=dtype)
+    return model_input, previous_hidden_states
 
 
 def _warm_up_model(self) -> None:
@@ -71,12 +75,15 @@ def _warm_up_model(self) -> None:
     kv_cache = self.cache_engine[0].gpu_cache
 
     # warmup for prefill
-    model_input = _prepare_input_for_warmup(self.model_config, self.model_runner, self.cache_engine[0], True)
-    self.model_runner.execute_model(model_input, kv_cache, None)
+    model_input, previous_hidden_states = \
+        _prepare_input_for_warmup(self.model_config, self.model_runner, self.cache_engine[0], True)
+    self.model_runner.execute_model(model_input, kv_cache, None, previous_hidden_states=previous_hidden_states)
     torch.cuda.synchronize()
     # warmup for decode
-    model_input = _prepare_input_for_warmup(self.model_config, self.model_runner, self.cache_engine[0], False)
-    self.model_runner.execute_model(model_input, kv_cache, None)
+    model_input, previous_hidden_states = \
+        _prepare_input_for_warmup(self.model_config, self.model_runner, self.cache_engine[0], False)
+
+    self.model_runner.execute_model(model_input, kv_cache, None, previous_hidden_states=previous_hidden_states)
     torch.cuda.synchronize()
 
     # Reset the seed to ensure that the random state is not affected by

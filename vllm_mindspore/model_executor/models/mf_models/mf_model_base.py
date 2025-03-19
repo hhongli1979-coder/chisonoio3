@@ -121,17 +121,7 @@ class MfModelBase(MsModelBase):
         raise NotImplementedError("pad_block_table not implemented.")
 
 
-    def forward(
-        self,
-        input_ids: Tensor,
-        positions: Tensor,
-        kv_caches: List[Tensor],
-        attn_metadata: AttentionMetadata,
-        intermediate_tensors: Optional[IntermediateTensors] = None,
-        inputs_embeds: Optional[Tensor] = None,
-    ) -> Union[Tensor, IntermediateTensors]:
-        self.update_mf_kvcaches()
-
+    def prepare_inputs(self, input_ids, positions, attn_metadata):
         seq_lens = attn_metadata.seq_lens
         max_query_len = attn_metadata.max_query_len
         # When Mutli-Step is enabled with Chunked-Prefill, prefills and
@@ -166,6 +156,21 @@ class MfModelBase(MsModelBase):
         model_inputs["position_ids"] = position_ids
         model_inputs["q_seq_lens"] = q_seq_lens
         model_inputs["attention_mask"] = attention_mask
+        return is_prefill, model_inputs
+
+
+    def forward(
+        self,
+        input_ids: Tensor,
+        positions: Tensor,
+        kv_caches: List[Tensor],
+        attn_metadata: AttentionMetadata,
+        intermediate_tensors: Optional[IntermediateTensors] = None,
+        inputs_embeds: Optional[Tensor] = None,
+    ) -> Union[Tensor, IntermediateTensors]:
+        self.update_mf_kvcaches()
+
+        is_prefill, model_inputs = self.prepare_inputs()
 
         if is_prefill:
             self.network.phase = "prefill"
