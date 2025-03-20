@@ -32,7 +32,7 @@ from vllm.sequence import IntermediateTensors
 from vllm.attention.backends.abstract import AttentionType
 from vllm.distributed import get_tensor_model_parallel_world_size
 from vllm.logger import init_logger
-
+import vllm.envs as envs
 
 from mindformers.tools.register.config import MindFormerConfig
 
@@ -50,6 +50,7 @@ from vllm_mindspore.utils import calc_block_num
 
 import mindspore as ms
 from mindspore import Tensor, JitConfig, Model
+
 from vllm_mindspore.model_executor.models.mf_models.qwen2_infer_parallelism import Qwen2InferParallelism
 from vllm_mindspore.model_executor.models.mf_models.attention_mask import LowerTriangularMask
 
@@ -83,6 +84,7 @@ def _batch_seq(input_tokens, prefill):
 
     return ms.mint.reshape(input_tokens, (-1, 1)).to(ms.int32)
 
+
 class Fake_Attention:
     def __init__(self):
         self.kv_cache = [
@@ -90,6 +92,7 @@ class Fake_Attention:
             ).parallel_config.pipeline_parallel_size)
         ]
         self.attn_type = AttentionType.DECODER
+
 
 class Qwen2ForCausalLM(MsModelBase):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
@@ -141,6 +144,16 @@ class Qwen2ForCausalLM(MsModelBase):
             compilation_config.static_forward_context[str(i)] = self.kv_caches[i]
 
         self.casual_mask = LowerTriangularMask(mf_model_config=self.mf_model_config)
+
+        # self.prefill_mask = Tensor(np.triu(np.ones(shape=(128, 128), dtype=np.float16), k=1), dtype=ms.bfloat16)
+
+        # self.decode_mask = Tensor(np.triu(np.ones(shape=(self.mf_model_config.seq_length,
+        #                                                  self.mf_model_config.seq_length), dtype=np.int8), k=1),
+        #                           dtype=ms.bfloat16)
+
+        # self.hard_mask = Tensor([0], dtype=ms.bfloat16).reshape(1, 1)
+
+        # self.gather = ms.ops.Gather()
         self.set_flags = False
 
     def update_mf_kvcaches(self):
@@ -160,6 +173,16 @@ class Qwen2ForCausalLM(MsModelBase):
             )
         self.mf_kvcaches_init = True
 
+    def gen_attention_mask(self, is_prefill, position_ids, query_lens):
+        if is_prefill:
+            attention_mask = self.prefill_mask
+        else:
+            if max(query_lens) > 1:
+                attention_mask = self.gather(self.decode_mask, position_ids, 0)
+            else:
+                attention_mask = self.hard_mask
+        return attention_mask
+
     def forward(
         self,
         input_ids: Tensor,
@@ -171,29 +194,54 @@ class Qwen2ForCausalLM(MsModelBase):
     ) -> Union[Tensor, IntermediateTensors]:
         self.update_mf_kvcaches()
 
-        query_lens = attn_metadata.query_lens
-        kv_cache_lens = attn_metadata.seq_lens_tensor.asnumpy() - query_lens
-        if attn_metadata.num_decode_tokens == 0 and kv_cache_lens.max() == 0:
-            is_prefill = True
-        else:
-            is_prefill = False
-        q_seq_lens = ms.Tensor(query_lens, dtype=ms.int32)
-        position_ids = ms.Tensor(positions, dtype=ms.int32)
-        attention_mask = self.casual_mask.gen_attention_mask(is_prefill, position_ids, query_lens)
+        if envs.VLLM_USE_V1:
+            if attn_metadata.max_context_lens == 0:
+                is_prefill = True
+            else:
+                is_prefill = False
+            q_seq_lens = attn_metadata.q_seq_lens
+            # query_lens = q_seq_lens.tolist()
+            # attention_mask = self.gen_attention_mask(is_prefill, position_ids, query_lens)
+            attention_mask = self.casual_mask.gen_attention_mask(is_prefill, position_ids, q_seq_lens)
 
-        model_inputs = {}
-        model_inputs["input_ids"] = _batch_seq(input_ids, is_prefill)
-        model_inputs["batch_valid_length"] = ms.Tensor.from_numpy(np.expand_dims(
-            attn_metadata.seq_lens_tensor.asnumpy(), 0))
-        model_inputs["block_tables"] = _pad_block_table(
-            attn_metadata.block_tables,
-            self.mf_model_config.seq_length,
-            self.mf_model_config.block_size,
-        )
-        model_inputs["slot_mapping"] = attn_metadata.slot_mapping
-        model_inputs["position_ids"] = position_ids
-        model_inputs["q_seq_lens"] = q_seq_lens
-        model_inputs["attention_mask"] = attention_mask
+            model_inputs = {}
+            model_inputs["input_ids"] = _batch_seq(input_ids, is_prefill)
+            model_inputs["batch_valid_length"] = ms.Tensor.from_numpy(np.expand_dims(
+                attn_metadata.seq_lens.asnumpy(), 0))
+            model_inputs["block_tables"] = _pad_block_table(
+                attn_metadata.block_tables,
+                self.mf_model_config.seq_length,
+                self.mf_model_config.block_size,
+            )
+            model_inputs["slot_mapping"] = attn_metadata.slot_mapping
+            model_inputs["position_ids"] = positions
+            model_inputs["q_seq_lens"] = q_seq_lens
+            model_inputs["attention_mask"] = attention_mask
+        else:
+            query_lens = attn_metadata.query_lens
+            kv_cache_lens = attn_metadata.seq_lens_tensor.asnumpy() - query_lens   
+            if attn_metadata.num_decode_tokens == 0 and kv_cache_lens.max() == 0:
+                is_prefill = True
+            else:
+                is_prefill = False
+
+            q_seq_lens = ms.Tensor(query_lens, dtype=ms.int32)
+            position_ids = ms.Tensor(positions, dtype=ms.int32)
+            attention_mask = self.casual_mask.gen_attention_mask(is_prefill, position_ids, query_lens)
+
+            model_inputs = {}
+            model_inputs["input_ids"] = _batch_seq(input_ids, is_prefill)
+            model_inputs["batch_valid_length"] = ms.Tensor.from_numpy(np.expand_dims(
+                attn_metadata.seq_lens_tensor.asnumpy(), 0))
+            model_inputs["block_tables"] = _pad_block_table(
+                attn_metadata.block_tables,
+                self.mf_model_config.seq_length,
+                self.mf_model_config.block_size,
+            )
+            model_inputs["slot_mapping"] = attn_metadata.slot_mapping
+            model_inputs["position_ids"] = position_ids
+            model_inputs["q_seq_lens"] = q_seq_lens
+            model_inputs["attention_mask"] = attention_mask
 
         if is_prefill:
             self.network.phase = "prefill"
@@ -238,5 +286,6 @@ class Qwen2ForCausalLM(MsModelBase):
         model_parallelism.infer_convert_and_parallelism(self.mf_config.load_checkpoint)
 
         self.network.set_dynamic_inputs()
-
+        dynamic_hidden_states = ms.Tensor(shape=[None, None], dtype=self.mf_model_config.compute_dtype)
+        self.network.lm_head.set_inputs(dynamic_hidden_states)
         return None
