@@ -187,6 +187,21 @@ vllm.config.ModelConfig.get_head_size = get_head_size
 vllm.config.ModelConfig._verify_quantization = _verify_quantization
 vllm.config.ModelConfig.get_num_kv_heads = get_num_kv_heads
 
+
+from vllm_mindspore.v1.attention.backends import flash_attn
+import vllm.v1.attention.backends
+vllm.v1.attention.backends.flash_attn = flash_attn
+
+from vllm_mindspore.v1.worker.gpu_model_runner import _prepare_inputs
+vllm.v1.worker.gpu_model_runner.GPUModelRunner._prepare_inputs = _prepare_inputs
+
+from vllm_mindspore.v1.worker.gpu_model_runner import initializer_kv_cache
+vllm.v1.worker.gpu_model_runner.GPUModelRunner.initializer_kv_cache = initializer_kv_cache
+
+import vllm.v1.worker.block_table
+from vllm_mindspore.v1.worker.block_table import BlockTable
+vllm.v1.worker.block_table.BlockTable = BlockTable
+
 from .utils import check_ready
 
 check_ready()
