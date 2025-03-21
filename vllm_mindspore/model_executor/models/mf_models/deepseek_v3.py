@@ -33,7 +33,7 @@ from vllm.logger import init_logger
 
 from mindformers.tools.register.config import MindFormerConfig
 from mindspore.common.api import _pynative_executor
-from mindformers.core.context import build_context
+from mindformers.core.context.build_context import build_mf_context
 from mindformers.core.parallel_config import build_parallel_config
 from mindformers.trainer.utils import transform_and_load_checkpoint
 from research.deepseek3.deepseek3_config import (
@@ -90,7 +90,7 @@ class DeepseekV3ForCausalLM(MsModelBase):
         )
 
         self.mf_config = MindFormerConfig(os.getenv("MINDFORMERS_MODEL_CONFIG"))
-        build_context(self.mf_config, is_set_ms_ctx=False, is_init_ms=False)
+        build_mf_context(self.mf_config)
         build_parallel_config(self.mf_config)
         self.mf_config.model.model_config.parallel_config = (
             self.mf_config.parallel_config
