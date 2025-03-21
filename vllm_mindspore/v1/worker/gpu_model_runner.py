@@ -10,10 +10,6 @@ from vllm_mindspore.v1.attention.backends.flash_attn import (FlashAttentionMetad
 from vllm_mindspore.utils import get_valid_dtype
 from vllm.v1.kv_cache_interface import FullAttentionSpec
 from vllm.v1.utils import bind_kv_cache
-if TYPE_CHECKING:
-    from vllm.v1.core.scheduler_output import SchedulerOutput
-
-logger = init_logger(__name__)
 
 
 def _prepare_inputs(
@@ -159,7 +155,7 @@ def _prepare_inputs(
 
 def create_block(shape, dtype, name=None, device=None):
     from mindspore import mint
-    import mindspore import dtype as mstype
+    import mindspore.dtype as mstype
     blocks = mint.empty(shape, dtype=dtype, device=device)
     return blocks
 
