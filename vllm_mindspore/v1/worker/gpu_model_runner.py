@@ -123,7 +123,9 @@ def _prepare_inputs(
 
     q_seq_lens = torch.Tensor(num_scheduled_tokens).to(torch.int32)
 
-    context_lens = torch.Tensor(self.input_batch_num_computed_tokens_cpu[:num_reqs]).to(torch.int32)
+    context_lens = torch.Tensor(self.input_batch.num_computed_tokens_cpu[:num_reqs]).to(torch.int32)
+
+    max_context_lens = self.input_batch.num_computed_tokens_cpu[:num_reqs].max()
 
     attn_metadata = FlashAttentionMetadata(
         seq_lens=seq_lens,
@@ -131,7 +133,8 @@ def _prepare_inputs(
         slot_mapping=slot_mapping,
         q_seq_lens=q_seq_lens,
         max_seq_len=max_seq_len,
-        context_lens=context_lens
+        context_lens=context_lens,
+        max_context_lens=max_context_lens,
     )
 
     use_spec_decode = len(

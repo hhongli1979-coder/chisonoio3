@@ -109,6 +109,7 @@ class FlashAttentionMetadata:
     slot_mapping: torch.Tensor
     q_seq_lens: torch.Tensor
     context_lens: torch.Tensor
+    max_context_lens: int
 
     def __getitem__(self, key):
         if key == "batch_valid_length":
