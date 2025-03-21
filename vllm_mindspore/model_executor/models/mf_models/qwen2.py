@@ -32,7 +32,7 @@ from vllm.sequence import IntermediateTensors
 from vllm.attention.backends.abstract import AttentionType
 from vllm.distributed import get_tensor_model_parallel_world_size
 from vllm.logger import init_logger
-import vllm.env as envs
+import vllm.envs as envs
 
 from mindformers.tools.register.config import MindFormerConfig
 
