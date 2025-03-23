@@ -1,1 +1,6 @@
 ray
+vllm
+mindspore
+mindformers
+mindspore_gs
+msadapter
