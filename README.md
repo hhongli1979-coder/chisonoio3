@@ -16,7 +16,7 @@ By using the `vllm-mindspore`, popular open-source models, can run seamlessly fo
 - Software:
     - Python >= 3.9
     - CANN >= 8.0.0
-    - MindSpore >=2.5.0
+    - MindSpore >=2.6.0
 
 ---
 
@@ -33,7 +33,7 @@ Install from source code. [Wiki Installation.](https://gitee.com/mindspore/vllm-
 ##### Pre-built images
 
 ```shell
-docker pull hub.oepkgs.net/oedeploy/openeuler/aarch64/mindspore:v1.0
+docker pull hub.oepkgs.net/oedeploy/openeuler/aarch64/mindspore:latest
 ```
 
 ##### Build image from source
