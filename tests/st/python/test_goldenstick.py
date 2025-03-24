@@ -15,6 +15,7 @@
 # ============================================================================
 """test demo for st."""
 import pytest
+import set_env
 
 
 class TestGoldenStick:
@@ -28,6 +29,9 @@ class TestGoldenStick:
         """
         test case aaa
         """
+        import os
+        for k, v in os.environ.items():
+            print(f"{k} = {v}")
         from mindspore_gs.ptq import PTQConfig
         a = PTQConfig()
         assert a.group_size == 0
