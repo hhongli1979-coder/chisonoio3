@@ -1,3 +1,17 @@
 #!/bin/bash
 
+export MINDFORMERS_MODEL_CONFIG=/home/zxh/predict_deepseek_r1_671b_w8a8.yaml
+export ASCEND_CUSTOM_PATH=$ASCEND_HOME_PATH/../
+export vLLM_MODEL_BACKEND=MindFormers
+export vLLM_MODEL_MEMORY_USE_GB=53
+export ASCEND_TOTAL_MEMORY_GB=64
+export MS_ENABLE_LCCL=off
+export HCCL_OP_EXPANSION_MODE=AIV
+export HCCL_SOCKET_IFNAME=enp189s0f0
+export GLOO_SOCKET_IFNAME=enp189s0f0
+export TP_SOCKET_IFNAME=enp189s0f0
+export HCCL_CONNECT_TIMEOUT=3600
+export MS_ALLOC_CONF="enable_vmm:True"
+export MS_DEV_JIT_SYNTAX_LEVEL=0
+
 pytest ./st
