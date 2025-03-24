@@ -32,6 +32,7 @@ class TestGoldenStick:
         import os
         for k, v in os.environ.items():
             print(f"{k} = {v}")
+        assert True == False
         from mindspore_gs.ptq import PTQConfig
         a = PTQConfig()
         assert a.group_size == 0
