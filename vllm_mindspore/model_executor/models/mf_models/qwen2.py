@@ -271,15 +271,18 @@ class Qwen2ForCausalLM(MsModelBase):
         hidden_states: Tensor,
         sampling_metadata: SamplingMetadata,
     ) -> Optional[Tensor]:
-        selected_token_indices = sampling_metadata.selected_token_indices
-        if selected_token_indices is not None and selected_token_indices.numel() <= 0:
-            logits = ms.mint.zeros((0, self.mf_model_config.vocab_size),
-                                    dtype=self.mf_model_config.compute_dtype)
+        if sampling_metadata is not None:
+            selected_token_indices = sampling_metadata.selected_token_indices
+            if selected_token_indices is not None and selected_token_indices.numel() <= 0:
+                logits = ms.mint.zeros((0, self.mf_model_config.vocab_size),
+                                        dtype=self.mf_model_config.compute_dtype)
+            else:
+                hidden_states = hidden_states.index_select(0, selected_token_indices)
+                logits = self.network.lm_head(hidden_states)
+                logits = logits.reshape(-1, logits.shape[-1])
         else:
-            hidden_states = hidden_states.index_select(0, selected_token_indices)
             logits = self.network.lm_head(hidden_states)
             logits = logits.reshape(-1, logits.shape[-1])
-
         return logits
 
     def sample(
