@@ -33,6 +33,7 @@ from vllm.attention.backends.abstract import AttentionType
 from vllm.distributed import get_tensor_model_parallel_world_size
 from vllm.logger import init_logger
 import vllm.envs as envs
+from vllm.attention.layer import Attention
 
 from mindformers.tools.register.config import MindFormerConfig
 
@@ -85,13 +86,16 @@ def _batch_seq(input_tokens, prefill):
     return ms.mint.reshape(input_tokens, (-1, 1)).to(ms.int32)
 
 
-class Fake_Attention:
-    def __init__(self):
+class Fake_Attention(Attention):
+    def __init__(self, mf_model_config):
         self.kv_cache = [
             torch.tensor([]) for _ in range(get_current_vllm_config(
             ).parallel_config.pipeline_parallel_size)
         ]
         self.attn_type = AttentionType.DECODER
+        self.num_kv_heads=mf_model_config.n_kv_heads,
+        self.head_size=mf_model_config.hidden_size // mf_model_config.num_heads,
+        self.dtype=mf_model_config.compute_dtype
 
 
 class Qwen2ForCausalLM(MsModelBase):
@@ -135,7 +139,7 @@ class Qwen2ForCausalLM(MsModelBase):
         self.sampler = get_sampler()
         self.set_modules({"model": self.network})
 
-        self.kv_caches = [Fake_Attention() for i in range(self.mf_model_config.num_layers)]
+        self.kv_caches = [Fake_Attention(self.mf_model_config) for i in range(self.mf_model_config.num_layers)]
         compilation_config = get_current_vllm_config().compilation_config
 
         if prefix in compilation_config.static_forward_context:
@@ -192,6 +196,11 @@ class Qwen2ForCausalLM(MsModelBase):
         intermediate_tensors: Optional[IntermediateTensors] = None,
         inputs_embeds: Optional[Tensor] = None,
     ) -> Union[Tensor, IntermediateTensors]:
+        attn_metadata = get_forward_context().attn_metadata
+        if attn_metadata is None:
+            return ms.Tensor((np.zeros(len(input_ids), self.mf_model_config.hidden_size)),\
+                             dtype=self.mf_model_config.compute_dtype)
+
         self.update_mf_kvcaches()
 
         if envs.VLLM_USE_V1:
