@@ -14,9 +14,7 @@
 # limitations under the License.
 # ============================================================================
 """test demo for st."""
-import pytest
 import mindspore as ms
-import vllm_mindspore
 from vllm_mindspore import npu_ops
 import numpy as np
 from mindspore import Tensor
@@ -57,6 +55,42 @@ def testcase():
     assert np.allclose(in_slot_mapping, out_slot_mapping, 1e-3, 1e-3)
     print("passed.")
 
+def testcase2():
+    ms.context.set_context(mode=ms.PYNATIVE_MODE, device_target="Ascend")
+    in_block_tables = Tensor(np.load("data/block_tables.npy"))
+    in_input_positions = Tensor(np.load("data/input_positions.npy"))
+    in_input_tokens = Tensor(np.load("data/input_tokens.npy"))
+    in_sampled_token_ids = Tensor(np.load("data/sampled_token_ids.npy"))
+    in_seq_lens_tensor = Tensor(np.load("data/seq_lens_tensor.npy"))
+    in_slot_mapping = Tensor(np.load("data/slot_mapping.npy"))
+    num_seqs = 256
+    num_queries = 256
+    block_size = 32
+
+    npu_ops.adv_step_flash(num_seqs=num_seqs,
+                            num_queries=num_queries,
+                            block_size=block_size,
+                            input_tokens=in_input_tokens,
+                            sampled_token_ids=in_sampled_token_ids,
+                            input_positions=in_input_positions,
+                            seq_lens=in_seq_lens_tensor,
+                            slot_mapping=in_slot_mapping,
+                            block_tables=in_block_tables)
+
+    out_block_tables = np.load("data/o_block_tables.npy")
+    out_input_positions = np.load("data/o_input_positions.npy")
+    out_input_tokens = np.load("data/o_input_tokens.npy")
+    out_sampled_token_ids = np.load("data/o_sampled_token_ids.npy")
+    out_seq_lens_tensor = np.load("data/o_seq_lens_tensor.npy")
+    out_slot_mapping = np.load("data/o_slot_mapping.npy")
+    assert np.allclose(in_block_tables, out_block_tables)
+    assert np.allclose(in_input_positions, out_input_positions)
+    assert np.allclose(in_input_tokens, out_input_tokens)
+    assert np.allclose(in_sampled_token_ids, out_sampled_token_ids)
+    assert np.allclose(in_seq_lens_tensor, out_seq_lens_tensor)
+    assert np.allclose(in_slot_mapping, out_slot_mapping)
+    print("passed.")
+
 
 if __name__ == "__main__":
-    testcase()
+    testcase2()
