@@ -96,8 +96,9 @@ class Fake_Attention(Attention):
         self.num_kv_heads=mf_model_config.n_kv_heads,
         self.head_size=mf_model_config.hidden_size // mf_model_config.num_heads,
         self.dtype=mf_model_config.compute_dtype
-        self.num_kv_heads = self.num_kv_heads[0]
-        self.head_size = self.head_size[0]
+        self.num_kv_heads = self.num_kv_heads[0]  # somethings wrong, can be deleted
+        self.num_kv_heads = self.num_kv_heads // get_tensor_model_parallel_world_size()
+        self.head_size = self.head_size[0] # somethings wrong, can be deleted
 
 
 class Qwen2ForCausalLM(MsModelBase):
@@ -117,9 +118,10 @@ class Qwen2ForCausalLM(MsModelBase):
 
         self.mf_model_config = LlamaConfig_MF(**self.mf_config.model.model_config)
         # Cannot get num_gpu_blocks from cache config now, calculate one first.
-        self.mf_model_config.num_blocks = calc_block_num(
-            self.cache_config, self.model_config, self.parallel_config
-        )
+        # self.mf_model_config.num_blocks = calc_block_num(
+        #     self.cache_config, self.model_config, self.parallel_config
+        # )
+        self.mf_model_config.num_blocks = 1024 # temporaty set to 1024, because not support profiling run
         self.mf_model_config.block_size = self.cache_config.block_size
         if self.mf_config.moe_config:
             self.mf_model_config.moe_config = self.mf_config.moe_config
@@ -213,7 +215,7 @@ class Qwen2ForCausalLM(MsModelBase):
             q_seq_lens = attn_metadata.q_seq_lens
             # query_lens = q_seq_lens.tolist()
             # attention_mask = self.gen_attention_mask(is_prefill, position_ids, query_lens)
-            attention_mask = self.casual_mask.gen_attention_mask(is_prefill, position_ids, q_seq_lens)
+            attention_mask = self.casual_mask.gen_attention_mask(is_prefill, positions, q_seq_lens)
 
             model_inputs = {}
             model_inputs["input_ids"] = _batch_seq(input_ids, is_prefill)
@@ -224,9 +226,9 @@ class Qwen2ForCausalLM(MsModelBase):
                 self.mf_model_config.seq_length,
                 self.mf_model_config.block_size,
             )
-            model_inputs["slot_mapping"] = attn_metadata.slot_mapping
-            model_inputs["position_ids"] = positions
-            model_inputs["q_seq_lens"] = q_seq_lens
+            model_inputs["slot_mapping"] = attn_metadata.slot_mapping.to(ms.int32)
+            model_inputs["position_ids"] = positions.to(ms.int32)
+            model_inputs["q_seq_lens"] = q_seq_lens.to(ms.int32)
             model_inputs["attention_mask"] = attention_mask
         else:
             query_lens = attn_metadata.query_lens
