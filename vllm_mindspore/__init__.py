@@ -213,6 +213,11 @@ import vllm.v1.worker.block_table
 from vllm_mindspore.v1.worker.block_table import BlockTable
 vllm.v1.worker.block_table.BlockTable = BlockTable
 
+import vllm.v1.worker.gpu_input_batch
+from vllm_mindspore.v1.worker.gpu_input_batch import InputBatch
+vllm.v1.worker.gpu_input_batch.InputBatch = InputBatch
+vllm.v1.worker.gpu_model_runner.InputBatch = InputBatch
+
 from .utils import check_ready
 
 check_ready()
