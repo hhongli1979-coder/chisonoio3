@@ -96,6 +96,8 @@ class Fake_Attention(Attention):
         self.num_kv_heads=mf_model_config.n_kv_heads,
         self.head_size=mf_model_config.hidden_size // mf_model_config.num_heads,
         self.dtype=mf_model_config.compute_dtype
+        self.num_kv_heads = self.num_kv_heads[0]
+        self.head_size = self.head_size[0]
 
 
 class Qwen2ForCausalLM(MsModelBase):

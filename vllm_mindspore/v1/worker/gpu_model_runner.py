@@ -91,7 +91,7 @@ def _prepare_inputs(
     # because torch.index_select is much faster than np.take for large
     # tensors.
     block_table_cpu = self.input_batch.block_table.get_cpu_tensor()
-    block_numbers = block_table_cpu.flatten()[block_table_indices].numpy()
+    block_numbers = block_table_cpu.flatten().numpy()[block_table_indices]
     block_offsets = positions_np % self.block_size
     np.add(block_numbers * self.block_size,
             block_offsets,
@@ -117,8 +117,7 @@ def _prepare_inputs(
     # Common case (1D positions)
     self.positions[:total_num_scheduled_tokens].copy_(
         self.positions_cpu[:total_num_scheduled_tokens])
-    query_start_loc = self.query_start_loc_cpu[:num_reqs + 1].to(
-        self.device, non_blocking=True)
+    query_start_loc = self.query_start_loc_cpu[:num_reqs + 1]
     seq_lens = self.seq_lens_cpu[:num_reqs]
 
     slot_mapping = self.slot_mapping_cpu[:total_num_scheduled_tokens].long()
@@ -161,7 +160,6 @@ def _prepare_inputs(
 
 def create_block(shape, dtype, name=None, device=None):
     from mindspore import mint
-    import mindspore.dtype as mstype
     blocks = mint.empty(shape, dtype=dtype, device=device)
     return blocks
 
