@@ -103,7 +103,7 @@ class FlashAttentionMetadata:
 
     max_seq_len: int
     seq_lens: torch.Tensor
-    block_table: torch.Tensor
+    block_tables: torch.Tensor
     slot_mapping: torch.Tensor
     q_seq_lens: torch.Tensor
     context_lens: torch.Tensor
