@@ -199,7 +199,7 @@ class InputBatch:
         self.token_ids_cpu[req_index,
                            start_idx:end_idx] = request.output_token_ids
         self.token_ids_cpu_tensor[req_index, start_idx:end_idx] = \
-            self.token_ids_cpu[req_index, start_idx:end_idx]
+            torch.from_numpy(self.token_ids_cpu[req_index, start_idx:end_idx])
         # Number of token ids in token_ids_cpu.
         # NOTE(woosuk): This may include spec decode tokens.
         self.num_tokens[req_index] = request.num_tokens

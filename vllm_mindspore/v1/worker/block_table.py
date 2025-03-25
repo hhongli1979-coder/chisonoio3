@@ -70,7 +70,7 @@ class BlockTable:
         self.block_table_np[[src, tgt]] = self.block_table_np[[tgt, src]]
 
     def commit(self, num_reqs: int) -> None:
-        self.block_table[:num_reqs].copy_(torch.numpy(self.block_table[:num_reqs]),
+        self.block_table[:num_reqs].copy_(torch.from_numpy(self.block_table[:num_reqs]),
                                           non_blocking=True)
 
     def clear(self) -> None:
@@ -83,7 +83,7 @@ class BlockTable:
 
     def get_cpu_tensor(self) -> torch.Tensor:
         """Returns the CPU tensor of the block table."""
-        self.block_table_cpu.copy_(torch.numpy(self.block_table_np),
+        self.block_table_cpu.copy_(torch.from_numpy(self.block_table_np),
                                    non_blocking=True)
         return self.block_table_cpu
 

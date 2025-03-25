@@ -202,7 +202,7 @@ class Qwen2ForCausalLM(MsModelBase):
     ) -> Union[Tensor, IntermediateTensors]:
         attn_metadata = get_forward_context().attn_metadata
         if attn_metadata is None:
-            return ms.Tensor((np.zeros(len(input_ids), self.mf_model_config.hidden_size)),\
+            return ms.Tensor(np.zeros((len(input_ids), self.mf_model_config.hidden_size)),\
                              dtype=self.mf_model_config.compute_dtype)
 
         self.update_mf_kvcaches()
