@@ -58,6 +58,9 @@ class DeepseekV3ForCausalLM(MfModelBase):
 
         self.mf_model_config = DeepseekV3Config_MF(**self.mf_config.model.model_config)
         self.mf_model_config.num_blocks = calc_block_num(self.cache_config, self.model_config, self.parallel_config)
+        if vllm_config.speculative_config is not None:
+            self.mf_model_config.num_blocks = (self.mf_model_config.num_blocks * self.mf_model_config.num_layers //
+                                               (self.mf_model_config.num_layers + 1))
         self.mf_model_config.block_size = self.cache_config.block_size
         if self.mf_config.moe_config:
             self.mf_model_config.moe_config = self.mf_config.moe_config

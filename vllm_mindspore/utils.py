@@ -20,6 +20,7 @@ import contextlib
 import gc
 import logging
 import os
+import sys
 from typing import (
     TYPE_CHECKING,
     Callable,
@@ -348,5 +349,11 @@ def is_use_mla(model_config):
         return False
 
     return hasattr(model_config.hf_text_config, "model_type") and (
-        model_config.hf_text_config.model_type in ("deepseek_v3",)
+        model_config.hf_text_config.model_type in ("deepseek_v3", "deepseek_mtp")
     )
+
+
+def update_modules(name, module):
+    logger.info(f"replace module {name} by {module}")
+    sys.modules.update({name: module})
+
