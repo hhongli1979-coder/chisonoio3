@@ -19,7 +19,6 @@ from . import set_env
 env_manager = set_env.EnvVarManager()
 env_vars = {
     "ASCEND_TOTAL_MEMORY_GB": "29",
-    "vLLM_MODEL_MEMORY_USE_GB": "20",
     "LCCL_DETERMINISTIC": "1",
     "HCCL_DETERMINISTIC": "true",
     "ATB_MATMUL_SHUFFLE_K_ENABLE": "0",
