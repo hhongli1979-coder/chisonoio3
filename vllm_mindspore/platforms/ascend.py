@@ -142,7 +142,7 @@ class AscendPlatform(Platform):
                 "For now, we will try default size(64GB) which might not be correct exactly."
             )
         max_device_memory_for_ms = str(total_device_memory * cache_config.gpu_memory_utilization) + 'GB'
-        ms.set_context(max_device_memory=max_device_memory_for_ms)
+        # ms.set_context(max_device_memory=max_device_memory_for_ms)
         logger.info("max_device_memory for mindspore is: ", max_device_memory_for_ms)
 
     @classmethod

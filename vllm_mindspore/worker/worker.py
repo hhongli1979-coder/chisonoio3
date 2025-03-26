@@ -181,7 +181,8 @@ def determine_num_available_blocks(self) -> Tuple[int, int]:
             f"{(available_kv_cache_memory / GiB_bytes):.2f}GiB."
         )
 
-    logger.info(msg)
+    # logger.info(msg)
+    print(f'==============++++++++++++==========={msg}', flush = True)
 
     # Final cleanup
     if self.model_runner.lora_manager:
