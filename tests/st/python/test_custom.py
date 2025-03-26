@@ -14,9 +14,7 @@
 # limitations under the License.
 # ============================================================================
 """test demo for st."""
-import pytest
 import mindspore as ms
-import vllm_mindspore
 from vllm_mindspore import npu_ops
 import numpy as np
 from mindspore import Tensor
@@ -32,7 +30,6 @@ def testcase():
     num_seqs = 256
     num_queries = 256
     block_size = 32
-    # block_tables_stride = 4
     npu_ops.adv_step_flash(num_seqs=num_seqs,
                            num_queries=num_queries,
                            block_size=block_size,
@@ -56,7 +53,6 @@ def testcase():
     assert np.allclose(in_seq_lens_tensor, out_seq_lens_tensor, 1e-3, 1e-3)
     assert np.allclose(in_slot_mapping, out_slot_mapping, 1e-3, 1e-3)
     print("passed.")
-
 
 if __name__ == "__main__":
     testcase()
