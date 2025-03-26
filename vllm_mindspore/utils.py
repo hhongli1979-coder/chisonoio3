@@ -172,26 +172,13 @@ def ascend_device_count_stateless() -> List[str]:
 
         return len(res)
 
-    import re
-    import subprocess
+    device_num = ms.hal.device_count()
 
-    output = subprocess.check_output(["npu-smi", "info"], encoding="utf-8")
-    res = re.findall(
-        r"\|\s+\d+\s+\w+\s+\|\s+(\w+)\s+\|\s+(?:[0-9\.]+|-)\s+[0-9\.]+\s+\d+\s+\/\s+\d+\s+\|",
-        output,
-    )
-
-    avl_devices = []
-    for i, stat in enumerate(res):
-        if stat != "OK":
-            logger.warning("Device %d is not ok, status is %s!" % (i, stat))
-        else:
-            avl_devices.append(str(i))
-    visible_device_str = ",".join(avl_devices)
+    visible_device_str = ",".join([str(n) for n in range(device_num)])
     os.environ["ASCEND_RT_VISIBLE_DEVICES"] = visible_device_str
     logger.info('Set environ "ASCEND_RT_VISIBLE_DEVICES" as %s' % visible_device_str)
 
-    return len(avl_devices)
+    return device_num
 
 
 def ascend_is_initialized():
