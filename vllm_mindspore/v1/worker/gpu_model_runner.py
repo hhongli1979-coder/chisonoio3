@@ -67,7 +67,7 @@ def _prepare_inputs(
     np.add(self.input_batch.num_computed_tokens_cpu[req_indices],
             arange,
             out=positions_np)
-    self.position_cpu[:total_num_scheduled_tokens] = torch.from_numpy(positions_np)
+    self.positions_cpu[:total_num_scheduled_tokens] = torch.from_numpy(positions_np)
 
     # Get token indices.
     # E.g., [0, 1, 0, 1, 2, 3, 4, 0, 1, 2]
