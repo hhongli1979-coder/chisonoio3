@@ -16,6 +16,10 @@ from vllm.logger import logger
 from vllm.distributed.parallel_state import get_pp_group
 from vllm.utils import cdiv
 from vllm.logger import init_logger
+from vllm.v1.worker.gpu_input_batch import CachedRequestState
+from vllm.model_executor.layers.rotary_embedding import MRotaryEmbedding
+from vllm.sampling_params import SamplingType
+
 
 logger = init_logger(__name__)
 def _prepare_inputs(
@@ -63,6 +67,7 @@ def _prepare_inputs(
     np.add(self.input_batch.num_computed_tokens_cpu[req_indices],
             arange,
             out=positions_np)
+    self.position_cpu[:total_num_scheduled_tokens] = torch.from_numpy(positions_np)
 
     # Get token indices.
     # E.g., [0, 1, 0, 1, 2, 3, 4, 0, 1, 2]
@@ -86,7 +91,7 @@ def _prepare_inputs(
     # NOTE(woosuk): We can't simply use `token_indices // block_size` here
     # because M (max_model_len) is not necessarily divisible by block_size.
     block_table_indices = (req_indices * self.max_num_blocks_per_req +
-                            positions_np // self.block_size)
+                           positions_np // self.block_size)
     # NOTE(woosuk): We use torch.index_select instead of np.take here
     # because torch.index_select is much faster than np.take for large
     # tensors.
@@ -111,12 +116,12 @@ def _prepare_inputs(
     self.seq_lens_cpu[:num_reqs] = torch.from_numpy(self.seq_lens_np[:num_reqs])
 
     # Copy the tensors to the GPU.
-    self.input_ids[:total_num_scheduled_tokens].copy_(
-        self.input_ids_cpu[:total_num_scheduled_tokens])
+    self.input_ids[:total_num_scheduled_tokens] = \
+        self.input_ids_cpu[:total_num_scheduled_tokens]
 
     # Common case (1D positions)
-    self.positions[:total_num_scheduled_tokens].copy_(
-        self.positions_cpu[:total_num_scheduled_tokens])
+    self.positions[:total_num_scheduled_tokens] = \
+        self.positions_cpu[:total_num_scheduled_tokens]
     query_start_loc = self.query_start_loc_cpu[:num_reqs + 1]
     seq_lens = self.seq_lens_cpu[:num_reqs]
 
@@ -342,3 +347,203 @@ def profile_run(self) -> None:
         del hidden_states, logits
         self.encoder_cache.clear()
     gc.collect()
+
+
+def _update_states(self, scheduler_output: "SchedulerOutput") -> None:
+    """Update the cached states and the persistent batch with the scheduler
+    output.
+
+    The updated states are used by the `_prepare_inputs` function to create
+    the input GPU tensors for the model.
+
+    The SamplingMetadata is updated and copied to the GPU if there is a
+    new/resumed/paused/finished request in the batch.
+    """
+    # Remove finished requests from the cached states.
+    for req_id in scheduler_output.finished_req_ids:
+        self.requests.pop(req_id, None)
+        self.encoder_cache.pop(req_id, None)
+    # Remove the finished requests from the persistent batch.
+    # NOTE(woosuk): There could be an edge case where finished_req_ids and
+    # scheduled_req_ids overlap. This happens when a request is aborted and
+    # then resubmitted with the same ID. In this case, we treat them as two
+    # distinct requests - clearing the cached states for the first request
+    # and handling the second as a new request.
+    removed_req_indices: List[int] = []
+    for req_id in scheduler_output.finished_req_ids:
+        req_index = self.input_batch.remove_request(req_id)
+        if req_index is not None:
+            removed_req_indices.append(req_index)
+
+    # Free the cached encoder outputs.
+    for req_id, input_id in scheduler_output.free_encoder_input_ids:
+        encoder_outputs = self.encoder_cache.get(req_id)
+        if encoder_outputs is not None:
+            encoder_outputs.pop(input_id, None)
+            if not encoder_outputs:
+                self.encoder_cache.pop(req_id, None)
+
+    # Remove the unscheduled requests from the persistent batch.
+    # NOTE(woosuk): The unscheduled requests are either preempted requests
+    # or running requests that are not scheduled in this step. We remove
+    # them from the persistent batch but keep their cached states since
+    # they will be scheduled again sometime in the future.
+    scheduled_req_ids = scheduler_output.num_scheduled_tokens.keys()
+    cached_req_ids = self.input_batch.req_id_to_index.keys()
+    unscheduled_req_ids = cached_req_ids - scheduled_req_ids
+    # NOTE(woosuk): The persistent batch optimization assumes that
+    # consecutive batches contain mostly the same requests. If batches
+    # have low request overlap (e.g., alternating between two distinct
+    # sets of requests), this optimization becomes very inefficient.
+    for req_id in unscheduled_req_ids:
+        req_index = self.input_batch.remove_request(req_id)
+        assert req_index is not None
+        removed_req_indices.append(req_index)
+
+    req_ids_to_add: List[str] = []
+    # Add new requests to the cached states.
+    for new_req_data in scheduler_output.scheduled_new_reqs:
+        req_id = new_req_data.req_id
+        sampling_params = new_req_data.sampling_params
+        if sampling_params.sampling_type == SamplingType.RANDOM_SEED:
+            generator = torch.Generator(device=self.device)
+            generator.manual_seed(sampling_params.seed)
+        else:
+            generator = None
+
+        self.requests[req_id] = CachedRequestState(
+            req_id=req_id,
+            prompt_token_ids=new_req_data.prompt_token_ids,
+            prompt=new_req_data.prompt,
+            mm_inputs=new_req_data.mm_inputs,
+            mm_positions=new_req_data.mm_positions,
+            sampling_params=sampling_params,
+            generator=generator,
+            block_ids=new_req_data.block_ids,
+            num_computed_tokens=new_req_data.num_computed_tokens,
+            output_token_ids=[],
+            lora_request=new_req_data.lora_request,
+        )
+
+        # Only relevant for models using M-RoPE (e.g, Qwen2-VL)
+        if self.uses_mrope:
+            image_grid_thw = []
+            video_grid_thw = []
+            second_per_grid_ts = []
+            for mm_input in self.requests[req_id].mm_inputs:
+                if mm_input.get("image_grid_thw") is not None:
+                    image_grid_thw.extend(
+                        mm_input["image_grid_thw"].tolist())
+                if mm_input.get("video_grid_thw") is not None:
+                    video_grid_thw.extend(
+                        mm_input["video_grid_thw"].tolist())
+                if mm_input.get("second_per_grid_ts") is not None:
+                    second_per_grid_ts.extend(
+                        mm_input["second_per_grid_ts"])
+
+            hf_config = self.model_config.hf_config
+
+            self.requests[req_id].mrope_positions, \
+                self.requests[req_id].mrope_position_delta = \
+                MRotaryEmbedding.get_input_positions_tensor(
+                    self.requests[req_id].prompt_token_ids,
+                    hf_config=hf_config,
+                    image_grid_thw=image_grid_thw,
+                    video_grid_thw=video_grid_thw,
+                    second_per_grid_ts=second_per_grid_ts,
+                )
+
+        req_ids_to_add.append(req_id)
+
+    # Update the states of the running/resumed requests.
+    for req_data in scheduler_output.scheduled_cached_reqs:
+        req_id = req_data.req_id
+        req_state = self.requests[req_id]
+
+        # Update the cached states.
+        num_computed_tokens = req_data.num_computed_tokens
+        req_state.num_computed_tokens = num_computed_tokens
+        # Add the sampled token(s) from the previous step (if any).
+        # This doesn't include "unverified" tokens like spec decode tokens.
+        num_new_tokens = (num_computed_tokens +
+                            len(req_data.new_token_ids) -
+                            req_state.num_tokens)
+        if num_new_tokens == 1:
+            # Avoid slicing list in most common case.
+            req_state.output_token_ids.append(req_data.new_token_ids[-1])
+        elif num_new_tokens > 0:
+            req_state.output_token_ids.extend(
+                req_data.new_token_ids[-num_new_tokens:])
+        # Update the block IDs.
+        if not req_data.resumed_from_preemption:
+            # Append the new blocks to the existing block IDs.
+            req_state.block_ids.extend(req_data.new_block_ids)
+        else:
+            # The request is resumed from preemption.
+            # Replace the existing block IDs with the new ones.
+            req_state.block_ids = req_data.new_block_ids
+
+        req_index = self.input_batch.req_id_to_index.get(req_id)
+        if req_index is None:
+            # The request is not in the persistent batch.
+            # The request was either preempted and resumed later, or was not
+            # scheduled in the previous step and needs to be added again.
+            req_ids_to_add.append(req_id)
+            continue
+
+        # Update the persistent batch.
+        self.input_batch.num_computed_tokens_cpu[req_index] = (
+            num_computed_tokens)
+        start_index = (len(req_state.block_ids) -
+                        len(req_data.new_block_ids))
+        self.input_batch.block_table.append_row(req_index, start_index,
+                                                req_data.new_block_ids)
+        # Add new_token_ids to token_ids_cpu.
+        start_token_index = num_computed_tokens
+        end_token_index = num_computed_tokens + len(req_data.new_token_ids)
+        self.input_batch.token_ids_cpu[
+            req_index,
+            start_token_index:end_token_index] = req_data.new_token_ids
+        #######################################################
+        self.input_batch.token_ids_cpu_tensor[
+            req_index,
+            start_token_index:end_token_index] = torch.from_numpy(
+                self.input_batch.token_ids_cpu[
+                    req_index,
+                    start_token_index:end_token_index])
+        #######################################
+        self.input_batch.num_tokens_no_spec[req_index] = end_token_index
+        # Add spec_token_ids to token_ids_cpu.
+        spec_token_ids = scheduler_output.scheduled_spec_decode_tokens.get(
+            req_id, ())
+        if spec_token_ids:
+            start_index = end_token_index
+            end_token_index += len(spec_token_ids)
+            self.input_batch.token_ids_cpu[
+                req_index, start_index:end_token_index] = spec_token_ids
+        # NOTE(woosuk): `num_tokens` here may include spec decode tokens.
+        self.input_batch.num_tokens[req_index] = end_token_index
+
+    # Check if the batch has changed. If not, we can skip copying the
+    # sampling metadata from CPU to GPU.
+    batch_changed = len(removed_req_indices) > 0 or len(req_ids_to_add) > 0
+
+    # Add the new or resumed requests to the persistent batch.
+    # The smaller empty indices are filled first.
+    removed_req_indices = sorted(removed_req_indices, reverse=True)
+    for req_id in req_ids_to_add:
+        req_state = self.requests[req_id]
+        if removed_req_indices:
+            # Fill the empty index.
+            req_index = removed_req_indices.pop()
+        else:
+            # Append to the end.
+            req_index = None
+        self.input_batch.add_request(req_state, req_index)
+
+    # Condense the batched states if there are empty indices.
+    if removed_req_indices:
+        self.input_batch.condense(removed_req_indices)
+
+    if batch_changed:
+        self.input_batch.refresh_sampling_metadata()

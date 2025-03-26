@@ -194,6 +194,8 @@ class InputBatch:
         self.num_prompt_tokens[req_index] = num_prompt_tokens
         self.token_ids_cpu[
             req_index, :num_prompt_tokens] = request.prompt_token_ids
+        self.token_ids_cpu_tensor[req_index, :num_prompt_tokens] = \
+            torch.from_numpy(self.token_ids_cpu[req_index, :num_prompt_tokens])
         start_idx = num_prompt_tokens
         end_idx = start_idx + len(request.output_token_ids)
         self.token_ids_cpu[req_index,

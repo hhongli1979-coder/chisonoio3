@@ -203,6 +203,9 @@ import vllm.v1.worker.gpu_model_runner
 from vllm_mindspore.v1.worker.gpu_model_runner import _prepare_inputs
 vllm.v1.worker.gpu_model_runner.GPUModelRunner._prepare_inputs = _prepare_inputs
 
+from vllm_mindspore.v1.worker.gpu_model_runner import _update_states
+vllm.v1.worker.gpu_model_runner.GPUModelRunner._update_states = _update_states
+
 from vllm_mindspore.v1.worker.gpu_model_runner import initialize_kv_cache
 vllm.v1.worker.gpu_model_runner.GPUModelRunner.initialize_kv_cache = initialize_kv_cache
 
