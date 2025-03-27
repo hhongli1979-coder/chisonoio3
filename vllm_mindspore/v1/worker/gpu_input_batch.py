@@ -6,7 +6,7 @@ import torch
 from vllm.lora.request import LoRARequest
 from vllm.sampling_params import SamplingType
 from vllm.v1.sample.metadata import SamplingMetadata
-from vllm.v1.utils import copy_slice
+from vllm_mindspore.v1.utils import copy_slice
 from vllm.v1.worker.block_table import BlockTable
 
 _SAMPLING_EPS = 1e-5

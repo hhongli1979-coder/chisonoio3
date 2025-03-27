@@ -42,7 +42,7 @@ def env_setup(target_env_dict=None):
             "HCCL_OP_EXPANSION_MODE": "AIV",
             "MS_JIT_MODULES": "vllm_mindspore,research",
             "GLOG_v": "3",
-            "RAY_CGRAPH_get_timeout": "60"
+            "RAY_CGRAPH_get_timeout": "360"
         }
 
     for key, value in target_env_dict.items():
