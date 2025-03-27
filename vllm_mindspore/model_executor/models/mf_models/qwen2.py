@@ -190,11 +190,7 @@ class Qwen2ForCausalLM(MsModelBase):
         model_inputs = {}
         model_inputs["input_ids"] = _batch_seq(input_ids, is_prefill)
         model_inputs["batch_valid_length"] = ms.Tensor.from_numpy(np.expand_dims(seq_lens_np, 0))
-        model_inputs["block_tables"] = _pad_block_table(
-            attn_metadata.block_tables,
-            self.mf_model_config.seq_length,
-            self.mf_model_config.block_size,
-        )
+        model_inputs["block_tables"] = attn_metadata.block_tables
         model_inputs["slot_mapping"] = attn_metadata.slot_mapping
         model_inputs["position_ids"] = position_ids
         model_inputs["q_seq_lens"] = q_seq_lens
