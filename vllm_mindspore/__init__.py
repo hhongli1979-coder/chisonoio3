@@ -224,6 +224,7 @@ vllm.v1.worker.gpu_model_runner.InputBatch = InputBatch
 import vllm.v1.utils
 from vllm_mindspore.v1.utils import copy_slice
 vllm.v1.utils.copy_slice = copy_slice
+vllm.v1.worker.gpu_input_batch.copy_slice = copy_slice
 
 from .utils import check_ready
 

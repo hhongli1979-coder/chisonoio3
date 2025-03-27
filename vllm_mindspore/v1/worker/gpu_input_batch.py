@@ -220,7 +220,7 @@ class InputBatch:
 
         self.top_p_cpu[req_index] = sampling_params.top_p
         self.top_p_cpu_tensor[req_index] = torch.from_numpy(
-            self.top_k_cpu[req_index])
+            self.top_p_cpu[req_index])
         if sampling_params.top_p < 1:
             self.top_p_reqs.add(req_id)
         self.top_k_cpu[req_index] = sampling_params.top_k
