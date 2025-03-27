@@ -213,6 +213,8 @@ class InputBatch:
 
         sampling_params = request.sampling_params
         self.temperature_cpu[req_index] = sampling_params.temperature
+        self.temperature_cpu_tensor[req_index] = torch.from_numpy(
+            self.temperature_cpu[req_index])
         if sampling_params.sampling_type == SamplingType.GREEDY:
             self.greedy_reqs.add(req_id)
         else:
@@ -346,6 +348,9 @@ class InputBatch:
             self.req_id_to_index[req_id] = empty_index
 
             num_tokens = self.num_tokens[last_req_index]
+
+            num_tokens = int(num_tokens) # numpy.int32 -> python int
+
             self.token_ids_cpu[empty_index, :num_tokens] = self.token_ids_cpu[
                 last_req_index, :num_tokens]
             self.token_ids_cpu_tensor[empty_index, :num_tokens] = \
