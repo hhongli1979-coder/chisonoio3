@@ -74,13 +74,10 @@ def _pad_block_table(block_tables, seq_length, block_size):
         )
         return fake_block_tables
 
-    block_tables_list = block_tables.tolist()
-    padded_block_tables = [
-        _pad_to_max(block_table, seq_length // block_size)
-        for block_table in block_tables_list
-    ]
-
-    return Tensor(np.array(padded_block_tables).astype(np.int32))
+    block_tables_np = block_tables.asnumpy().astype(np.int32)
+    pad_size = seq_length // block_size - block_tables_np.shape[1]
+    block_tables_np = np.pad(block_tables_np, ((0, 0),(0, pad_size)), 'constant', constant_values=(-1, -1))
+    return block_tables_np
 
 
 def _batch_seq(input_tokens, prefill):
@@ -205,11 +202,7 @@ class DeepseekV3ForCausalLM(MsModelBase):
         model_inputs = {}
         model_inputs["input_ids"] = _batch_seq(input_ids, is_prefill)
         model_inputs["batch_valid_length"] = ms.Tensor.from_numpy(np.expand_dims(seq_lens_np, 0))
-        model_inputs["block_tables"] = _pad_block_table(
-            attn_metadata.block_tables,
-            self.mf_model_config.seq_length,
-            self.mf_model_config.block_size,
-        )
+        model_inputs["block_tables"] = attn_metadata.block_tables
         model_inputs["slot_mapping"] = attn_metadata.slot_mapping
         model_inputs["position_ids"] = position_ids
         model_inputs["q_seq_lens"] = q_seq_lens
