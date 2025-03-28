@@ -188,7 +188,6 @@ def initialize_kv_cache(self, kv_cache_config) -> None:
         assert tensor_config.size % layer_spec.page_size_bytes == 0
         num_blocks = tensor_config.size // layer_spec.page_size_bytes
         if isinstance(layer_spec, FullAttentionSpec):
-            num_blocks = 1024 # not support dynamic kv cache yet
             kv_cache_shape = FlashAttentionBackend.get_kv_cache_shape(
                 num_blocks, layer_spec.block_size, layer_spec.num_kv_heads,
                 layer_spec.head_size)
