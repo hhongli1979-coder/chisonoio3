@@ -185,7 +185,7 @@ def initialize_kv_cache(self, kv_cache_config) -> None:
 
     kv_caches: Dict[str, torch.Tensor] = {}
 
-    backend = MLABackend if is_use_mla() else FlashAttentionBackend
+    backend = MLABackend if is_use_mla(self.model_config) else FlashAttentionBackend
 
     for layer_name, layer_spec in kv_cache_config.kv_cache_spec.items():
         tensor_config = kv_cache_config.tensors[layer_name]

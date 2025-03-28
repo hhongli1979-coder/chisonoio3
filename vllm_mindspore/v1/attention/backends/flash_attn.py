@@ -54,41 +54,7 @@ class FlashAttentionBackend(AttentionBackend):
     @staticmethod
     def use_cascade_attention(*args, **kwargs) -> bool:
         return False
-    
-    # @staticmethod
-    # def swap_blocks(
-    #     src_kv_cache: MsKVCache,
-    #     dst_kv_cache: MsKVCache,
-    #     src_to_dst: torch.Tensor,
-    #     swap_type: bool,
-    # ) -> None:
-    #     """
-    #     Swap key/value cache between host and device, to support multi-batch and long-sequence inference.
 
-    #     Args:
-    #         src_kv_cache: Source KV cache block.
-    #         dst_kv_cache: Destination KV cache block.
-    #         src_to_dst: A 2-D array contains src and dst blocks to swap.
-    #         swap_type: A bool value indicating the data direction: "True" for device-to-host, and "False" for host-to-device.
-    #     """
-    #     src_key_cache = src_kv_cache[0]
-    #     dst_key_cache = dst_kv_cache[0]
-    #     swap_cache(src_key_cache, dst_key_cache, src_to_dst, swap_type)
-    #     src_value_cache = src_kv_cache[1]
-    #     dst_value_cache = dst_kv_cache[1]
-    #     swap_cache(src_value_cache, dst_value_cache, src_to_dst, swap_type)
-
-    # @staticmethod
-    # def copy_blocks(
-    #     kv_caches: List[MsKVCache],
-    #     src_to_dists: torch.Tensor,
-    # ) -> None:
-    #     blocks_to_copy = src_to_dists.asnumpy().tolist()
-    #     for kv_cache in kv_caches:
-    #         npu_key_block, npu_value_block = kv_cache
-    #         for src, dst in blocks_to_copy:
-    #             npu_key_block[dst, :] = npu_key_block[src, :]
-    #             npu_value_block[dst, :] = npu_value_block[src, :]
 
 class MLABackend(AttentionBackend):
     @staticmethod
