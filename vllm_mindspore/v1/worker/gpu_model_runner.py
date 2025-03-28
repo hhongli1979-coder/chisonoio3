@@ -7,8 +7,11 @@ import torch
 from mindspore import mutable
 
 from vllm_mindspore.v1.attention.backends.flash_attn import (FlashAttentionMetadata,
-                                                             FlashAttentionBackend)
+                                                             FlashAttentionBackend,
+                                                             MLABackend)
 from vllm_mindspore.utils import get_valid_dtype
+from vllm_mindspore.utils import is_use_mla
+
 from vllm.v1.kv_cache_interface import FullAttentionSpec
 from vllm.v1.utils import bind_kv_cache
 from vllm.multimodal import MULTIMODAL_REGISTRY, MultiModalKwargs
@@ -168,7 +171,6 @@ def create_block(shape, dtype, name=None, device=None):
     blocks = mint.empty(shape, dtype=dtype, device=device)
     return blocks
 
-
 def initialize_kv_cache(self, kv_cache_config) -> None:
     """
     Initialize KV cache based on `kv_cache_config`.
@@ -183,12 +185,14 @@ def initialize_kv_cache(self, kv_cache_config) -> None:
 
     kv_caches: Dict[str, torch.Tensor] = {}
 
+    backend = MLABackend if is_use_mla() else FlashAttentionBackend
+
     for layer_name, layer_spec in kv_cache_config.kv_cache_spec.items():
         tensor_config = kv_cache_config.tensors[layer_name]
         assert tensor_config.size % layer_spec.page_size_bytes == 0
         num_blocks = tensor_config.size // layer_spec.page_size_bytes
         if isinstance(layer_spec, FullAttentionSpec):
-            kv_cache_shape = FlashAttentionBackend.get_kv_cache_shape(
+            kv_cache_shape = backend.get_kv_cache_shape(
                 num_blocks, layer_spec.block_size, layer_spec.num_kv_heads,
                 layer_spec.head_size)
             dtype = layer_spec.dtype

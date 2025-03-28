@@ -117,6 +117,8 @@ class AscendPlatform(Platform):
     def get_attn_backend_cls(cls, selected_backend, head_size, dtype, kv_cache_dtype, block_size, use_v1, use_mla):
         """Get the attention backend class of a device."""
         if use_v1:
+            if use_mla:
+                return "vllm_mindspore.v1.attention.backends.flash_attn.MLABackend"
             return "vllm_mindspore.v1.attention.backends.flash_attn.FlashAttentionBackend"
             raise RuntimeError("vLLM-MindSpore do not support v1 egine now!")
         if use_mla:
