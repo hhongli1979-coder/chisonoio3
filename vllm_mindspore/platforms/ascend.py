@@ -110,6 +110,9 @@ class AscendPlatform(Platform):
         ms.set_context(max_device_memory=max_device_memory_for_ms)
         logger.info("max_device_memory for mindspore is: ", max_device_memory_for_ms)
 
+        if envs.VLLM_USE_V1:
+            vllm_config.model_config.enforce_eager = True
+
     @classmethod
     def get_attn_backend_cls(cls, selected_backend, head_size, dtype, kv_cache_dtype, block_size, use_v1, use_mla):
         """Get the attention backend class of a device."""
