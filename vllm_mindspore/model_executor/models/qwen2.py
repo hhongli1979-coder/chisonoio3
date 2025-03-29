@@ -503,7 +503,7 @@ class Qwen2ForCausalLM(MsModelBase):
             input_ids = input_ids.expand_dims(1)
         model_output = self.model(input_ids,
                                   positions,
-                                  kv_caches,
+                                  mutable(kv_caches),
                                   **dict(attn_metadata),
                                   intermediate_tensors=intermediate_tensors,
                                   inputs_embeds=inputs_embeds)
