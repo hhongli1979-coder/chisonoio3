@@ -54,9 +54,11 @@ def init_device(self):
 
 
 def compile_or_warm_up_model(self) -> None:
+    from vllm.model_executor import set_random_seed
     # MindSpore does not support cuda graph. No need to warm up the model.
     # Since prefill is done previously, we do decode here.
     default_max_num_reqs = 1 # For MindSpore, we only do one more decode here.
     if get_pp_group().is_last_rank:
-        self.model_runner._dummy_sampler_run(self.model_runner._dummy_run(
-                num_tokens=default_max_num_reqs))
+        self.model_runner._dummy_run(
+                num_tokens=default_max_num_reqs)
+    set_random_seed(self.model_config.seed)

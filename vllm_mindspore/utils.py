@@ -38,6 +38,8 @@ if TYPE_CHECKING:
 else:
     Library = None
 
+from packaging.version import Version
+
 from vllm.logger import init_logger
 from vllm.utils import T, TORCH_DTYPE_TO_NUMPY_DTYPE, make_ndarray_with_pad
 
