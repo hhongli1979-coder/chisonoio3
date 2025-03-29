@@ -17,13 +17,7 @@
 # ============================================================================
 
 import sys
-import warnings
 
-if "vllm" in sys.modules:
-    # Check models variable in sub process, cannot raise here.
-    warnings.warn(
-        "vllm import before vllm_mindspore, vllm_mindspore cannot worker right!"
-    )
 
 # 1. set env before import mindspore.
 from vllm_mindspore.scripts import env_setup
@@ -32,32 +26,33 @@ env_setup()
 # 2. update the log configuration ahead of other modifications.
 import vllm_mindspore.logger
 
-from vllm_mindspore.platforms.ascend import AscendPlatform
+# ================ For vllm ================
+# from vllm_mindspore.platforms.ascend import AscendPlatform
 
-ascend_platform = AscendPlatform()
+# ascend_platform = AscendPlatform()
 
-import vllm.config
+# import vllm.config
 
-vllm.config.current_platform = ascend_platform
+# vllm.config.current_platform = ascend_platform
 
-import vllm.platforms
+# import vllm.platforms
 
-vllm.platforms.current_platform = ascend_platform
+# vllm.platforms.current_platform = ascend_platform
 
 import vllm.utils
 
-vllm.utils.current_platform = ascend_platform
+# vllm.utils.current_platform = ascend_platform
 
-import vllm.attention.selector
-vllm.attention.selector.current_platform = ascend_platform
+# import vllm.attention.selector
+# vllm.attention.selector.current_platform = ascend_platform
 
-import vllm.engine.arg_utils
-from vllm_mindspore.engine.arg_utils import _is_v1_supported_oracle
-vllm.engine.arg_utils.EngineArgs._is_v1_supported_oracle = _is_v1_supported_oracle
+# import vllm.engine.arg_utils
+# from vllm_mindspore.engine.arg_utils import _is_v1_supported_oracle
+# vllm.engine.arg_utils.EngineArgs._is_v1_supported_oracle = _is_v1_supported_oracle
 
-import vllm.v1.engine.core
-from vllm_mindspore.v1.engine.core import shutdown
-vllm.v1.engine.core.DPEngineCoreProc.shutdown = shutdown
+# import vllm.v1.engine.core
+# from vllm_mindspore.v1.engine.core import shutdown
+# vllm.v1.engine.core.DPEngineCoreProc.shutdown = shutdown
 
 from vllm_mindspore.utils import (
     direct_register_custom_op,
@@ -118,17 +113,17 @@ vllm.model_executor.sampling_metadata.SequenceGroupToSample = SequenceGroupToSam
 vllm.model_executor.sampling_metadata.SamplingMetadataCache = SamplingMetadataCache
 vllm.model_executor.sampling_metadata.SamplingMetadata = SamplingMetadata
 
-from vllm_mindspore.worker.cache_engine import (
-    ms_allocate_kv_cache,
-    ms_swap_in,
-    ms_swap_out,
-)
+# from vllm_mindspore.worker.cache_engine import (
+#     ms_allocate_kv_cache,
+#     ms_swap_in,
+#     ms_swap_out,
+# )
 
-import vllm.worker.cache_engine
+# import vllm.worker.cache_engine
 
-vllm.worker.cache_engine.CacheEngine._allocate_kv_cache = ms_allocate_kv_cache
-vllm.worker.cache_engine.CacheEngine.swap_in = ms_swap_in
-vllm.worker.cache_engine.CacheEngine.swap_out = ms_swap_out
+# vllm.worker.cache_engine.CacheEngine._allocate_kv_cache = ms_allocate_kv_cache
+# vllm.worker.cache_engine.CacheEngine.swap_in = ms_swap_in
+# vllm.worker.cache_engine.CacheEngine.swap_out = ms_swap_out
 
 from vllm_mindspore.model_executor.model_loader.weight_utils import (
     safetensors_weights_iterator,
@@ -138,16 +133,16 @@ vllm.model_executor.model_loader.loader.safetensors_weights_iterator = (
     safetensors_weights_iterator
 )
 
-from vllm_mindspore.worker.worker import _warm_up_model
-from vllm_mindspore.worker.profile import (
-    wrapper_worker_init,
-    wrapper_worker_init_device,
-)
-from vllm.worker.worker import Worker
+# from vllm_mindspore.worker.worker import _warm_up_model
+# from vllm_mindspore.worker.profile import (
+#     wrapper_worker_init,
+#     wrapper_worker_init_device,
+# )
+# from vllm.worker.worker import Worker
 
-Worker._warm_up_model = _warm_up_model
-Worker.__init__ = wrapper_worker_init(Worker.__init__)
-Worker.init_device = wrapper_worker_init_device(Worker.init_device)
+# Worker._warm_up_model = _warm_up_model
+# Worker.__init__ = wrapper_worker_init(Worker.__init__)
+# Worker.init_device = wrapper_worker_init_device(Worker.init_device)
 
 from vllm_mindspore.worker.model_runner import (
     _get_cuda_graph_pad_size,
@@ -155,6 +150,7 @@ from vllm_mindspore.worker.model_runner import (
     _get_supported_attention_backends,
 )
 
+import vllm.worker.model_runner
 vllm.worker.model_runner.ModelInputForGPUBuilder._get_cuda_graph_pad_size = (
     _get_cuda_graph_pad_size
 )
@@ -277,11 +273,11 @@ vllm.v1.worker.gpu_model_runner.InputBatch._make_sampling_metadata = _make_sampl
 vllm.v1.worker.gpu_input_batch.InputBatch._make_prompt_token_ids_tensor = _make_prompt_token_ids_tensor
 vllm.v1.worker.gpu_model_runner.InputBatch._make_prompt_token_ids_tensor = _make_prompt_token_ids_tensor
 
-from vllm.v1.worker.gpu_worker import Worker
-from vllm_mindspore.v1.worker.gpu_worker import init_device
+# from vllm.v1.worker.gpu_worker import Worker
+# from vllm_mindspore.v1.worker.gpu_worker import init_device
 
-Worker.__init__ = wrapper_worker_init(Worker.__init__)
-Worker.init_device = wrapper_worker_init_device(init_device)
+# Worker.__init__ = wrapper_worker_init(Worker.__init__)
+# Worker.init_device = wrapper_worker_init_device(init_device)
 
 
 import vllm.v1.utils
@@ -315,9 +311,62 @@ from vllm_mindspore.distributed.shm_broadcast import initialize_ShmRingBuffer
 from vllm.distributed.device_communicators.shm_broadcast import ShmRingBuffer
 ShmRingBuffer.__init__ = initialize_ShmRingBuffer
 
+# from vllm_mindspore.v1.worker.gpu_worker import compile_or_warm_up_model
+# from vllm.v1.worker.gpu_worker import Worker
+# Worker.compile_or_warm_up_model = compile_or_warm_up_model
+
+from vllm_mindspore.v1.core.sched.scheduler import schedule
+from vllm.v1.core.sched.scheduler import Scheduler
+Scheduler.schedule = schedule
+
+# ================ For vllm-ascend ================
+
+from vllm_mindspore.platforms.ascend import get_attn_backend_cls
+
+import vllm.platforms
+
+vllm.platforms.current_platform.get_attn_backend_cls = get_attn_backend_cls
+
+from vllm_mindspore.worker.cache_engine import (
+    ms_allocate_kv_cache,
+    ms_swap_in,
+    ms_swap_out,
+)
+
+from vllm_ascend.worker.worker import CacheEngine
+
+CacheEngine._allocate_kv_cache = ms_allocate_kv_cache
+CacheEngine.swap_in = ms_swap_in
+CacheEngine.swap_out = ms_swap_out
+
+from vllm_mindspore.worker.worker import _warm_up_model
+
+from vllm_mindspore.worker.profile import (
+    wrapper_worker_init,
+    wrapper_worker_init_device,
+)
+
+from vllm_ascend.worker.worker import NPUWorker
+
+NPUWorker._warm_up_model = _warm_up_model
+NPUWorker.__init__ = wrapper_worker_init(NPUWorker.__init__)
+NPUWorker.init_device = wrapper_worker_init_device(NPUWorker.init_device)
+
+from vllm_mindspore.worker.model_runner import profile_run
+from vllm_ascend.worker.model_runner import NPUModelRunner
+
+NPUModelRunner.profile_run = profile_run
+
 from vllm_mindspore.v1.worker.gpu_worker import compile_or_warm_up_model
-from vllm.v1.worker.gpu_worker import Worker
-Worker.compile_or_warm_up_model = compile_or_warm_up_model
+from vllm_ascend.worker.worker_v1 import NPUWorker
+NPUWorker.compile_or_warm_up_model = compile_or_warm_up_model
+
+from vllm_mindspore.v1.worker.gpu_worker import init_device
+
+NPUWorker.__init__ = wrapper_worker_init(NPUWorker.__init__)
+NPUWorker.init_device = wrapper_worker_init_device(init_device)
+
+# ================ End ================
 
 from .utils import check_ready
 
