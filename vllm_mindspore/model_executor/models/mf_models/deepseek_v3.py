@@ -108,18 +108,18 @@ class DeepseekV3ForCausalLM(MfModelBase):
         return mutable(key_cache), None
 
     def load_weights(self, weights: Iterable[Tuple[str, Tensor]]) -> Set[str]:
-        if self.mf_config.load_ckpt_format == "ckpt":
-            model = Model(self.network)
-            batch_size = self.mf_config.model.model_config.batch_size
-            seq_length = self.mf_config.model.model_config.seq_length
-            input_ids = np.ones(shape=tuple([batch_size, seq_length]))
-            infer_data = self.network.prepare_inputs_for_predict_layout(input_ids)
-            transform_and_load_checkpoint(
-                self.mf_config, model, self.network, infer_data, do_predict=True
-            )
-        else:
-            model_parallelism = DeepseekInferParallelism(self.mf_config, self.network, self.is_quant)
-            model_parallelism.infer_convert_and_parallelism(self.mf_config.load_checkpoint)
+        # if self.mf_config.load_ckpt_format == "ckpt":
+        #     model = Model(self.network)
+        #     batch_size = self.mf_config.model.model_config.batch_size
+        #     seq_length = self.mf_config.model.model_config.seq_length
+        #     input_ids = np.ones(shape=tuple([batch_size, seq_length]))
+        #     infer_data = self.network.prepare_inputs_for_predict_layout(input_ids)
+        #     transform_and_load_checkpoint(
+        #         self.mf_config, model, self.network, infer_data, do_predict=True
+        #     )
+        # else:
+        #     model_parallelism = DeepseekInferParallelism(self.mf_config, self.network, self.is_quant)
+        #     model_parallelism.infer_convert_and_parallelism(self.mf_config.load_checkpoint)
         self.network.set_dynamic_inputs()
         return None
 

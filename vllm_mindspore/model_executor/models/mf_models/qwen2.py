@@ -76,8 +76,8 @@ class Qwen2ForCausalLM(MfModelBase):
         self.set_flags = False
 
     def load_weights(self, weights: Iterable[Tuple[str, Tensor]]) -> Set[str]:
-        model_parallelism = Qwen2InferParallelism(self.mf_config, self.network, False)
-        model_parallelism.infer_convert_and_parallelism(self.mf_config.load_checkpoint)
+        # model_parallelism = Qwen2InferParallelism(self.mf_config, self.network, False)
+        # model_parallelism.infer_convert_and_parallelism(self.mf_config.load_checkpoint)
 
         self.network.set_dynamic_inputs()
 
