@@ -629,7 +629,7 @@ def _multinomial(
                 q[sample_idx : sample_idx + stride]
             )
             sample_idx += stride
-    return probs.div(q).argmax(axis=1).view(-1, num_samples)
+    return probs.div_(q).argmax(dim=1).view(-1, num_samples)
 
 
 def _top_k_top_p_multinomial_with_flashinfer(
