@@ -21,11 +21,11 @@ import importlib.util
 import logging
 import os
 import sys
+import shutil
 from typing import List
 from pathlib import Path
 from setuptools import find_packages, setup
 from setuptools.command.build_ext import build_ext
-from setuptools.command.install import install
 from setuptools import Extension
 import subprocess
 
@@ -89,74 +89,114 @@ def get_requirements() -> List[str]:
 
 version = (Path("vllm_mindspore") / "version.txt").read_text()
 
-BUILD_DIR = os.path.join(ROOT_DIR, "build")
-KERNELS_SO_DIR = os.path.join(BUILD_DIR, "lib64")
-KERNELS_SO_PATH = os.path.join(KERNELS_SO_DIR, "libascendc_kernels_npu.so")
-NPU_OPS_SO_DIR = os.path.join(ROOT_DIR, "kernel_meta", "npu_ops")
-NPU_OPS_SO_PATH = os.path.join(NPU_OPS_SO_DIR, "npu_ops.so")
-
+def _get_ascend_home_path():
+    return os.environ.get("ASCEND_HOME_PATH", "/usr/local/Ascend/ascend-toolkit/latest")
 
 class CustomBuildExt(build_ext):
-    def run(self):
-        # Step 1: Build libascendc_kernels_npu.so using the shell script
-        self.build_kernels()
-        # Step 2: Compile custom ops into npu_ops.so using CustomOpBuilder
-        self.build_npu_ops()
-        super().run()
+    ROOT_DIR = os.path.abspath(os.path.dirname(__file__))
+    ASCENDC_OPS_DIR = os.path.join(ROOT_DIR, "vllm_mindspore", "ops", "ascendc")
 
-    def build_kernels(self):
-        print("Building libascendc_kernels_npu.so ...")
-        soc_version = os.getenv("SOC_VERSION", None)
-        build_script = os.path.join(ROOT_DIR, "vllm_mindspore", "ops", "scripts", "build_kernels.sh")
-        if not os.path.exists(build_script):
-            raise FileNotFoundError(f"Build script {build_script} not found.")
-        cmd = ["bash", build_script, "-p", BUILD_DIR]
-        if soc_version:
-            cmd.extend(["-v", soc_version])
-        result = subprocess.run(cmd, cwd=ROOT_DIR, check=True)
-        if result.returncode != 0:
-            raise RuntimeError("Failed to build libascendc_kernels_npu")
-        print(f"libascendc_kernels_npu.so built successfully and placed in {KERNELS_SO_PATH}.")
+    def build_extension(self, ext):
+        if ext.name == "ascendc_kernels_npu":
+            self.build_ascendc_kernels()
+        elif ext.name == "npu_ops":
+            self.build_npu_ops(ext)
+        else:
+            raise ValueError(f"Unknown extension name: {ext.name}")
 
-    def build_npu_ops(self):
-        print("Building npu_ops.so ...")
-        import mindspore as ms
+    def build_ascendc_kernels(self):
+        kernel_so_name = "libascendc_kernels_npu.so"
+        print(f"Building {kernel_so_name}...")
+        tmp_build_dir = os.path.join(self.ASCENDC_OPS_DIR, "build")
+        if os.path.exists(tmp_build_dir):
+            print(f"Removing existing build directory: {tmp_build_dir}")
+            shutil.rmtree(tmp_build_dir)
+        os.makedirs(tmp_build_dir, exist_ok=True)
+
+        ascend_home_path = _get_ascend_home_path()
+        env_script_path = os.path.join(ascend_home_path, "bin", "setenv.bash")
+        if not os.path.exists(env_script_path):
+            raise RuntimeError(f"The file '{env_script_path}' is not found, "
+                               "please make sure env variable 'ASCEND_HOME_PATH' is set correctly.")
+        # Combine all cmake commands into one string
+        cmake_cmd = (
+            f"source {env_script_path} && "
+            f"cmake -S {self.ASCENDC_OPS_DIR} -B {tmp_build_dir} "
+            f"-DRUN_MODE=npu -DCMAKE_BUILD_TYPE=Debug "
+            f"-DCMAKE_INSTALL_PREFIX={os.path.join(tmp_build_dir, 'install')} "
+            f"-DASCEND_CANN_PACKAGE_PATH={ascend_home_path} && "
+            f"cmake --build {tmp_build_dir} -j --verbose && "
+            f"cmake --install {tmp_build_dir}"
+        )
+
         try:
-            ops_dir = os.path.join(ROOT_DIR, "vllm_mindspore", "ops")
-            src = os.path.join(ops_dir, "adapt", "advance_step_flashattn.cpp")
-            ms.ops.CustomOpBuilder("npu_ops", src, backend="Ascend",
-                            cflags=f"-I{ops_dir}",
-                            ldflags=f"-L{KERNELS_SO_DIR} -lascendc_kernels_npu -Wl,-rpath,'$$ORIGIN/lib'").load()
+            # Run the combined cmake command
+            print("Running combined CMake commands:")
+            result = subprocess.run(cmake_cmd, cwd=self.ROOT_DIR, text=True, shell=True, capture_output=True)
+            if result.returncode != 0:
+                print("CMake commands failed:")
+                print(result.stdout)  # Print standard output
+                print(result.stderr)  # Print error output
+                raise RuntimeError(f"Combined CMake commands failed with exit code {result.returncode}")
+        except subprocess.CalledProcessError as e:
+            raise RuntimeError(f"Failed to build {kernel_so_name}: {e}")
+
+        # Move the generated .so file to the target directory
+        src_so_path = os.path.join(tmp_build_dir, "lib", kernel_so_name)
+        lib_dir = os.path.join(self.ROOT_DIR, self.build_lib, "vllm_mindspore", "lib")
+        dst_so_path = os.path.join(lib_dir, kernel_so_name)
+        os.makedirs(lib_dir, exist_ok=True)
+        if os.path.exists(dst_so_path):
+            os.remove(dst_so_path)
+        shutil.move(src_so_path, dst_so_path)
+        print(f"Moved {kernel_so_name} to {lib_dir}.")
+        # Remove the build directory after building kernels.so
+        shutil.rmtree(tmp_build_dir)
+
+    def build_npu_ops(self, ext):
+        print("Building npu_ops.so ...")
+        try:
+            import mindspore as ms
+        except ImportError:
+            print("Mindspore is not found, skip building npu_ops.so")
+            return
+        try:
+            src = [os.path.join(self.ASCENDC_OPS_DIR, s) for s in ext.sources]
+            build_lib_dir = os.path.join(self.ROOT_DIR, self.build_lib, "vllm_mindspore")
+            ms.ops.CustomOpBuilder(
+                "npu_ops",
+                src,
+                backend="Ascend",
+                cflags=f"-I{self.ASCENDC_OPS_DIR}",
+                ldflags=f"-L{os.path.join(build_lib_dir, 'lib')} -lascendc_kernels_npu -Wl,-rpath,'$$ORIGIN/lib'"
+            ).load()
         except ImportError:
             pass
-        print(f"npu_ops.so built successfully and placed in {NPU_OPS_SO_DIR}.")
+        # Move the generated .so file to the target directory
+        kernel_meta_dir = os.path.join(self.ROOT_DIR, "kernel_meta")
+        src_so_path = os.path.join(kernel_meta_dir, "npu_ops", "npu_ops.so")
+        dst_so_path = os.path.join(build_lib_dir, "npu_ops.so")
+        os.makedirs(build_lib_dir, exist_ok=True)
+        if os.path.exists(dst_so_path):
+            os.remove(dst_so_path)
+        shutil.move(src_so_path, build_lib_dir)
+        print(f"Moved npu_ops.so to {build_lib_dir}.")
+        shutil.rmtree(kernel_meta_dir)
 
+package_data = {
+    "": [
+        "*.so",
+        "lib/*.so",
+    ]
+}
 
-class CustomInstall(install):
-    def run(self):
-        # Run the standard install process
-        super().run()
-
-        # Ensure `npu_ops.so` is included in the installed package
-        self.include_npu_ops()
-
-    def include_npu_ops(self):
-        print("Including npu_ops.so and libascendc_kernels_npu.so in the installed package...")
-        package_path = os.path.join(self.install_lib, "vllm_mindspore")
-        lib_path = os.path.join(package_path, "lib")
-        os.makedirs(lib_path, exist_ok=True)
-        self.copy_file(NPU_OPS_SO_PATH, package_path)
-        print("copy", NPU_OPS_SO_PATH, "to", package_path)
-        self.copy_file(KERNELS_SO_PATH, lib_path)
-        print("copy", KERNELS_SO_PATH, "to", lib_path)
-
-cmdclass = {}
-ext_modules = []
-if os.getenv("vLLM_USE_NPU_ADV_STEP_FLASH_OP", "off") == "on":
-    cmdclass["build_ext"] = CustomBuildExt
-    cmdclass["install"] = CustomInstall
-    # Dummy extension to trigger build_ext
-    ext_modules.append(Extension("dummy", sources=[]))
+def _get_ext_modules():
+    ext_modules = []
+    ext_modules.append(Extension("ascendc_kernels_npu", sources=[]))
+    ext_modules.append(Extension("npu_ops", sources=[
+        "adv_step_flash_adapter.cpp"
+    ]))
+    return ext_modules
 
 setup(
     name="vllm-mindspore",
@@ -188,7 +228,8 @@ setup(
     packages=find_packages(),
     python_requires=">=3.9",
     install_requires=get_requirements(),
+    cmdclass={"build_ext": CustomBuildExt},
+    ext_modules=_get_ext_modules(),
     include_package_data=True,
-    cmdclass=cmdclass,
-    ext_modules=ext_modules,
+    package_data=package_data,
 )
