@@ -27,7 +27,8 @@ from vllm.config import get_current_vllm_config
 from vllm.forward_context import get_forward_context
 from vllm.logger import init_logger
 
-from mindspore import Tensor, JitConfig, Model, mutable
+import mindspore as ms
+from mindspore import Tensor, Model, mutable
 from mindspore.common import dtype as msdtype
 from mindspore.nn.utils import no_init_parameters
 
@@ -52,6 +53,19 @@ from vllm_mindspore.model_executor.models.mf_models.deepseekv3_weight_processor 
 from vllm_mindspore.model_executor.models.mf_models.attention_mask import LowerTriangularMask
 
 logger = init_logger(__name__)
+
+
+def set_runtime_kernel_launch_group():
+    kernel_launch_group = {'thread_num' : 4, 'kernel_group_num' : 16}
+    env_kernel_launch_group = os.getenv("EXPERIMENTAL_KERNEL_LAUNCH_GROUP", None)
+    if env_kernel_launch_group is not None:
+        pairs = env_kernel_launch_group.split(',')
+        for pair in pairs:
+            key, val = pair.split(':')
+            kernel_launch_group[key] = val
+    thread_num = int(kernel_launch_group.get('thread_num', 4))
+    kernel_group_num = int(kernel_launch_group.get('kernel_group_num', 16))
+    ms.runtime.set_kernel_launch_group(thread_num=thread_num, kernel_group_num=kernel_group_num)
 
 
 class DeepseekV3ForCausalLM(MfModelBase):
@@ -91,6 +105,7 @@ class DeepseekV3ForCausalLM(MfModelBase):
         # Initital network
         with no_init_parameters():  # Delay initialization
             network = DeepseekV3ForCausalLM_MF(self.mf_model_config)
+            set_runtime_kernel_launch_group()
 
         # quant
         if hasattr(self.mf_model_config, "quantization_config") and hasattr(self.mf_model_config.quantization_config, "quant_method"):
