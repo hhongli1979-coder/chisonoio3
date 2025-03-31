@@ -181,9 +181,9 @@ class Qwen2ForCausalLM(MfModelBase):
                 attn_metadata.seq_lens.asnumpy(), 0))
             model_inputs["block_tables"] = attn_metadata.block_tables,
 
-            model_inputs["slot_mapping"] = attn_metadata.slot_mapping.to(ms.int32)
+            model_inputs["slot_mapping"] = attn_metadata.slot_mapping
             model_inputs["position_ids"] = positions.to(ms.int32)
-            model_inputs["q_seq_lens"] = q_seq_lens.to(ms.int32)
+            model_inputs["q_seq_lens"] = q_seq_lens
             model_inputs["attention_mask"] = attention_mask
         else:
             query_lens = attn_metadata.query_lens

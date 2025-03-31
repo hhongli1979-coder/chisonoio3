@@ -128,11 +128,11 @@ def _prepare_inputs(
     query_start_loc = self.query_start_loc_cpu[:num_reqs + 1]
     seq_lens = self.seq_lens_cpu[:num_reqs]
 
-    slot_mapping = self.slot_mapping_cpu[:total_num_scheduled_tokens].long()
+    slot_mapping = self.slot_mapping_cpu[:total_num_scheduled_tokens].to(torch.int32)
 
-    q_seq_lens = torch.Tensor(num_scheduled_tokens).to(torch.int32)
+    q_seq_lens = torch.Tensor(num_scheduled_tokens, dtype=torch.int32)
 
-    context_lens = torch.Tensor(self.input_batch.num_computed_tokens_cpu[:num_reqs]).to(torch.int32)
+    context_lens = torch.Tensor(self.input_batch.num_computed_tokens_cpu[:num_reqs], dtype=torch.int32)
 
     max_context_lens = self.input_batch.num_computed_tokens_cpu[:num_reqs].max()
 
