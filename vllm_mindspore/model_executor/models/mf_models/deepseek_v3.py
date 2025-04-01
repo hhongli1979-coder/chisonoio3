@@ -44,8 +44,7 @@ from research.deepseek3.deepseek3 import (
 )
 
 from vllm_mindspore.model_executor.layers.sampler import get_sampler
-from vllm_mindspore.model_executor.models.mf_models.mf_model_base import MfModelBase, Fake_Attention
-from vllm_mindspore.utils import calc_block_num
+from vllm_mindspore.model_executor.models.mf_models.mf_model_base import MfModelBase, Fake_MLA
 
 from vllm_mindspore.model_executor.models.mf_models.deepseekv3_infer_parallelism import DeepseekInferParallelism
 from vllm_mindspore.model_executor.models.mf_models.attention_mask import LowerTriangularMask
@@ -63,11 +62,10 @@ class DeepseekV3ForCausalLM(MfModelBase):
         self.mf_config.load_checkpoint = self.get_model_path()
 
         self.mf_model_config = DeepseekV3Config_MF(**self.mf_config.model.model_config)
-        self.mf_model_config.num_blocks = calc_block_num(self.cache_config, self.model_config, self.parallel_config)
-        self.mf_model_config.block_size = self.cache_config.block_size
         if self.mf_config.moe_config:
             self.mf_model_config.moe_config = self.mf_config.moe_config
         self.mf_model_config.return_hidden_states = True
+        setattr(self.mf_model_config, 'npu_mem_size', -1)
 
         self.is_quant = bool(hasattr(self.mf_model_config, "quantization_config") and
                              self.mf_model_config.quantization_config)
@@ -89,7 +87,7 @@ class DeepseekV3ForCausalLM(MfModelBase):
         self.sampler = get_sampler()
         self.set_modules({"model": self.network})
 
-        self.kv_caches = [Fake_Attention() for i in range(self.mf_model_config.num_layers)]
+        self.kv_caches = [Fake_MLA() for i in range(self.mf_model_config.num_layers)]
         compilation_config = get_current_vllm_config().compilation_config
 
         if prefix in compilation_config.static_forward_context:
@@ -100,33 +98,28 @@ class DeepseekV3ForCausalLM(MfModelBase):
         self.casual_mask = LowerTriangularMask(mf_model_config=self.mf_model_config)
         self.set_flags = False
 
-    def update_mf_kvcaches(self):
-        if self.mf_kvcaches_init:
-            return
-
+    def get_kvcache(self):
+        from mindspore import mutable
+        key_cache = []
         forward_context = get_forward_context()
         for i in range(self.mf_model_config.num_layers):
             k_cache = self.kv_caches[i].kv_cache[forward_context.virtual_engine][0]
-            mf_k_cache, _ = self.network.kvcache(i)
-
-            mf_k_cache.set_device_address(
-                k_cache._data_ptr(), k_cache.shape, k_cache.dtype
-            )
-        self.mf_kvcaches_init = True
+            key_cache.append(k_cache)
+        return mutable(key_cache), None
 
     def load_weights(self, weights: Iterable[Tuple[str, Tensor]]) -> Set[str]:
-        if self.mf_config.load_ckpt_format == "ckpt":
-            model = Model(self.network)
-            batch_size = self.mf_config.model.model_config.batch_size
-            seq_length = self.mf_config.model.model_config.seq_length
-            input_ids = np.ones(shape=tuple([batch_size, seq_length]))
-            infer_data = self.network.prepare_inputs_for_predict_layout(input_ids)
-            transform_and_load_checkpoint(
-                self.mf_config, model, self.network, infer_data, do_predict=True
-            )
-        else:
-            model_parallelism = DeepseekInferParallelism(self.mf_config, self.network, self.is_quant)
-            model_parallelism.infer_convert_and_parallelism(self.mf_config.load_checkpoint)
+        # if self.mf_config.load_ckpt_format == "ckpt":
+        #     model = Model(self.network)
+        #     batch_size = self.mf_config.model.model_config.batch_size
+        #     seq_length = self.mf_config.model.model_config.seq_length
+        #     input_ids = np.ones(shape=tuple([batch_size, seq_length]))
+        #     infer_data = self.network.prepare_inputs_for_predict_layout(input_ids)
+        #     transform_and_load_checkpoint(
+        #         self.mf_config, model, self.network, infer_data, do_predict=True
+        #     )
+        # else:
+        #     model_parallelism = DeepseekInferParallelism(self.mf_config, self.network, self.is_quant)
+        #     model_parallelism.infer_convert_and_parallelism(self.mf_config.load_checkpoint)
         self.network.set_dynamic_inputs()
         return None
 
