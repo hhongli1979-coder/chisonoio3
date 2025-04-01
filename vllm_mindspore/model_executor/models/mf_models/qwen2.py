@@ -47,7 +47,7 @@ class Qwen2ForCausalLM(MfModelBase):
         super(Qwen2ForCausalLM, self).__init__(vllm_config=vllm_config, prefix=prefix)
 
         self.mf_model_config = LlamaConfig_MF(**self.mf_config.model.model_config)
-        self.mf_model_config.num_blocks = 2500 # temporaty set to 2500, because not support profiling run
+        self.mf_model_config.num_blocks = 2000 # temporaty set to 2000, because not support profiling run
         self.mf_model_config.block_size = self.cache_config.block_size
         if self.mf_config.moe_config:
             self.mf_model_config.moe_config = self.mf_config.moe_config
