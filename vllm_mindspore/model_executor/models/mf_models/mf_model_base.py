@@ -30,6 +30,7 @@ from vllm.sequence import IntermediateTensors
 from vllm.distributed import get_tensor_model_parallel_world_size
 from vllm.attention.backends.abstract import AttentionType
 from vllm.logger import init_logger
+from vllm.attention.layer import Attention
 import vllm.envs as envs
 import torch
 import mindspore as ms
@@ -62,6 +63,21 @@ class Fake_Attention:
             ).parallel_config.pipeline_parallel_size)
         ]
         self.attn_type = AttentionType.DECODER
+
+
+class Fake_Attention_V1(Attention):
+    def __init__(self, mf_model_config):
+        self.kv_cache = [
+            torch.tensor([]) for _ in range(get_current_vllm_config(
+            ).parallel_config.pipeline_parallel_size)
+        ]
+        self.attn_type = AttentionType.DECODER
+        self.num_kv_heads=mf_model_config.n_kv_heads,
+        self.head_size=mf_model_config.hidden_size // mf_model_config.num_heads,
+        self.dtype=mf_model_config.compute_dtype
+        self.num_kv_heads = self.num_kv_heads[0]  # somethings wrong, can be deleted
+        self.num_kv_heads = self.num_kv_heads // get_tensor_model_parallel_world_size()
+        self.head_size = self.head_size[0] # somethings wrong, can be deleted
 
 
 class MfModelBase(MsModelBase):

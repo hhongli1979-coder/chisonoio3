@@ -120,8 +120,11 @@ def _prepare_inputs(
     slot_mapping.move_to("Ascend", blocking=False)
 
     # # Prepare the attention metadata.
-    # self.query_start_loc_np[0] = 0
-    # self.query_start_loc_np[1:num_reqs + 1] = cu_num_tokens
+    self.query_start_loc_np[0] = 0
+    self.query_start_loc_np[1:num_reqs + 1] = cu_num_tokens
+    query_start_loc = ms.Tensor(self.query_start_loc_np[:num_reqs + 1], dtype=ms.int32)
+    query_start_loc.move_to("Ascend", blocking=False)
+    # TODO:
     # self.query_start_loc_cpu[1:num_reqs + 1] = \
     #     torch.from_numpy(self.query_start_loc_np[1:num_reqs + 1])
 
@@ -142,7 +145,9 @@ def _prepare_inputs(
     # Common case (1D positions)
     self.positions[:total_num_scheduled_tokens] = \
         self.positions_cpu[:total_num_scheduled_tokens]
-    query_start_loc = self.query_start_loc_cpu[:num_reqs + 1]
+
+    # TODO:
+    # query_start_loc = self.query_start_loc_cpu[:num_reqs + 1]
 
     # seq_lens = self.seq_lens_cpu[:num_reqs]
 
