@@ -177,9 +177,10 @@ class Qwen2ForCausalLM(MfModelBase):
 
             model_inputs = {}
             model_inputs["input_ids"] = _batch_seq(input_ids, is_prefill)
-            model_inputs["batch_valid_length"] = ms.Tensor.from_numpy(np.expand_dims(
-                attn_metadata.seq_lens.asnumpy(), 0))
-            model_inputs["block_tables"] = attn_metadata.block_tables,
+            # batch_valid_length for mindformers model must be a MindSpore Tensor,
+            # therefore we can not use tensor.unsqueeze(0) to add a batch dimension
+            model_inputs["batch_valid_length"] = ms.mint.reshape(attn_metadata.seq_lens, (1, -1))
+            model_inputs["block_tables"] = attn_metadata.block_tables
 
             model_inputs["slot_mapping"] = attn_metadata.slot_mapping
             model_inputs["position_ids"] = positions.to(ms.int32)

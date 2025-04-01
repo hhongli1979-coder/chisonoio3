@@ -5,7 +5,7 @@ import numpy as np
 import torch
 
 from mindspore import mutable
-
+import mindspore as ms
 from vllm_mindspore.v1.attention.backends.flash_attn import (FlashAttentionMetadata,
                                                              FlashAttentionBackend,
                                                              MLABackend)
@@ -37,7 +37,8 @@ def _prepare_inputs(
     # OPTIMIZATION: Start copying the block table first.
     # This way, we can overlap the copy with the following CPU operations.
     self.input_batch.block_table.commit(num_reqs)
-
+    context_lens = ms.Tensor(self.input_batch.num_computed_tokens_cpu[:num_reqs], dtype=torch.int32)
+    context_lens.move_to("Ascend", blocking=False)
     # Get the number of scheduled tokens for each request.
     # TODO: The Python loop can be slow. Optimize.
     num_scheduled_tokens = np.empty(num_reqs, dtype=np.int32)
@@ -47,6 +48,10 @@ def _prepare_inputs(
         num_scheduled_tokens[i] = num_tokens
         max_num_scheduled_tokens = max(max_num_scheduled_tokens,
                                         num_tokens)
+
+    # non_blocking send q_seq_lens to device
+    q_seq_lens = ms.Tensor(num_scheduled_tokens, dtype=ms.int32)
+    q_seq_lens.move_to("Ascend", blocking=False)
 
     # Get request indices.
     # E.g., [2, 5, 3] -> [0, 0, 1, 1, 1, 1, 1, 2, 2, 2]
@@ -106,6 +111,11 @@ def _prepare_inputs(
             out=self.slot_mapping_np[:total_num_scheduled_tokens])
     self.slot_mapping_cpu[:total_num_scheduled_tokens] = \
         torch.from_numpy(self.slot_mapping_np[:total_num_scheduled_tokens])
+
+    # non_blocking send q_seq_lens to device
+    slot_mapping = self.slot_mapping_cpu[:total_num_scheduled_tokens].to(torch.int32)
+    slot_mapping.move_to("Ascend", blocking=False)
+
     # Prepare the attention metadata.
     self.query_start_loc_np[0] = 0
     self.query_start_loc_np[1:num_reqs + 1] = cu_num_tokens
@@ -128,16 +138,13 @@ def _prepare_inputs(
     query_start_loc = self.query_start_loc_cpu[:num_reqs + 1]
     seq_lens = self.seq_lens_cpu[:num_reqs]
 
-    slot_mapping = self.slot_mapping_cpu[:total_num_scheduled_tokens].to(torch.int32)
-
-    q_seq_lens = torch.Tensor(num_scheduled_tokens, dtype=torch.int32)
-
-    context_lens = torch.Tensor(self.input_batch.num_computed_tokens_cpu[:num_reqs], dtype=torch.int32)
-
     max_context_lens = self.input_batch.num_computed_tokens_cpu[:num_reqs].max()
+
+    seq_lens_np = self.seq_lens_np[:num_reqs]
 
     attn_metadata = FlashAttentionMetadata(
         seq_lens=seq_lens,
+        seq_lens_np=seq_lens_np,
         block_tables=(self.input_batch.block_table.get_device_tensor()[:num_reqs]),
         slot_mapping=slot_mapping,
         q_seq_lens=q_seq_lens,
