@@ -109,24 +109,31 @@ def _prepare_inputs(
     np.add(block_numbers * self.block_size,
             block_offsets,
             out=self.slot_mapping_np[:total_num_scheduled_tokens])
-    self.slot_mapping_cpu[:total_num_scheduled_tokens] = \
-        torch.from_numpy(self.slot_mapping_np[:total_num_scheduled_tokens])
+    # TODO:
+    # self.slot_mapping_cpu[:total_num_scheduled_tokens] = \
+    #     torch.from_numpy(self.slot_mapping_np[:total_num_scheduled_tokens])
 
     # non_blocking send q_seq_lens to device
-    slot_mapping = self.slot_mapping_cpu[:total_num_scheduled_tokens].to(torch.int32)
+    # TODO:
+    # slot_mapping = self.slot_mapping_cpu[:total_num_scheduled_tokens].to(torch.int32)
+    slot_mapping = ms.Tensor(self.slot_mapping_np[:total_num_scheduled_tokens], dtype=ms.int32)
     slot_mapping.move_to("Ascend", blocking=False)
 
-    # Prepare the attention metadata.
-    self.query_start_loc_np[0] = 0
-    self.query_start_loc_np[1:num_reqs + 1] = cu_num_tokens
-    self.query_start_loc_cpu[1:num_reqs + 1] = \
-        torch.from_numpy(self.query_start_loc_np[1:num_reqs + 1])
+    # # Prepare the attention metadata.
+    # self.query_start_loc_np[0] = 0
+    # self.query_start_loc_np[1:num_reqs + 1] = cu_num_tokens
+    # self.query_start_loc_cpu[1:num_reqs + 1] = \
+    #     torch.from_numpy(self.query_start_loc_np[1:num_reqs + 1])
 
     self.seq_lens_np[:num_reqs] = (
         self.input_batch.num_computed_tokens_cpu[:num_reqs] +
         num_scheduled_tokens)
     max_seq_len = self.seq_lens_np[:num_reqs].max()
-    self.seq_lens_cpu[:num_reqs] = torch.from_numpy(self.seq_lens_np[:num_reqs])
+    # TODO:
+    seq_lens_np = self.seq_lens_np[:num_reqs]
+    seq_lens = ms.Tensor(seq_lens_np, dtype=ms.int32)
+    seq_lens.move_to("Ascend", blocking=False)
+    # self.seq_lens_cpu[:num_reqs] = torch.from_numpy(self.seq_lens_np[:num_reqs])
 
     # Copy the tensors to the GPU.
     self.input_ids[:total_num_scheduled_tokens] = \
@@ -136,11 +143,10 @@ def _prepare_inputs(
     self.positions[:total_num_scheduled_tokens] = \
         self.positions_cpu[:total_num_scheduled_tokens]
     query_start_loc = self.query_start_loc_cpu[:num_reqs + 1]
-    seq_lens = self.seq_lens_cpu[:num_reqs]
+
+    # seq_lens = self.seq_lens_cpu[:num_reqs]
 
     max_context_lens = self.input_batch.num_computed_tokens_cpu[:num_reqs].max()
-
-    seq_lens_np = self.seq_lens_np[:num_reqs]
 
     attn_metadata = FlashAttentionMetadata(
         seq_lens=seq_lens,
