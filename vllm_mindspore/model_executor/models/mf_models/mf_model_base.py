@@ -109,9 +109,8 @@ class MfModelBase(MsModelBase):
         intermediate_tensors: Optional[IntermediateTensors] = None,
         inputs_embeds: Optional[Tensor] = None,
     ) -> Union[Tensor, IntermediateTensors]:
-        self.update_mf_kvcaches()
-
         if not envs.VLLM_USE_V1:
+            self.update_mf_kvcaches()
             seq_lens = attn_metadata.seq_lens
             max_query_len = attn_metadata.max_query_len
             # When Mutli-Step is enabled with Chunked-Prefill, prefills and
@@ -148,6 +147,7 @@ class MfModelBase(MsModelBase):
             if attn_metadata is None:
                 return Tensor(np.zeros((len(input_ids), self.mf_model_config.hidden_size)),\
                             dtype=self.mf_model_config.compute_dtype)
+            self.update_mf_kvcaches()
             if attn_metadata.max_context_lens == 0:
                 is_prefill = True
             else:
