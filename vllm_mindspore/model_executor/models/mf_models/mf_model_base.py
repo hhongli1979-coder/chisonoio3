@@ -30,7 +30,8 @@ from vllm.sequence import IntermediateTensors
 from vllm.distributed import get_tensor_model_parallel_world_size
 from vllm.attention.backends.abstract import AttentionType
 from vllm.logger import init_logger
-
+from vllm.attention.layer import Attention
+import vllm.envs as envs
 import torch
 import mindspore as ms
 from mindspore import Tensor
@@ -62,6 +63,21 @@ class Fake_Attention:
             ).parallel_config.pipeline_parallel_size)
         ]
         self.attn_type = AttentionType.DECODER
+
+
+class Fake_Attention_V1(Attention):
+    def __init__(self, mf_model_config):
+        self.kv_cache = [
+            torch.tensor([]) for _ in range(get_current_vllm_config(
+            ).parallel_config.pipeline_parallel_size)
+        ]
+        self.attn_type = AttentionType.DECODER
+        self.num_kv_heads=mf_model_config.n_kv_heads,
+        self.head_size=mf_model_config.hidden_size // mf_model_config.num_heads,
+        self.dtype=mf_model_config.compute_dtype
+        self.num_kv_heads = self.num_kv_heads[0]  # somethings wrong, can be deleted
+        self.num_kv_heads = self.num_kv_heads // get_tensor_model_parallel_world_size()
+        self.head_size = self.head_size[0] # somethings wrong, can be deleted
 
 
 class MfModelBase(MsModelBase):
@@ -109,38 +125,60 @@ class MfModelBase(MsModelBase):
         intermediate_tensors: Optional[IntermediateTensors] = None,
         inputs_embeds: Optional[Tensor] = None,
     ) -> Union[Tensor, IntermediateTensors]:
-        self.update_mf_kvcaches()
+        if not envs.VLLM_USE_V1:
+            self.update_mf_kvcaches()
+            seq_lens = attn_metadata.seq_lens
+            max_query_len = attn_metadata.max_query_len
+            # When Mutli-Step is enabled with Chunked-Prefill, prefills and
+            # decodes are scheduled together. In the first step, all the
+            # prefills turn into decodes and max_query_len will be 1.
+            if self.is_multi_step_chunked_prefill and max_query_len == 1:
+                query_lens = [1] * len(seq_lens)
+            else:
+                query_lens = attn_metadata.query_lens
 
-        seq_lens = attn_metadata.seq_lens
-        max_query_len = attn_metadata.max_query_len
-        # When Mutli-Step is enabled with Chunked-Prefill, prefills and
-        # decodes are scheduled together. In the first step, all the
-        # prefills turn into decodes and max_query_len will be 1.
-        if self.is_multi_step_chunked_prefill and max_query_len == 1:
-            query_lens = [1] * len(seq_lens)
+            seq_lens_np = np.array(seq_lens, dtype=np.int32)
+            query_lens_np = np.array(query_lens, dtype=np.int32)
+            kv_cache_lens = seq_lens_np - query_lens_np
+            if attn_metadata.num_decode_tokens == 0 and kv_cache_lens.max() == 0:
+                is_prefill = True
+            else:
+                is_prefill = False
+
+            q_seq_lens = ms.Tensor(query_lens_np, dtype=ms.int32)
+            position_ids = ms.Tensor(positions, dtype=ms.int32)
+            attention_mask = self.casual_mask.gen_attention_mask(is_prefill, position_ids, query_lens)
+
+            model_inputs = {}
+            model_inputs["input_ids"] = _batch_seq(input_ids, is_prefill)
+            model_inputs["batch_valid_length"] = ms.Tensor.from_numpy(np.expand_dims(seq_lens_np, 0))
+            model_inputs["block_tables"] = attn_metadata.block_tables
+            model_inputs["slot_mapping"] = attn_metadata.slot_mapping
+            model_inputs["position_ids"] = position_ids
+            model_inputs["q_seq_lens"] = q_seq_lens
+            model_inputs["attention_mask"] = attention_mask
+
         else:
-            query_lens = attn_metadata.query_lens
+            attn_metadata = get_forward_context().attn_metadata
+            if attn_metadata is None:
+                return Tensor(np.zeros((len(input_ids), self.mf_model_config.hidden_size)),\
+                            dtype=self.mf_model_config.compute_dtype)
+            self.update_mf_kvcaches()
+            if attn_metadata.max_context_lens == 0:
+                is_prefill = True
+            else:
+                is_prefill = False
+            q_seq_lens = attn_metadata.q_seq_lens
+            attention_mask = self.casual_mask.gen_attention_mask(is_prefill, positions, q_seq_lens)
 
-        seq_lens_np = np.array(seq_lens, dtype=np.int32)
-        query_lens_np = np.array(query_lens, dtype=np.int32)
-        kv_cache_lens = seq_lens_np - query_lens_np
-        if attn_metadata.num_decode_tokens == 0 and kv_cache_lens.max() == 0:
-            is_prefill = True
-        else:
-            is_prefill = False
-
-        q_seq_lens = ms.Tensor(query_lens_np, dtype=ms.int32)
-        position_ids = ms.Tensor(positions, dtype=ms.int32)
-        attention_mask = self.casual_mask.gen_attention_mask(is_prefill, position_ids, query_lens)
-
-        model_inputs = {}
-        model_inputs["input_ids"] = _batch_seq(input_ids, is_prefill)
-        model_inputs["batch_valid_length"] = ms.Tensor.from_numpy(np.expand_dims(seq_lens_np, 0))
-        model_inputs["block_tables"] = attn_metadata.block_tables
-        model_inputs["slot_mapping"] = attn_metadata.slot_mapping
-        model_inputs["position_ids"] = position_ids
-        model_inputs["q_seq_lens"] = q_seq_lens
-        model_inputs["attention_mask"] = attention_mask
+            model_inputs = {}
+            model_inputs["input_ids"] = _batch_seq(input_ids, is_prefill)
+            model_inputs["batch_valid_length"] = ms.Tensor(np.expand_dims(attn_metadata.seq_lens_np, 0))
+            model_inputs["block_tables"] = attn_metadata.block_tables
+            model_inputs["slot_mapping"] = attn_metadata.slot_mapping
+            model_inputs["position_ids"] = positions.to(ms.int32)
+            model_inputs["q_seq_lens"] = q_seq_lens
+            model_inputs["attention_mask"] = attention_mask
 
         if is_prefill:
             self.network.phase = "prefill"
@@ -161,15 +199,18 @@ class MfModelBase(MsModelBase):
         hidden_states: Tensor,
         sampling_metadata: SamplingMetadata,
     ) -> Optional[Tensor]:
-        selected_token_indices = sampling_metadata.selected_token_indices
-        if selected_token_indices is not None and selected_token_indices.numel() <= 0:
-            logits = ms.mint.zeros((0, self.mf_model_config.vocab_size),
-                                    dtype=self.mf_model_config.compute_dtype)
+        if sampling_metadata is not None:
+            selected_token_indices = sampling_metadata.selected_token_indices
+            if selected_token_indices is not None and selected_token_indices.numel() <= 0:
+                logits = ms.mint.zeros((0, self.mf_model_config.vocab_size),
+                                        dtype=self.mf_model_config.compute_dtype)
+            else:
+                hidden_states = hidden_states.index_select(0, selected_token_indices)
+                logits = self.network.lm_head(hidden_states)
+                logits = logits.reshape(-1, logits.shape[-1])
         else:
-            hidden_states = hidden_states.index_select(0, selected_token_indices)
             logits = self.network.lm_head(hidden_states)
             logits = logits.reshape(-1, logits.shape[-1])
-
         return logits
 
     def sample(

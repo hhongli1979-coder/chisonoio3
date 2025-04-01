@@ -21,8 +21,10 @@ from typing import Iterable, Set, Tuple
 from vllm.config import VllmConfig
 from vllm.config import get_current_vllm_config
 from vllm.logger import init_logger
+import vllm.envs as envs
 
 from mindspore import Tensor, JitConfig
+import mindspore as ms
 
 from mindformers.models.llama import LlamaConfig as LlamaConfig_MF
 from research.qwen2_5.infer.qwen2_5 import (
@@ -30,24 +32,22 @@ from research.qwen2_5.infer.qwen2_5 import (
 )
 
 from vllm_mindspore.model_executor.layers.sampler import get_sampler
-from vllm_mindspore.model_executor.models.mf_models.mf_model_base import MfModelBase, Fake_Attention
-from vllm_mindspore.utils import calc_block_num
+from vllm_mindspore.model_executor.models.mf_models.mf_model_base import (MfModelBase,
+                                                                          Fake_Attention,
+                                                                          Fake_Attention_V1)
+
 from vllm_mindspore.model_executor.models.mf_models.qwen2_infer_parallelism import Qwen2InferParallelism
 from vllm_mindspore.model_executor.models.mf_models.attention_mask import LowerTriangularMask
 
 
 logger = init_logger(__name__)
 
-
 class Qwen2ForCausalLM(MfModelBase):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
         super(Qwen2ForCausalLM, self).__init__(vllm_config=vllm_config, prefix=prefix)
 
         self.mf_model_config = LlamaConfig_MF(**self.mf_config.model.model_config)
-        # Cannot get num_gpu_blocks from cache config now, calculate one first.
-        self.mf_model_config.num_blocks = calc_block_num(
-            self.cache_config, self.model_config, self.parallel_config
-        )
+        self.mf_model_config.num_blocks = 2000 # temporaty set to 2000, because not support profiling run
         self.mf_model_config.block_size = self.cache_config.block_size
         if self.mf_config.moe_config:
             self.mf_model_config.moe_config = self.mf_config.moe_config
@@ -69,7 +69,10 @@ class Qwen2ForCausalLM(MfModelBase):
         self.sampler = get_sampler()
         self.set_modules({"model": self.network})
 
-        self.kv_caches = [Fake_Attention() for i in range(self.mf_model_config.num_layers)]
+        if envs.VLLM_USE_V1:
+            self.kv_caches = [Fake_Attention_V1(self.mf_model_config) for i in range(self.mf_model_config.num_layers)]
+        else:
+            self.kv_caches = [Fake_Attention() for i in range(self.mf_model_config.num_layers)]
         compilation_config = get_current_vllm_config().compilation_config
 
         if prefix in compilation_config.static_forward_context:
@@ -85,5 +88,6 @@ class Qwen2ForCausalLM(MfModelBase):
         model_parallelism.infer_convert_and_parallelism(self.mf_config.load_checkpoint)
 
         self.network.set_dynamic_inputs()
-
+        dynamic_hidden_states = ms.Tensor(shape=[None, None], dtype=self.mf_model_config.compute_dtype)
+        self.network.lm_head.set_inputs(dynamic_hidden_states)
         return None
