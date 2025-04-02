@@ -41,6 +41,7 @@ from mindformers.core.context import build_context
 from mindformers.core.parallel_config import build_parallel_config
 
 from vllm_mindspore.model_executor.models.model_base import MsModelBase
+from vllm_mindspore.v1.attention.backends.flash_attn import FlashAttentionMetadata
 
 logger = init_logger(__name__)
 
@@ -87,18 +88,36 @@ class Fake_MLA(Fake_Attention):
 
 
 class Fake_Attention_V1(Attention):
-    def __init__(self, mf_model_config):
+    def __init__(self):
+        vllm_config = get_current_vllm_config()
+        block_size = vllm_config.cache_config.block_size
+        num_kv_heads = vllm_config.model_config.get_num_kv_heads(
+            vllm_config.parallel_config
+        )
+        head_size = vllm_config.model_config.get_head_size()
+        num_block = 0
+        self.kv_shape = [num_block, block_size, num_kv_heads, head_size]
         self.kv_cache = [
-            torch.tensor([]) for _ in range(get_current_vllm_config(
-            ).parallel_config.pipeline_parallel_size)
+            (
+                torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend"),
+                torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend"),
+            )
+            for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
         ]
         self.attn_type = AttentionType.DECODER
-        self.num_kv_heads=mf_model_config.n_kv_heads,
-        self.head_size=mf_model_config.hidden_size // mf_model_config.num_heads,
-        self.dtype=mf_model_config.compute_dtype
-        self.num_kv_heads = self.num_kv_heads[0]  # somethings wrong, can be deleted
-        self.num_kv_heads = self.num_kv_heads // get_tensor_model_parallel_world_size()
-        self.head_size = self.head_size[0] # somethings wrong, can be deleted
+        self.num_kv_heads=num_kv_heads
+        self.head_size=head_size
+        self.dtype=vllm_config.model_config.dtype
+
+
+class Fake_MLA_V1(Fake_Attention_V1):
+    def __init__(self):
+        super().__init__()
+        vllm_config = get_current_vllm_config()
+        self.kv_cache = [
+            (torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend"),)
+            for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
+        ]
 
 
 class MfModelBase(MsModelBase):
@@ -130,6 +149,21 @@ class MfModelBase(MsModelBase):
             value_cache.append(v_cache)
         return mutable(key_cache), mutable(value_cache)
 
+
+    def _dummy_attention_metadata(self, input_ids: Tensor, positions: Tensor) -> FlashAttentionMetadata:
+        max_seq_len = input_ids.shape[0]
+        seq_lengths = input_ids.shape[0]
+        q_seq_lens = input_ids.shape[0]
+        return FlashAttentionMetadata(
+            max_seq_len=ms.Tensor(max_seq_len, dtype=ms.int32),
+            seq_lens=ms.Tensor(seq_lengths, dtype=ms.int32),
+            seq_lens_np=np.array(seq_lengths, dtype=np.int32),
+            block_tables=None,
+            slot_mapping=None,
+            q_seq_lens=ms.Tensor(q_seq_lens, dtype=ms.int32),
+            context_lens=None,
+            max_context_lens=0,
+        )
 
     def forward(
         self,
@@ -179,8 +213,9 @@ class MfModelBase(MsModelBase):
         else:
             attn_metadata = get_forward_context().attn_metadata
             if attn_metadata is None:
-                return Tensor(np.zeros((len(input_ids), self.mf_model_config.hidden_size)),\
-                            dtype=self.mf_model_config.compute_dtype)
+                attn_metadata = self._dummy_attention_metadata(input_ids, positions)
+                # return Tensor(np.zeros((len(input_ids), self.mf_model_config.hidden_size)),\
+                #             dtype=self.mf_model_config.compute_dtype)
             if attn_metadata.max_context_lens == 0:
                 is_prefill = True
             else:

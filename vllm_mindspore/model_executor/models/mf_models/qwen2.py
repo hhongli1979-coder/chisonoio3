@@ -73,7 +73,7 @@ class Qwen2ForCausalLM(MfModelBase):
         self.set_modules({"model": self.network})
 
         if envs.VLLM_USE_V1:
-            self.kv_caches = [Fake_Attention_V1(self.mf_model_config) for i in range(self.mf_model_config.num_layers)]
+            self.kv_caches = [Fake_Attention_V1() for i in range(self.mf_model_config.num_layers)]
         else:
             self.kv_caches = [Fake_Attention() for i in range(self.mf_model_config.num_layers)]
         compilation_config = get_current_vllm_config().compilation_config
