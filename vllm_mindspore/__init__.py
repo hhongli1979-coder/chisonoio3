@@ -178,12 +178,14 @@ vllm.executor.multiproc_worker_utils.get_mp_context = ms_get_mp_context
 from vllm_mindspore.executor.ray_gpu_executor import (
     ms_init_workers_ray,
     initialize_ray_cluster,
+    MsRayWorkerWrapper,
 )
 
-from vllm.executor.ray_distributed_executor import RayDistributedExecutor
+from vllm.executor.ray_utils import RayWorkerWrapper
+import vllm.executor.ray_distributed_executor
 
-RayDistributedExecutor._init_workers_ray = ms_init_workers_ray
-
+vllm.executor.ray_utils.RayWorkerWrapper = RayWorkerWrapper
+vllm.executor.ray_distributed_executor.RayWorkerWrapper = RayWorkerWrapper
 vllm.executor.ray_distributed_executor.initialize_ray_cluster = initialize_ray_cluster
 vllm.executor.ray_utils.initialize_ray_cluster = initialize_ray_cluster
 
