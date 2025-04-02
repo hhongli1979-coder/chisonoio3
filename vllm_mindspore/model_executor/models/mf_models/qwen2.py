@@ -18,23 +18,22 @@
 
 from typing import Iterable, Set, Tuple
 
-from vllm.config import VllmConfig
-from vllm.config import get_current_vllm_config
-from vllm.logger import init_logger
-
+from mindformers.models.llama import LlamaConfig as LlamaConfig_MF
 from mindspore import Tensor, JitConfig
 from mindspore.nn.utils import no_init_parameters
-
-from mindformers.models.llama import LlamaConfig as LlamaConfig_MF
 from research.qwen2_5.infer.qwen2_5 import (
     ParallelQwenForCausalLM as ParallelQwenForCausalLM_MF,
 )
+from vllm.config import VllmConfig
+from vllm.config import get_current_vllm_config
+from vllm.logger import init_logger
+from vllm_mindspore.model_executor.models.mf_models.qwen2_infer_parallelism import Qwen2InferParallelism
 
 from vllm_mindspore.model_executor.layers.sampler import get_sampler
-from vllm_mindspore.model_executor.models.mf_models.mf_model_base import MfModelBase, Fake_Attention
-from vllm_mindspore.model_executor.models.mf_models.qwen2_weight_processor import Qwen2WeightProcessor
 from vllm_mindspore.model_executor.models.mf_models.attention_mask import LowerTriangularMask
-
+from vllm_mindspore.model_executor.models.mf_models.mf_model_base import Fake_Attention, MfModelBase
+from vllm_mindspore.model_executor.models.mf_models.qwen2_weight_processor import Qwen2WeightProcessor
+from vllm_mindspore.model_executor.models.model_base import AttentionWrapper
 
 logger = init_logger(__name__)
 
@@ -66,7 +65,7 @@ class Qwen2ForCausalLM(MfModelBase):
         self.sampler = get_sampler()
         self.set_modules({"model": self.network})
 
-        self.kv_caches = [Fake_Attention() for i in range(self.mf_model_config.num_layers)]
+        self.kv_caches = [AttentionWrapper() for i in range(self.mf_model_config.num_layers)]
         compilation_config = get_current_vllm_config().compilation_config
 
         if prefix in compilation_config.static_forward_context:
