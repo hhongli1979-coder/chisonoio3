@@ -10,7 +10,7 @@ from vllm_mindspore.v1.attention.backends.flash_attn import (FlashAttentionMetad
                                                              FlashAttentionBackend,
                                                              MLABackend)
 from vllm_mindspore.utils import get_valid_dtype
-from vllm_mindspore.utils import is_use_mla
+# from vllm_mindspore.utils import is_use_mla
 
 from vllm.v1.kv_cache_interface import FullAttentionSpec
 from vllm.v1.utils import bind_kv_cache
@@ -203,7 +203,8 @@ def initialize_kv_cache(self, kv_cache_config) -> None:
 
     kv_caches: Dict[str, torch.Tensor] = {}
 
-    backend = MLABackend if is_use_mla(self.model_config) else FlashAttentionBackend
+    # backend = MLABackend if is_use_mla(self.model_config) else FlashAttentionBackend
+    backend = FlashAttentionBackend
 
     for layer_name, layer_spec in kv_cache_config.kv_cache_spec.items():
         tensor_config = kv_cache_config.tensors[layer_name]
