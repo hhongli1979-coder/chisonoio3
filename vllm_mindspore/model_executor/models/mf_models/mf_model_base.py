@@ -19,6 +19,7 @@
 import os
 from typing import Iterable, List, Optional, Set, Tuple, Union
 import numpy as np
+import math
 
 from vllm.attention import AttentionMetadata
 from vllm.config import VllmConfig
@@ -151,17 +152,29 @@ class MfModelBase(MsModelBase):
 
 
     def _dummy_attention_metadata(self, input_ids: Tensor, positions: Tensor) -> FlashAttentionMetadata:
-        max_seq_len = input_ids.shape[0]
-        seq_lengths = input_ids.shape[0]
-        q_seq_lens = input_ids.shape[0]
+        vllm_config = get_current_vllm_config()
+
+        input_len = input_ids.shape[0]
+        max_seq_len = ms.Tensor(input_len, dtype=ms.int32)
+        seq_lengths = ms.Tensor([input_len], dtype=ms.int32),
+        q_seq_lens = ms.Tensor(input_len, dtype=ms.int32),
+        seq_lens_np = np.array([input_len], dtype=np.int32)
+
+
+        block_size = vllm_config.cache_config.block_size
+        block_tables = [i for i in range(int(math.ceil(seq_lengths / block_size)))]
+        block_tables = ms.Tensor(block_tables, dtype=ms.int32)
+        block_tables = block_tables.expand_dims(0)
+        slot_mapping = [i for i in range(seq_lengths)]
+        slot_mapping = ms.Tensor(slot_mapping, dtype=ms.int32)
         return FlashAttentionMetadata(
-            max_seq_len=ms.Tensor(max_seq_len, dtype=ms.int32),
-            seq_lens=ms.Tensor(seq_lengths, dtype=ms.int32),
-            seq_lens_np=np.array(seq_lengths, dtype=np.int32),
-            block_tables=None,
-            slot_mapping=None,
-            q_seq_lens=ms.Tensor(q_seq_lens, dtype=ms.int32),
-            context_lens=None,
+            max_seq_len=max_seq_len,
+            seq_lens=seq_lengths,
+            seq_lens_np=seq_lens_np,
+            block_tables=block_tables,
+            slot_mapping=slot_mapping,
+            q_seq_lens=q_seq_lens,
+            context_lens=0,
             max_context_lens=0,
         )
 
@@ -177,7 +190,7 @@ class MfModelBase(MsModelBase):
 
         key_cache, value_cache = self.get_kvcache()
 
-        if not envs.USE_VLLM_V1:
+        if not envs.VLLM_USE_V1:
             seq_lens = attn_metadata.seq_lens
             max_query_len = attn_metadata.max_query_len
             # When Mutli-Step is enabled with Chunked-Prefill, prefills and
