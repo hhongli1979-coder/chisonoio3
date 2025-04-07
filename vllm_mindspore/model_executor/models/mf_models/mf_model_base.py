@@ -106,9 +106,10 @@ class Fake_Attention_V1(Attention):
             for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
         ]
         self.attn_type = AttentionType.DECODER
-        self.num_kv_heads=num_kv_heads
-        self.head_size=head_size
-        self.dtype=vllm_config.model_config.dtype
+        self.num_kv_heads = num_kv_heads
+        self.head_size = head_size
+        self.dtype = vllm_config.model_config.dtype
+        self.block_size = block_size
 
 
 class Fake_MLA_V1(Fake_Attention_V1):
@@ -152,20 +153,18 @@ class MfModelBase(MsModelBase):
 
 
     def _dummy_attention_metadata(self, input_ids: Tensor, positions: Tensor) -> FlashAttentionMetadata:
-        vllm_config = get_current_vllm_config()
-
         input_len = input_ids.shape[0]
         max_seq_len = ms.Tensor(input_len, dtype=ms.int32)
-        seq_lengths = ms.Tensor([input_len], dtype=ms.int32),
-        q_seq_lens = ms.Tensor(input_len, dtype=ms.int32),
+        seq_lengths = ms.Tensor([input_len], dtype=ms.int32)
+        q_seq_lens = ms.Tensor([input_len], dtype=ms.int32)
         seq_lens_np = np.array([input_len], dtype=np.int32)
 
 
-        block_size = vllm_config.cache_config.block_size
-        block_tables = [i for i in range(int(math.ceil(seq_lengths / block_size)))]
+        block_size = self.kv_caches[0].block_size
+        block_tables = [i for i in range(int(math.ceil(input_len / block_size)))]
         block_tables = ms.Tensor(block_tables, dtype=ms.int32)
         block_tables = block_tables.expand_dims(0)
-        slot_mapping = [i for i in range(seq_lengths)]
+        slot_mapping = [-1 for _ in range(input_len)]
         slot_mapping = ms.Tensor(slot_mapping, dtype=ms.int32)
         return FlashAttentionMetadata(
             max_seq_len=max_seq_len,

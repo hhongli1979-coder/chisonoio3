@@ -115,7 +115,7 @@ class FlashAttentionMetadata:
             if getattr(self, key).ndim == 1:
                 return mutable(getattr(self, key).expand_dims(0))
             return mutable(getattr(self, key))
-        return mutable(getattr(self, key))
+        return getattr(self, key)
 
 
 class MsAttentionImpl(AttentionImpl):
