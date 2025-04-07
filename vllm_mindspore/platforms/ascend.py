@@ -25,6 +25,7 @@ import mindspore as ms
 
 from vllm.platforms.interface import DeviceCapability, Platform, PlatformEnum, _Backend
 from vllm.logger import init_logger
+import vllm.envs as envs
 
 if TYPE_CHECKING:
     from vllm.config import VllmConfig
@@ -131,6 +132,8 @@ class AscendPlatform(Platform):
     @classmethod
     def get_device_communicator_cls(cls) -> str:
         """Get device specific communicator class for distributed communication."""
+        if envs.VLLM_USE_V1:
+            return "vllm.distributed.device_communicators.cuda_communicator.CudaCommunicator"
         return "vllm.distributed.device_communicators.base_device_communicator.DeviceCommunicatorBase"
 
     @classmethod
