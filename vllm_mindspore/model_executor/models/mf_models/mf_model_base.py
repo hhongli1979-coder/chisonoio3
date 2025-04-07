@@ -170,7 +170,9 @@ class MfModelBase(MsModelBase):
             slot_mapping=slot_mapping,
             q_seq_lens=q_seq_lens,
             context_lens=0,
-            max_context_lens=0,
+            # To enforce prefill and decode are both complied in warmup process.
+            # So set max_context_lens to 0 for prefill and 1 for decode.
+            max_context_lens=0 if not self.set_flags else 1,
         )
 
     def forward(

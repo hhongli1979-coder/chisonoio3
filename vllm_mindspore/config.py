@@ -85,6 +85,9 @@ def vllm_config_post_init(self):
         # which means the model inputs will be padded to cuda graph acceptable size,
         # but it is not for mindspore. So here set to CompilationLevel.DYNAMO_AS_IS.
         self.compilation_config.level = CompilationLevel.DYNAMO_AS_IS
+        # Set a small compile_sizes for warmup. '20' is not in 'cudagraph_capture_sizes'.
+        # So the warmup can be runned.
+        self.compilation_config.compile_sizes = [20]
 
     self._set_cudagraph_sizes()
 
