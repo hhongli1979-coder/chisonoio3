@@ -159,11 +159,7 @@ class MfModelBase(MsModelBase):
         q_seq_lens = ms.Tensor([input_len], dtype=ms.int32)
         seq_lens_np = np.array([input_len], dtype=np.int32)
 
-
-        block_size = self.kv_caches[0].block_size
-        block_tables = [i for i in range(int(math.ceil(input_len / block_size)))]
-        block_tables = ms.Tensor(block_tables, dtype=ms.int32)
-        block_tables = block_tables.expand_dims(0)
+        block_tables = ms.Tensor([[0]], dtype=ms.int32)
         slot_mapping = [-1 for _ in range(input_len)]
         slot_mapping = ms.Tensor(slot_mapping, dtype=ms.int32)
         return FlashAttentionMetadata(
