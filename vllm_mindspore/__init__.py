@@ -316,6 +316,8 @@ from vllm.v1.core.sched.scheduler import Scheduler
 Scheduler.schedule = schedule
 
 # ================ For vllm-ascend ================
+import vllm_ascend.utils
+vllm_ascend.utils.vllm_version_is = lambda version: True
 
 from vllm_mindspore.platforms.ascend import get_attn_backend_cls
 
@@ -363,6 +365,29 @@ NPUWorker.__init__ = wrapper_worker_init(NPUWorker.__init__)
 NPUWorker.init_device = wrapper_worker_init_device(init_device)
 
 # ================ End ================
+
+# ============ For v1 start ===========
+from vllm_mindspore.config import _get_and_verify_dtype
+vllm.config._get_and_verify_dtype = _get_and_verify_dtype
+
+from vllm_mindspore.worker.model_runner_v1 import _dummy_run, _process_reqs
+from vllm_ascend.worker.model_runner_v1 import NPUModelRunner
+NPUModelRunner._dummy_run = _dummy_run
+NPUModelRunner._process_reqs = _process_reqs
+
+#from vllm.v1.worker.gpu_model_runner import GPUModelRunner
+#NPUModelRunner.execute_model = GPUModelRunner.execute_model
+
+from vllm_mindspore.worker.model_runner_v1 import _prepare_inputs, _update_states, initialize_kv_cache, get_kv_cache_spec
+NPUModelRunner._prepare_inputs = _prepare_inputs
+NPUModelRunner._update_states = _update_states
+NPUModelRunner.initialize_kv_cache = initialize_kv_cache
+NPUModelRunner.get_kv_cache_spec = get_kv_cache_spec
+
+from vllm_mindspore.worker.worker_v1 import determine_available_memory
+NPUWorker.determine_available_memory = determine_available_memory
+
+# ============ For v1 end ===========
 
 from .utils import check_ready
 
