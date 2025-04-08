@@ -388,14 +388,14 @@ def _update_states(self, scheduler_output: "SchedulerOutput") -> None:
         self.input_batch.token_ids_cpu[
             req_index,
             start_token_index:end_token_index] = req_data.new_token_ids
-        #######################################################
-        self.input_batch.token_ids_cpu_tensor[
-            req_index,
-            start_token_index:end_token_index] = torch.from_numpy(
-                self.input_batch.token_ids_cpu[
-                    req_index,
-                    start_token_index:end_token_index])
-        #######################################
+        # #######################################################
+        # self.input_batch.token_ids_cpu_tensor[
+        #     req_index,
+        #     start_token_index:end_token_index] = torch.from_numpy(
+        #         self.input_batch.token_ids_cpu[
+        #             req_index,
+        #             start_token_index:end_token_index])
+        # #######################################
         self.input_batch.num_tokens_no_spec[req_index] = end_token_index
         # Add spec_token_ids to token_ids_cpu.
         spec_token_ids = scheduler_output.scheduled_spec_decode_tokens.get(
@@ -408,6 +408,8 @@ def _update_states(self, scheduler_output: "SchedulerOutput") -> None:
         # NOTE(woosuk): `num_tokens` here may include spec decode tokens.
         self.input_batch.num_tokens[req_index] = end_token_index
 
+
+    self.input_batch.token_ids_cpu_tensor.copy_(torch.from_numpy(self.input_batch.token_ids_cpu))
     # Check if the batch has changed. If not, we can skip copying the
     # sampling metadata from CPU to GPU.
     batch_changed = len(removed_req_indices) > 0 or len(req_ids_to_add) > 0
@@ -425,9 +427,12 @@ def _update_states(self, scheduler_output: "SchedulerOutput") -> None:
             req_index = None
         self.input_batch.add_request(req_state, req_index)
 
+    self.input_batch.commit()
+
     # Condense the batched states if there are empty indices.
     if removed_req_indices:
         self.input_batch.condense(removed_req_indices)
+        self.input_batch.commit()
 
     if batch_changed:
         self.input_batch.refresh_sampling_metadata()

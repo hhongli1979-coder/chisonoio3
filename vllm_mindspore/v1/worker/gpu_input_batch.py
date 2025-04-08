@@ -194,14 +194,12 @@ class InputBatch:
         self.num_prompt_tokens[req_index] = num_prompt_tokens
         self.token_ids_cpu[
             req_index, :num_prompt_tokens] = request.prompt_token_ids
-        self.token_ids_cpu_tensor[req_index, :num_prompt_tokens] = \
-            torch.from_numpy(self.token_ids_cpu[req_index, :num_prompt_tokens])
+
         start_idx = num_prompt_tokens
         end_idx = start_idx + len(request.output_token_ids)
         self.token_ids_cpu[req_index,
                            start_idx:end_idx] = request.output_token_ids
-        self.token_ids_cpu_tensor[req_index, start_idx:end_idx] = \
-            torch.from_numpy(self.token_ids_cpu[req_index, start_idx:end_idx])
+
         # Number of token ids in token_ids_cpu.
         # NOTE(woosuk): This may include spec decode tokens.
         self.num_tokens[req_index] = request.num_tokens
@@ -213,44 +211,37 @@ class InputBatch:
 
         sampling_params = request.sampling_params
         self.temperature_cpu[req_index] = sampling_params.temperature
-        self.temperature_cpu_tensor[req_index] = torch.from_numpy(
-            self.temperature_cpu[req_index])
+
         if sampling_params.sampling_type == SamplingType.GREEDY:
             self.greedy_reqs.add(req_id)
         else:
             self.random_reqs.add(req_id)
 
         self.top_p_cpu[req_index] = sampling_params.top_p
-        self.top_p_cpu_tensor[req_index] = torch.from_numpy(
-            self.top_p_cpu[req_index])
+
         if sampling_params.top_p < 1:
             self.top_p_reqs.add(req_id)
         self.top_k_cpu[req_index] = sampling_params.top_k
-        self.top_k_cpu_tensor[req_index] = torch.from_numpy(
-            self.top_k_cpu[req_index])
+
         if sampling_params.top_k > 0:
             self.top_k_reqs.add(req_id)
         self.min_p_cpu[req_index] = sampling_params.min_p
-        self.min_p_cpu_tensor[req_index] = torch.from_numpy(
-            self.min_p_cpu[req_index])
+
         self.frequency_penalties_cpu[
             req_index] = sampling_params.frequency_penalty
-        self.frequency_penalties_cpu_tensor[req_index] = torch.from_numpy(
-            self.frequency_penalties_cpu[req_index])
+
         if sampling_params.min_p > _SAMPLING_EPS:
             self.min_p_reqs.add(req_id)
         if sampling_params.frequency_penalty != 0.0:
             self.frequency_penalties_reqs.add(req_id)
         self.presence_penalties_cpu[
             req_index] = sampling_params.presence_penalty
-        self.presence_penalties_cpu_tensor[req_index] = torch.from_numpy(
-            self.presence_penalties_cpu[req_index])
+
         if sampling_params.presence_penalty != 0.0:
             self.presence_penalties_reqs.add(req_id)
         self.repetition_penalties_cpu[
             req_index] = sampling_params.repetition_penalty
-        self.repetition_penalties_cpu_tensor[req_index] = torch.from_numpy(
-            self.repetition_penalties_cpu[req_index])
+
         if sampling_params.repetition_penalty != 1.0:
             self.repetition_penalties_reqs.add(req_id)
         if sampling_params.min_tokens:
@@ -281,6 +272,16 @@ class InputBatch:
         else:
             # No LoRA
             self.request_lora_mapping[req_index] = 0
+
+    def commit(self):
+        self.token_ids_cpu_tensor.copy_(torch.from_numpy(self.token_ids_cpu))
+        self.temperature_cpu_tensor.copy_(torch.from_numpy(self.temperature_cpu))
+        self.top_p_cpu_tensor.copy_(torch.from_numpy(self.top_p_cpu))
+        self.top_k_cpu_tensor.copy_(torch.from_numpy(self.top_k_cpu))
+        self.min_p_cpu_tensor.copy_(torch.from_numpy(self.min_p_cpu))
+        self.frequency_penalties_cpu_tensor.copy_(torch.from_numpy(self.frequency_penalties_cpu))
+        self.presence_penalties_cpu_tensor.copy_(torch.from_numpy(self.presence_penalties_cpu))
+        self.repetition_penalties_cpu_tensor.copy_(torch.from_numpy(self.repetition_penalties_cpu))
 
     def remove_request(self, req_id: str) -> Optional[int]:
         """This method must always be followed by a call to condense()."""
@@ -353,8 +354,7 @@ class InputBatch:
 
             self.token_ids_cpu[empty_index, :num_tokens] = self.token_ids_cpu[
                 last_req_index, :num_tokens]
-            self.token_ids_cpu_tensor[empty_index, :num_tokens] = \
-                torch.from_numpy(self.token_ids_cpu[empty_index, :num_tokens])
+
             self.num_tokens[empty_index] = num_tokens
             self.num_tokens_no_spec[empty_index] = self.num_tokens_no_spec[
                 last_req_index]
@@ -362,34 +362,26 @@ class InputBatch:
                 last_req_index]
             self.num_computed_tokens_cpu[
                 empty_index] = self.num_computed_tokens_cpu[last_req_index]
-            self.num_computed_tokens_cpu_tensor = torch.from_numpy(
-                self.num_computed_tokens_cpu[empty_index])
+
             self.block_table.move_row(last_req_index, empty_index)
             self.temperature_cpu[empty_index] = self.temperature_cpu[
                 last_req_index]
-            self.temperature_cpu_tensor[empty_index] = torch.from_numpy(
-                self.temperature_cpu[empty_index])
+
             self.top_p_cpu[empty_index] = self.top_p_cpu[last_req_index]
-            self.top_p_cpu_tensor[empty_index] = torch.from_numpy(
-                self.top_p_cpu[empty_index])
+
             self.top_k_cpu[empty_index] = self.top_k_cpu[last_req_index]
-            self.top_k_cpu_tensor[empty_index] = torch.from_numpy(
-                self.top_k_cpu[empty_index])
+
             self.frequency_penalties_cpu[
                 empty_index] = self.frequency_penalties_cpu[last_req_index]
-            self.frequency_penalties_cpu_tensor[empty_index] = torch.from_numpy(
-                self.frequency_penalties_cpu[empty_index])
+
             self.presence_penalties_cpu[
                 empty_index] = self.presence_penalties_cpu[last_req_index]
-            self.presence_penalties_cpu_tensor[empty_index] = torch.from_numpy(
-                self.presence_penalties_cpu[empty_index])
+
             self.repetition_penalties_cpu[
                 empty_index] = self.repetition_penalties_cpu[last_req_index]
-            self.repetition_penalties_cpu_tensor[empty_index] = torch.from_numpy(
-                self.repetition_penalties_cpu[empty_index])
+
             self.min_p_cpu[empty_index] = self.min_p_cpu[last_req_index]
-            self.min_p_cpu_tensor[empty_index] = torch.from_numpy(
-                self.min_p_cpu[empty_index])
+
             generator = self.generators.pop(last_req_index, None)
             if generator is not None:
                 self.generators[empty_index] = generator
