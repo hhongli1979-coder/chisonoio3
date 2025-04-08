@@ -157,6 +157,7 @@ class MfModelBase(MsModelBase):
         max_seq_len = ms.Tensor(input_len, dtype=ms.int32)
         seq_lengths = ms.Tensor([input_len], dtype=ms.int32)
         q_seq_lens = ms.Tensor([input_len], dtype=ms.int32)
+        q_seq_lens_np = np.array([input_len], dtype=np.int32)
         seq_lens_np = np.array([input_len], dtype=np.int32)
 
         block_tables = ms.Tensor([[0]], dtype=ms.int32)
@@ -169,6 +170,7 @@ class MfModelBase(MsModelBase):
             block_tables=block_tables,
             slot_mapping=slot_mapping,
             q_seq_lens=q_seq_lens,
+            q_seq_lens_np=q_seq_lens_np,
             context_lens=0,
             # To enforce prefill and decode are both complied in warmup process.
             # So set max_context_lens to 0 for prefill and 1 for decode.
