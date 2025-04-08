@@ -105,6 +105,7 @@ class FlashAttentionMetadata:
     block_tables: torch.Tensor
     slot_mapping: torch.Tensor
     q_seq_lens: torch.Tensor
+    q_seq_lens_np: np.ndarray
     context_lens: torch.Tensor
     max_context_lens: int
 

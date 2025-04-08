@@ -159,6 +159,7 @@ def _prepare_inputs(
         block_tables=(self.input_batch.block_table.get_device_tensor()[:num_reqs]),
         slot_mapping=slot_mapping,
         q_seq_lens=q_seq_lens,
+        q_seq_lens_np=num_scheduled_tokens,
         max_seq_len=max_seq_len,
         context_lens=context_lens,
         max_context_lens=max_context_lens,

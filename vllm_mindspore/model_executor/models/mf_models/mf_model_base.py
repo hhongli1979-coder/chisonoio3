@@ -231,7 +231,8 @@ class MfModelBase(MsModelBase):
             else:
                 is_prefill = False
             q_seq_lens = attn_metadata.q_seq_lens
-            attention_mask = self.casual_mask.gen_attention_mask(is_prefill, positions, q_seq_lens)
+            query_lens_np = attn_metadata.q_seq_lens_np
+            attention_mask = self.casual_mask.gen_attention_mask(is_prefill, positions, query_lens_np)
 
             model_inputs = {}
             model_inputs["input_ids"] = _batch_seq(input_ids, is_prefill)

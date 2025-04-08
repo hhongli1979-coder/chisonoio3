@@ -46,9 +46,7 @@ class LowerTriangularMask:
         if is_prefill:
             attention_mask = self.prefill_mask
         else:
-            # Can not use 'max(query_lens)', because when query_lens is a 'mindtorch.tensor',
-            # the compute will be very slow.
-            if query_lens.max() > 1:
+            if max(query_lens) > 1:
                 attention_mask = self.gather(self.decode_mask, position_ids, 0)
             else:
                 attention_mask = self.hard_mask
