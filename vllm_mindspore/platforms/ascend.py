@@ -97,7 +97,11 @@ class AscendPlatform(Platform):
     def get_attn_backend_cls(cls, selected_backend, head_size, dtype, kv_cache_dtype, block_size, use_v1, use_mla):
         """Get the attention backend class of a device."""
         if use_v1:
-            raise RuntimeError("vLLM-MindSpore do not support v1 egine now!")
+            if use_mla:
+                logger.info("Using MindSpore MLA backend for V1.")
+                return "vllm_mindspore.attention.backends.ms_attn_v1.MLABackend"
+            logger.info("Using MindSpore Attention backend for V1.")
+            return "vllm_mindspore.attention.backends.ms_attn_v1.MsAttentionBackend"
         if use_mla:
             logger.info("Using MindSpore MLA backend.")
             return "vllm_mindspore.attention.backends.ms_attn.MLABackend"
@@ -131,7 +135,11 @@ class AscendPlatform(Platform):
 def get_attn_backend_cls(selected_backend, head_size, dtype, kv_cache_dtype, block_size, use_v1, use_mla):
     """Get the attention backend class of a device."""
     if use_v1:
-        raise RuntimeError("vLLM-MindSpore do not support v1 egine now!")
+        if use_mla:
+            logger.info("Using MindSpore MLA backend for V1.")
+            return "vllm_mindspore.attention.backends.ms_attn_v1.MLABackend"
+        logger.info("Using MindSpore Attention backend for V1.")
+        return "vllm_mindspore.attention.backends.ms_attn_v1.MsAttentionBackend"
     if use_mla:
         logger.info("Using MindSpore MLA backend.")
         return "vllm_mindspore.attention.backends.ms_attn.MLABackend"
