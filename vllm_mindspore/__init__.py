@@ -215,9 +215,6 @@ vllm.v1.worker.gpu_model_runner.GPUModelRunner._update_states = _update_states
 from vllm_mindspore.v1.worker.gpu_model_runner import initialize_kv_cache
 vllm.v1.worker.gpu_model_runner.GPUModelRunner.initialize_kv_cache = initialize_kv_cache
 
-from vllm_mindspore.v1.worker.gpu_model_runner import profile_run
-vllm.v1.worker.gpu_model_runner.GPUModelRunner.profile_run = profile_run
-
 import vllm.v1.worker.block_table
 from vllm_mindspore.v1.worker.block_table import BlockTable
 vllm.v1.worker.block_table.BlockTable = BlockTable
