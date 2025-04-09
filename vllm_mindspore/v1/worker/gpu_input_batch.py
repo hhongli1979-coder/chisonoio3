@@ -274,7 +274,7 @@ class InputBatch:
             self.request_lora_mapping[req_index] = 0
 
     def commit(self):
-        self.token_ids_cpu_tensor.copy_(torch.from_numpy(self.token_ids_cpu))
+        # self.token_ids_cpu_tensor.copy_(torch.from_numpy(self.token_ids_cpu))
         self.temperature_cpu_tensor.copy_(torch.from_numpy(self.temperature_cpu))
         self.top_p_cpu_tensor.copy_(torch.from_numpy(self.top_p_cpu))
         self.top_k_cpu_tensor.copy_(torch.from_numpy(self.top_k_cpu))

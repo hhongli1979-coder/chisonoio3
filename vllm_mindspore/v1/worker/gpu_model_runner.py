@@ -37,7 +37,8 @@ def _prepare_inputs(
     # OPTIMIZATION: Start copying the block table first.
     # This way, we can overlap the copy with the following CPU operations.
     self.input_batch.block_table.commit(num_reqs)
-    context_lens = ms.Tensor(self.input_batch.num_computed_tokens_cpu[:num_reqs], dtype=torch.int32)
+    # context_lens = ms.Tensor(self.input_batch.num_computed_tokens_cpu[:num_reqs], dtype=torch.int32)
+    context_lens = ms.from_numpy(self.input_batch.num_computed_tokens_cpu[:num_reqs])
     context_lens.move_to("Ascend", blocking=False)
     # Get the number of scheduled tokens for each request.
     # TODO: The Python loop can be slow. Optimize.
@@ -50,7 +51,8 @@ def _prepare_inputs(
                                         num_tokens)
 
     # non_blocking send q_seq_lens to device
-    q_seq_lens = ms.Tensor(num_scheduled_tokens, dtype=ms.int32)
+    # q_seq_lens = ms.Tensor(num_scheduled_tokens, dtype=ms.int32)
+    q_seq_lens = ms.from_numpy(num_scheduled_tokens)
     q_seq_lens.move_to("Ascend", blocking=False)
 
     # Get request indices.
@@ -75,7 +77,8 @@ def _prepare_inputs(
     np.add(self.input_batch.num_computed_tokens_cpu[req_indices],
             arange,
             out=positions_np)
-    self.positions_cpu[:total_num_scheduled_tokens] = torch.from_numpy(positions_np)
+    # self.positions_cpu[:total_num_scheduled_tokens] = torch.from_numpy(positions_np)
+    self.positions[:total_num_scheduled_tokens] = torch.from_numpy(positions_np)
 
     # Get token indices.
     # E.g., [0, 1, 0, 1, 2, 3, 4, 0, 1, 2]
@@ -87,10 +90,19 @@ def _prepare_inputs(
     # NOTE(woosuk): We use torch.index_select instead of np.take here
     # because torch.index_select is much faster than np.take for large
     # tensors.
-    self.input_ids_cpu[:total_num_scheduled_tokens] = \
-        torch.index_select(self.input_batch.token_ids_cpu_tensor.flatten(),
-                           0,
-                           torch.from_numpy(token_indices))
+    # self.input_ids_cpu[:total_num_scheduled_tokens] = \
+    #     torch.index_select(self.input_batch.token_ids_cpu_tensor.flatten(),
+    #                        0,
+    #                        torch.from_numpy(token_indices))
+    # self.input_ids[:total_num_scheduled_tokens] = \
+    #     torch.index_select(self.input_batch.token_ids_cpu_tensor.flatten(),
+    #                        0,
+    #                        torch.from_numpy(token_indices))
+    self.input_ids[:total_num_scheduled_tokens] = torch.from_numpy(
+        np.take(self.input_batch.token_ids_cpu.flatten(),
+                token_indices,
+                0)
+    )
 
     # Calculate the slot mapping.
     # E.g., [0, 1, 0, 1, 2, 3, 4, 0, 1, 2]
@@ -103,8 +115,9 @@ def _prepare_inputs(
     # NOTE(woosuk): We use torch.index_select instead of np.take here
     # because torch.index_select is much faster than np.take for large
     # tensors.
-    block_table_cpu = self.input_batch.block_table.get_cpu_tensor()
-    block_numbers = block_table_cpu.flatten().numpy()[block_table_indices]
+    # block_table_cpu = self.input_batch.block_table.get_cpu_tensor()
+    # block_numbers = block_table_cpu.flatten()[block_table_indices].numpy()
+    block_numbers = self.input_batch.block_table.block_table_np.flatten()[block_table_indices]
     block_offsets = positions_np % self.block_size
     np.add(block_numbers * self.block_size,
             block_offsets,
@@ -116,13 +129,15 @@ def _prepare_inputs(
     # non_blocking send q_seq_lens to device
     # TODO:
     # slot_mapping = self.slot_mapping_cpu[:total_num_scheduled_tokens].to(torch.int32)
-    slot_mapping = ms.Tensor(self.slot_mapping_np[:total_num_scheduled_tokens], dtype=ms.int32)
+    # slot_mapping = ms.Tensor(self.slot_mapping_np[:total_num_scheduled_tokens], dtype=ms.int32)
+    slot_mapping = ms.from_numpy(self.slot_mapping_np[:total_num_scheduled_tokens])
     slot_mapping.move_to("Ascend", blocking=False)
 
     # # Prepare the attention metadata.
     self.query_start_loc_np[0] = 0
     self.query_start_loc_np[1:num_reqs + 1] = cu_num_tokens
-    query_start_loc = ms.Tensor(self.query_start_loc_np[:num_reqs + 1], dtype=ms.int32)
+    # query_start_loc = ms.Tensor(self.query_start_loc_np[:num_reqs + 1], dtype=ms.int32)
+    query_start_loc = ms.from_numpy(self.query_start_loc_np[:num_reqs + 1])
     query_start_loc.move_to("Ascend", blocking=False)
     # TODO:
     # self.query_start_loc_cpu[1:num_reqs + 1] = \
@@ -134,17 +149,18 @@ def _prepare_inputs(
     max_seq_len = self.seq_lens_np[:num_reqs].max()
     # TODO:
     seq_lens_np = self.seq_lens_np[:num_reqs]
-    seq_lens = ms.Tensor(seq_lens_np, dtype=ms.int32)
+    # seq_lens = ms.Tensor(seq_lens_np, dtype=ms.int32)
+    seq_lens = ms.from_numpy(seq_lens_np)
     seq_lens.move_to("Ascend", blocking=False)
     # self.seq_lens_cpu[:num_reqs] = torch.from_numpy(self.seq_lens_np[:num_reqs])
 
-    # Copy the tensors to the GPU.
-    self.input_ids[:total_num_scheduled_tokens] = \
-        self.input_ids_cpu[:total_num_scheduled_tokens]
+    # # Copy the tensors to the GPU.
+    # self.input_ids[:total_num_scheduled_tokens] = \
+    #     self.input_ids_cpu[:total_num_scheduled_tokens]
 
-    # Common case (1D positions)
-    self.positions[:total_num_scheduled_tokens] = \
-        self.positions_cpu[:total_num_scheduled_tokens]
+    # # Common case (1D positions)
+    # self.positions[:total_num_scheduled_tokens] = \
+    #     self.positions_cpu[:total_num_scheduled_tokens]
 
     # TODO:
     # query_start_loc = self.query_start_loc_cpu[:num_reqs + 1]
@@ -410,7 +426,7 @@ def _update_states(self, scheduler_output: "SchedulerOutput") -> None:
         self.input_batch.num_tokens[req_index] = end_token_index
 
 
-    self.input_batch.token_ids_cpu_tensor.copy_(torch.from_numpy(self.input_batch.token_ids_cpu))
+    # self.input_batch.token_ids_cpu_tensor.copy_(torch.from_numpy(self.input_batch.token_ids_cpu))
     # Check if the batch has changed. If not, we can skip copying the
     # sampling metadata from CPU to GPU.
     batch_changed = len(removed_req_indices) > 0 or len(req_ids_to_add) > 0
