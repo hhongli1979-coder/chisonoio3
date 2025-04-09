@@ -38,7 +38,6 @@ from research.deepseek3.deepseek3 import (
 from vllm_mindspore.model_executor.layers.sampler import get_sampler
 from vllm_mindspore.model_executor.models.mf_models.mf_model_base import MfModelBase, Fake_Attention
 from vllm_mindspore.model_executor.models.mf_models.deepseekv3_weight_processor import DeepseekV3WeightProcessor
-from vllm_mindspore.model_executor.models.mf_models.attention_mask import LowerTriangularMask
 
 logger = init_logger(__name__)
 
@@ -82,9 +81,6 @@ class DeepseekV3MTPForCausalLM(MfModelBase):
         for i in range(self.mf_model_config.num_nextn_predict_layers):
             compilation_config.static_forward_context[str(i)] = self.kv_caches[i]
 
-        self.casual_mask = LowerTriangularMask(mf_model_config=self.mf_model_config)
-        self.set_flags = False
-
     def get_kvcache(self):
         key_cache = []
         forward_context = get_forward_context()
@@ -117,7 +113,6 @@ class DeepseekV3MTPForCausalLM(MfModelBase):
         else:
             hidden_states = hidden_states.index_select(0, selected_token_indices)
             logits = self.network.mtp_model.head(hidden_states)
-            logits = logits.reshape(-1, logits.shape[-1])
 
         return logits
 

@@ -42,19 +42,9 @@ from mindformers.core.context import build_context
 from mindformers.core.parallel_config import build_parallel_config
 
 from vllm_mindspore.model_executor.models.model_base import MsModelBase
+from vllm_mindspore.model_executor.models.mf_models.attention_mask import LowerTriangularMask
 
 logger = init_logger(__name__)
-
-
-def _pad_to_max(x, max_len):
-    return x + [-1] * (max_len - len(x))
-
-
-def _batch_seq(input_tokens, prefill):
-    if prefill:
-        return ms.ops.expand_dims(input_tokens, 0).to(ms.int32)
-
-    return ms.mint.reshape(input_tokens, (-1, 1)).to(ms.int32)
 
 
 class Fake_Attention:
@@ -112,6 +102,8 @@ class MfModelBase(MsModelBase):
         self.network.lm_head.construct = MethodType(ms.jit(self.network.lm_head.__class__.construct,
                                                             jit_level='O0', infer_boost='on'),
                                                     self.network.lm_head)
+        self.casual_mask = LowerTriangularMask(mf_model_config=self.mf_model_config)
+        self.set_flags = False
 
     @abstractmethod
     def _generate_model_config(self):
@@ -132,7 +124,6 @@ class MfModelBase(MsModelBase):
             key_cache.append(k_cache)
             value_cache.append(v_cache)
         return mutable(key_cache), mutable(value_cache)
-
 
     def prepare_inputs(self, input_ids, positions, attn_metadata):
         key_cache, value_cache = self.get_kvcache()
@@ -159,8 +150,8 @@ class MfModelBase(MsModelBase):
         attention_mask = self.casual_mask.gen_attention_mask(is_prefill, position_ids, query_lens)
 
         model_inputs = {}
-        model_inputs["input_ids"] = _batch_seq(input_ids, is_prefill)
-        model_inputs["batch_valid_length"] = ms.Tensor.from_numpy(np.expand_dims(seq_lens_np, 0))
+        model_inputs["input_ids"] = input_ids.astype(ms.int32)
+        model_inputs["batch_valid_length"] = ms.from_numpy(seq_lens_np)
         model_inputs["block_tables"] = attn_metadata.block_tables
         model_inputs["slot_mapping"] = attn_metadata.slot_mapping
         model_inputs["position_ids"] = position_ids
@@ -198,7 +189,6 @@ class MfModelBase(MsModelBase):
                 self.set_flags = True
         else:
             hidden_states = self.network(**model_inputs)
-
         return hidden_states
 
     def compute_logits(
@@ -213,7 +203,6 @@ class MfModelBase(MsModelBase):
         else:
             hidden_states = hidden_states.index_select(0, selected_token_indices)
             logits = self.network.lm_head(hidden_states)
-            logits = logits.reshape(-1, logits.shape[-1])
 
         return logits
 
