@@ -273,15 +273,15 @@ class InputBatch:
             # No LoRA
             self.request_lora_mapping[req_index] = 0
 
-    def commit(self):
-        # self.token_ids_cpu_tensor.copy_(torch.from_numpy(self.token_ids_cpu))
-        self.temperature_cpu_tensor.copy_(torch.from_numpy(self.temperature_cpu))
-        self.top_p_cpu_tensor.copy_(torch.from_numpy(self.top_p_cpu))
-        self.top_k_cpu_tensor.copy_(torch.from_numpy(self.top_k_cpu))
-        self.min_p_cpu_tensor.copy_(torch.from_numpy(self.min_p_cpu))
-        self.frequency_penalties_cpu_tensor.copy_(torch.from_numpy(self.frequency_penalties_cpu))
-        self.presence_penalties_cpu_tensor.copy_(torch.from_numpy(self.presence_penalties_cpu))
-        self.repetition_penalties_cpu_tensor.copy_(torch.from_numpy(self.repetition_penalties_cpu))
+    # def commit(self):
+    #     # self.token_ids_cpu_tensor.copy_(torch.from_numpy(self.token_ids_cpu))
+    #     self.temperature_cpu_tensor.copy_(torch.from_numpy(self.temperature_cpu))
+    #     self.top_p_cpu_tensor.copy_(torch.from_numpy(self.top_p_cpu))
+    #     self.top_k_cpu_tensor.copy_(torch.from_numpy(self.top_k_cpu))
+    #     self.min_p_cpu_tensor.copy_(torch.from_numpy(self.min_p_cpu))
+    #     self.frequency_penalties_cpu_tensor.copy_(torch.from_numpy(self.frequency_penalties_cpu))
+    #     self.presence_penalties_cpu_tensor.copy_(torch.from_numpy(self.presence_penalties_cpu))
+    #     self.repetition_penalties_cpu_tensor.copy_(torch.from_numpy(self.repetition_penalties_cpu))
 
     def remove_request(self, req_id: str) -> Optional[int]:
         """This method must always be followed by a call to condense()."""
@@ -407,24 +407,25 @@ class InputBatch:
 
     def _make_sampling_metadata(self) -> SamplingMetadata:
         num_reqs = self.num_reqs
-        copy_slice(self.temperature_cpu_tensor, self.temperature, num_reqs)
+        # copy_slice(self.temperature_cpu_tensor, self.temperature, num_reqs)
+        copy_slice(torch.from_numpy(self.temperature_cpu), self.temperature, num_reqs)
         if not self.no_top_p:
-            copy_slice(self.top_p_cpu_tensor, self.top_p, num_reqs)
+            copy_slice(torch.from_numpy(self.top_p_cpu), self.top_p, num_reqs)
         if not self.no_top_k:
-            copy_slice(self.top_k_cpu_tensor, self.top_k, num_reqs)
+            copy_slice(torch.from_numpy(self.top_k_cpu), self.top_k, num_reqs)
         if not self.no_min_p:
-            copy_slice(self.min_p_cpu_tensor, self.min_p, num_reqs)
+            copy_slice(torch.from_numpy(self.min_p_cpu), self.min_p, num_reqs)
 
         if not self.no_penalties:
             # Since syncing these tensors is expensive only copy them
             # if necessary i.e. if there are requests which require
             # penalties to be applied during sampling.
-            copy_slice(self.frequency_penalties_cpu_tensor,
-                       self.frequency_penalties, num_reqs)
-            copy_slice(self.presence_penalties_cpu_tensor,
-                       self.presence_penalties, num_reqs)
-            copy_slice(self.repetition_penalties_cpu_tensor,
-                       self.repetition_penalties, num_reqs)
+            copy_slice(torch.from_numpy(self.frequency_penalties_cpu),
+                   self.frequency_penalties, num_reqs)
+            copy_slice(torch.from_numpy(self.presence_penalties_cpu),
+                   self.presence_penalties, num_reqs)
+            copy_slice(torch.from_numpy(self.repetition_penalties_cpu),
+                   self.repetition_penalties, num_reqs)
 
             # The prompt tokens are used only for applying penalties during
             # the sampling process. Hence copy these tensors only when

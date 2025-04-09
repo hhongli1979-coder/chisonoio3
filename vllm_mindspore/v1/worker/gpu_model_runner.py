@@ -444,12 +444,12 @@ def _update_states(self, scheduler_output: "SchedulerOutput") -> None:
             req_index = None
         self.input_batch.add_request(req_state, req_index)
 
-    self.input_batch.commit()
+    # self.input_batch.commit()
 
     # Condense the batched states if there are empty indices.
     if removed_req_indices:
         self.input_batch.condense(removed_req_indices)
-        self.input_batch.commit()
+        # self.input_batch.commit()
 
     if batch_changed:
         self.input_batch.refresh_sampling_metadata()
