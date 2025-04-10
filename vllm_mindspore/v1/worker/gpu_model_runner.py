@@ -85,7 +85,7 @@ def _prepare_inputs(
     # -> [0, 1, M, M + 1, M + 2, M + 3, M + 4, 2 * M, 2 * M + 1, 2 * M + 2]
     # where M is the max_model_len.
     token_indices = (positions_np +
-                        req_indices * self.input_batch.token_ids_cpu.shape[1])
+                     req_indices * self.input_batch.token_ids_cpu.shape[1])
 
     # NOTE(woosuk): We use torch.index_select instead of np.take here
     # because torch.index_select is much faster than np.take for large
