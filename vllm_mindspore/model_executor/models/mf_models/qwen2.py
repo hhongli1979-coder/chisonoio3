@@ -53,13 +53,6 @@ from vllm_mindspore.model_executor.models.mf_models.qwen2_infer_parallelism impo
 logger = init_logger(__name__)
 
 
-def _batch_seq(input_tokens, prefill):
-    if prefill:
-        return ms.ops.expand_dims(input_tokens, 0).to(ms.int32)
-
-    return ms.mint.reshape(input_tokens, (-1, 1)).to(ms.int32)
-
-
 class Qwen2ForCausalLM(MsModelBase):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
         super(Qwen2ForCausalLM, self).__init__(vllm_config=vllm_config, prefix=prefix)
@@ -170,8 +163,8 @@ class Qwen2ForCausalLM(MsModelBase):
         attention_mask = self.gen_attention_mask(is_prefill, position_ids, query_lens)
 
         model_inputs = {}
-        model_inputs["input_ids"] = _batch_seq(input_ids, is_prefill)
-        model_inputs["batch_valid_length"] = ms.Tensor.from_numpy(np.expand_dims(seq_lens_np, 0))
+        model_inputs["input_ids"] = input_ids.astype(ms.int32)
+        model_inputs["batch_valid_length"] = ms.Tensor.from_numpy(seq_lens_np)
         model_inputs["block_tables"] = attn_metadata.block_tables
         model_inputs["slot_mapping"] = attn_metadata.slot_mapping
         model_inputs["position_ids"] = position_ids
@@ -204,7 +197,6 @@ class Qwen2ForCausalLM(MsModelBase):
         else:
             hidden_states = hidden_states.index_select(0, selected_token_indices)
             logits = self.network.lm_head(hidden_states)
-            logits = logits.reshape(-1, logits.shape[-1])
 
         return logits
 
