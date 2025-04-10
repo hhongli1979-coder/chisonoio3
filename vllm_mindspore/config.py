@@ -15,6 +15,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+from collections import Counter
+
 import torch
 
 import vllm.envs as envs
@@ -22,6 +24,7 @@ import vllm.envs as envs
 from vllm.config import VllmConfig, CompilationConfig, CompilationLevel, logger
 from vllm.utils import random_uuid
 from vllm.logger import init_logger
+from vllm.compilation.inductor_pass import CallableInductorPass, InductorPass
 
 logger = init_logger(__name__)
 
