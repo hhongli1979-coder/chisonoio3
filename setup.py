@@ -238,4 +238,7 @@ setup(
     ext_modules=_get_ext_modules(),
     include_package_data=True,
     package_data=package_data,
+    entry_points={
+        "vllm.general_plugins": ["mindspore = vllm_mindspore:register_func"],
+    }
 )

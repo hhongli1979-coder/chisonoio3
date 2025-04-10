@@ -32,6 +32,8 @@ from vllm.sequence import IntermediateTensors
 from vllm.distributed import get_tensor_model_parallel_world_size
 from vllm.attention.backends.abstract import AttentionType
 from vllm.logger import init_logger
+from vllm.attention.layer import Attention
+import vllm.envs as envs
 
 import torch
 import mindspore as ms
@@ -57,7 +59,7 @@ def _batch_seq(input_tokens, prefill):
     return ms.mint.reshape(input_tokens, (-1, 1)).to(ms.int32)
 
 
-class Fake_Attention:
+class Fake_Attention():
     def __init__(self):
         vllm_config = get_current_vllm_config()
         block_size = vllm_config.cache_config.block_size
@@ -75,6 +77,10 @@ class Fake_Attention:
             for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
         ]
         self.attn_type = AttentionType.DECODER
+        self.num_kv_heads = num_kv_heads
+        self.head_size = head_size
+        self.dtype = vllm_config.model_config.dtype
+        self.block_size = block_size
 
 
 class Fake_MLA(Fake_Attention):
@@ -144,7 +150,7 @@ class MfModelBase(MsModelBase):
         inputs_embeds: Optional[Tensor] = None,
     ) -> Union[Tensor, IntermediateTensors]:
         key_cache, value_cache = self.get_kvcache()
-
+        print("--------------debug attn_metadata=", attn_metadata, flush=True)
         seq_lens = attn_metadata.seq_lens
         max_query_len = attn_metadata.max_query_len
         # When Mutli-Step is enabled with Chunked-Prefill, prefills and
@@ -162,7 +168,7 @@ class MfModelBase(MsModelBase):
             is_prefill = True
         else:
             is_prefill = False
-
+        print("--------------debug is_prefill=", is_prefill, flush=True)
         q_seq_lens = ms.Tensor(query_lens_np, dtype=ms.int32)
         position_ids = ms.Tensor(positions, dtype=ms.int32)
         attention_mask = self.casual_mask.gen_attention_mask(is_prefill, position_ids, query_lens)
@@ -177,6 +183,7 @@ class MfModelBase(MsModelBase):
         model_inputs["attention_mask"] = attention_mask
         model_inputs["key_cache"] = key_cache
         model_inputs["value_cache"] = value_cache
+        print("--------------debug model_inputs=", model_inputs, flush=True)
 
         if is_prefill:
             self.network.phase = "prefill"
