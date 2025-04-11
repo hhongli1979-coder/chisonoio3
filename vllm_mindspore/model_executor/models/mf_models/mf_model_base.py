@@ -27,7 +27,6 @@ from vllm.config import VllmConfig
 from vllm.config import get_current_vllm_config
 from vllm.model_executor.layers.sampler import SamplerOutput
 from vllm.model_executor.sampling_metadata import SamplingMetadata
-from vllm.forward_context import ForwardContext, get_forward_context
 from vllm.sequence import IntermediateTensors
 from vllm.distributed import get_tensor_model_parallel_world_size
 from vllm.attention.backends.abstract import AttentionType
@@ -121,18 +120,6 @@ class MfModelBase(MsModelBase):
     @abstractmethod
     def _create_network(self):
         raise NotImplementedError("Function _create_network should be Implemented!")
-
-
-    def get_kvcache(self):
-        key_cache = []
-        value_cache = []
-        forward_context = get_forward_context()
-        for i in range(self.mf_model_config.num_layers):
-            k_cache = self.kv_caches[i].kv_cache[forward_context.virtual_engine][0]
-            v_cache = self.kv_caches[i].kv_cache[forward_context.virtual_engine][1]
-            key_cache.append(k_cache)
-            value_cache.append(v_cache)
-        return mutable(key_cache), mutable(value_cache)
 
 
     def prepare_inputs(self, input_ids, positions, attn_metadata):
