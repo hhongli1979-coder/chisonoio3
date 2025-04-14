@@ -36,6 +36,7 @@ class BaseWeightProcessor:
         self.network = network
         self.is_quant = is_quant
         self.tp_group_size = get_group_size()
+        self.ep_group_size = 16    # get_ep_group_size()
         self.rank_id = get_rank()
         self.parameter_dict = {}
         self.file_handles = {}
