@@ -47,7 +47,8 @@ from vllm_mindspore.model_executor.models.utils import (
     PPMissingLayer, make_empty_intermediate_tensors_factory, make_layers,
     maybe_prefix)
 from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
-from vllm_mindspore.model_executor.models.model_base import MsModelBase, Fake_Attention, Fake_Attention_V1
+from vllm_mindspore.model_executor.models.model_base import MsModelBase
+from vllm_mindspore.model_executor.models.model_base import AttentionWrapper
 from vllm_mindspore.model_executor.models.attention_mask import LowerTriangularMask
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
@@ -60,7 +61,7 @@ from vllm.sequence import IntermediateTensors
 from vllm.attention.backends.abstract import AttentionType
 from vllm.distributed import get_pp_group, get_tensor_model_parallel_world_size
 from vllm.forward_context import get_forward_context
-from vllm_mindspore.v1.attention.backends.flash_attn import FlashAttentionMetadata
+from vllm_mindspore.v1.attention.backends.ms_attn import MsAttentionMetadata
 import mindspore as ms
 
 class Qwen2MLP(nn.Cell):
@@ -495,10 +496,7 @@ class Qwen2ForCausalLM(MsModelBase):
         self.casual_mask = LowerTriangularMask(dtype=self.mstype, 
                                                max_model_len=self.model_config.max_model_len)
         self.set_model_inputs(self.prefill)
-        if envs.VLLM_USE_V1:
-            self.kv_caches = [Fake_Attention_V1() for i in range(config.num_hidden_layers)]
-        else:
-            self.kv_caches = [Fake_Attention() for i in range(config.num_hidden_layers)]
+        self.kv_caches = [AttentionWrapper() for i in range(config.num_hidden_layers)]
         compilation_config = vllm_config.compilation_config
 
         if prefix in compilation_config.static_forward_context:
@@ -623,7 +621,7 @@ class Qwen2ForCausalLM(MsModelBase):
             model_output = ops.squeeze(model_output, 1)
         return model_output
 
-    def _dummy_attention_metadata(self, input_ids: Tensor, positions: Tensor) -> FlashAttentionMetadata:
+    def _dummy_attention_metadata(self, input_ids: Tensor, positions: Tensor) -> MsAttentionMetadata:
         input_len = input_ids.shape[0]
         max_seq_len = ms.Tensor(input_len, dtype=ms.int32)
         seq_lengths = ms.Tensor([input_len], dtype=ms.int32)
@@ -634,7 +632,7 @@ class Qwen2ForCausalLM(MsModelBase):
         block_tables = ms.Tensor([[0]], dtype=ms.int32)
         slot_mapping = [-1 for _ in range(input_len)]
         slot_mapping = ms.Tensor(slot_mapping, dtype=ms.int32)
-        return FlashAttentionMetadata(
+        return MsAttentionMetadata(
             max_seq_len=max_seq_len,
             seq_lens=seq_lengths,
             seq_lens_np=seq_lens_np,
