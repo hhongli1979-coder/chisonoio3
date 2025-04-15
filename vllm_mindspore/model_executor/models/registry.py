@@ -30,7 +30,6 @@ from vllm.model_executor.models.registry import _ModelRegistry, _LazyRegisteredM
 from vllm_mindspore.utils import is_mindformers_model_backend
 
 _MINDSPORE_MODELS = {
-    "LlamaForCausalLM": ("llama", "LlamaForCausalLM"),
     "Qwen2ForCausalLM": ("qwen2", "Qwen2ForCausalLM"),
 }
 
