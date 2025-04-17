@@ -110,8 +110,7 @@ def vllm_config_post_init(self):
 
 
 def _verify_args(self) -> None:
-    if (self.max_num_batched_tokens < self.max_model_len
-            and not self.chunked_prefill_enabled):
+    if (self.max_num_batched_tokens < self.max_model_len and not self.chunked_prefill_enabled):
         logger.warning(
             f"max_num_batched_tokens ({self.max_num_batched_tokens}) is "
             f"smaller than max_model_len ({self.max_model_len}). "
