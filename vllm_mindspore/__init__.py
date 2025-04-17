@@ -276,9 +276,10 @@ vllm.v1.worker.gpu_input_batch.InputBatch._make_prompt_token_ids_tensor = _make_
 vllm.v1.worker.gpu_model_runner.InputBatch._make_prompt_token_ids_tensor = _make_prompt_token_ids_tensor
 
 from vllm.v1.worker.gpu_worker import Worker
+from vllm_mindspore.v1.worker.gpu_worker import init_device
 
 Worker.__init__ = wrapper_worker_init(Worker.__init__)
-Worker.init_device = wrapper_worker_init_device(Worker.init_device)
+Worker.init_device = wrapper_worker_init_device(init_device)
 
 
 import vllm.v1.utils
