@@ -138,12 +138,18 @@ from vllm_mindspore.worker.model_runner import (
     _get_cuda_graph_pad_size,
     _dummy_run,
     _get_supported_attention_backends,
+    need_recv_kv,
+    need_send_kv,
 )
 
 vllm.worker.model_runner.ModelInputForGPUBuilder._get_cuda_graph_pad_size = (
     _get_cuda_graph_pad_size
 )
 vllm.worker.model_runner.GPUModelRunnerBase._dummy_run = _dummy_run
+
+vllm.worker.model_runner.ModelRunner.need_recv_kv = need_recv_kv
+
+vllm.worker.model_runner.ModelRunner.need_send_kv = need_send_kv
 
 import vllm.worker.multi_step_model_runner
 
