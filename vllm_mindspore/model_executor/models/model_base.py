@@ -31,6 +31,7 @@ from vllm.attention.layer import Attention
 
 import torch
 
+import mindspore as ms
 from mindspore import Tensor, nn, mutable
 from mindspore import dtype as mstype
 
@@ -88,6 +89,7 @@ class Fake_Attention_V1(Attention):
         self.head_size = head_size
         self.dtype = vllm_config.model_config.dtype
         self.block_size = block_size
+        self.sliding_window = None
 
 
 class Fake_MLA_V1(Fake_Attention_V1):
