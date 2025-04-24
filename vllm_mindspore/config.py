@@ -402,4 +402,4 @@ def stateless_destroy_socket_process_group(dp_group: "SocketProcessGroup") -> No
     if dp_group:
         dp_group.close()
         print(f"Socket process group for rank {dp_group.rank} destroyed.")
->>>>>>> 559d113 (use cpu scoket to replace ProcessGroupGloo)
+
