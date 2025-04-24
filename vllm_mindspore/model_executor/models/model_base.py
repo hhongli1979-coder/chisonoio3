@@ -20,6 +20,8 @@ import os
 from abc import abstractmethod
 from typing import Iterable, List, Optional, Set, Tuple, Union, Dict
 
+import numpy as np
+
 from vllm.attention import AttentionMetadata
 from vllm.config import VllmConfig, get_current_vllm_config
 from vllm.model_executor.layers.sampler import SamplerOutput
@@ -30,10 +32,11 @@ from vllm.forward_context import get_forward_context
 
 import torch
 
-from mindspore import Tensor, nn, mutable
+from mindspore import Tensor, nn, mutable, ops
 from mindspore import dtype as mstype
 
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
+
 
 class Fake_Attention:
     def __init__(self):
@@ -64,6 +67,7 @@ class Fake_MLA(Fake_Attention):
             for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
         ]
 
+
 class MsModelBase():
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
         super(MsModelBase, self).__init__()
@@ -83,6 +87,10 @@ class MsModelBase():
         self.enable_prefix_caching = vllm_config.cache_config.enable_prefix_caching
         self.is_multi_step = vllm_config.scheduler_config.is_multi_step
         self.is_multi_step_chunked_prefill = self.is_multi_step and self.enable_chunked_prefill
+
+        self.mstype = STR_DTYPE_TO_MS_DTYPE.get(self.model_config.dtype, self.model_config.dtype)
+        self.init_dynamic_inputs()
+        self.init_mask()
 
     def get_model_path(self):
         model_name_or_path = self.model_config.model
@@ -187,9 +195,9 @@ class MsModelBase():
     ) -> Union[Tensor, IntermediateTensors]:
         raise NotImplementedError
 
-    def set_model_inputs(self, is_prefill):
-        dyn_input_ids = Tensor(shape=[None, None], dtype=mstype.int64)
-        dyn_position_ids = Tensor(shape=[None], dtype=mstype.int64)
+    def init_dynamic_inputs(self):
+        self.dyn_input_ids = Tensor(shape=[None, None], dtype=mstype.int64)
+        self.dyn_position_ids = Tensor(shape=[None], dtype=mstype.int64)
 
         block_size = self.cache_config.block_size
         num_kv_heads = self.model_config.get_num_kv_heads(self.parallel_config)
@@ -204,28 +212,44 @@ class MsModelBase():
 
         dyn_key_cache = mutable(Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype))
         dyn_value_cache = mutable(Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype))
-        dyn_key_caches = mutable([dyn_key_cache for _ in range(num_layers)])
-        dyn_value_caches = mutable([dyn_value_cache for _ in range(num_layers)])
+        self.dyn_key_caches = mutable([dyn_key_cache for _ in range(num_layers)])
+        self.dyn_value_caches = mutable([dyn_value_cache for _ in range(num_layers)])
 
-        dyn_batch_valid_length = Tensor(shape=[None, ], dtype=mstype.int32)
-        dyn_q_seq_lens = Tensor(shape=[None, ], dtype=mstype.int32)
-        dyn_slot_mapping = Tensor(shape=[None, ], dtype=mstype.int32)
-        dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
-        dyn_intermediate_tensors = None
-        dyn_inputs_embeds = None
+        self.dyn_slot_mapping = Tensor(shape=[None, ], dtype=mstype.int32)
+        self.dynamic_attention_mask = Tensor(shape=[None, None], dtype=self.mstype)
+        self.dyn_actual_seq_qlen = mutable((0,), dynamic_len=True)
+        self.dyn_batch_valid_length = Tensor(shape=[None,], dtype=mstype.int32)
+        self.dyn_q_seq_lens = Tensor(shape=[None, ], dtype=mstype.int32)
+        self.dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
+        self.dyn_intermediate_tensors = None
+        self.dyn_inputs_embeds = None
 
+    def init_mask(self):
+        model_len = self.model_config.max_model_len
+
+        prefill_mask_np = np.triu(np.ones(shape=(128, 128), dtype=np.float16), k=1)
+        decode_mask_np = np.triu(np.ones(shape=(model_len, model_len), dtype=np.float16), k=1)
+
+        self.prefill_mask = Tensor.from_numpy(prefill_mask_np).astype(self.mstype)
+        self.decode_mask = Tensor.from_numpy(decode_mask_np).astype(self.mstype)
+        self.hard_mask = ops.ones((1, 1), dtype=self.mstype)
+        self.gather = ops.Gather()
+
+    def set_model_inputs(self):
         self.model.set_inputs(
-            dyn_input_ids,
-            dyn_position_ids,
-            dyn_key_caches,
-            dyn_value_caches,
-            is_prefill,
-            dyn_slot_mapping,
-            dyn_batch_valid_length,
-            dyn_q_seq_lens,
-            dyn_block_tables,
-            dyn_intermediate_tensors,
-            dyn_inputs_embeds
+            self.dyn_input_ids,
+            self.dyn_position_ids,
+            self.dyn_key_caches,
+            self.dyn_value_caches,
+            self.prefill,
+            self.dyn_slot_mapping,
+            self.dynamic_attention_mask,
+            self.dyn_actual_seq_qlen,
+            self.dyn_batch_valid_length,
+            self.dyn_q_seq_lens,
+            self.dyn_block_tables,
+            self.dyn_intermediate_tensors,
+            self.dyn_inputs_embeds
         )
 
     def get_kvcache(self):
@@ -238,6 +262,16 @@ class MsModelBase():
             key_cache.append(k_cache)
             value_cache.append(v_cache)
         return mutable(key_cache), mutable(value_cache)
+
+    def get_mask(self, query_lens, position_ids):
+        if self.prefill:
+            attention_mask = self.prefill_mask
+        else:
+            if max(query_lens) > 1:
+                attention_mask = self.gather(self.decode_mask, position_ids, 0)
+            else:
+                attention_mask = self.hard_mask
+        return attention_mask
 
     @abstractmethod
     def compute_logits(

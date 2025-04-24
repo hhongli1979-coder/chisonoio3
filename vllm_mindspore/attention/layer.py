@@ -157,11 +157,11 @@ class Attention(nn.Cell):
         value_cache: Tensor,
         is_prefill: bool,
         slot_mapping: Tensor,
-        batch_valid_length: Tuple[int],
+        attn_mask: Tensor,
+        actual_seq_qlen: Tuple[int],
+        batch_valid_length: Tensor,
         q_seq_lens: Tensor,
         block_tables: Tensor,
-        attn_mask: Tensor,
-        decode_mask: Tensor,
     ) -> Tensor:
         """Attention foward, support MHA and GQA.
 
@@ -178,10 +178,10 @@ class Attention(nn.Cell):
         cache_out = self.reshape_and_cache(key, value, key_cache, value_cache, slot_mapping)
         query = ops.depend(query, cache_out)
         if is_prefill:
-            output = self._run_prefill_forward(query, key, value, attn_mask, batch_valid_length, batch_valid_length)
+            output = self._run_prefill_forward(query, key, value, attn_mask, actual_seq_qlen, actual_seq_qlen)
         else:
             output = self._run_decode_forward(query, key_cache, value_cache, block_tables, batch_valid_length,
-                                              decode_mask, q_seq_lens)
+                                              attn_mask, q_seq_lens)
         return output
 
     def _run_prefill_forward(
@@ -228,7 +228,7 @@ class Attention(nn.Cell):
         value_cache: Tensor,
         block_tables: Tensor,
         batch_valid_length: Tensor,
-        decode_mask: Tensor,
+        attn_mask: Tensor,
         q_seq_lens: Tensor,
     ) -> Tensor:
         """Decode with PagedAttention.
@@ -248,7 +248,7 @@ class Attention(nn.Cell):
             batch_valid_length,
             None,
             None,
-            decode_mask,
+            attn_mask,
             q_seq_lens
         )
         return output
