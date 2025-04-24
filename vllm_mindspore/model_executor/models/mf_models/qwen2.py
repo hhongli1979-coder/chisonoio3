@@ -53,10 +53,6 @@ from vllm_mindspore.model_executor.models.mf_models.qwen2_infer_parallelism impo
 logger = init_logger(__name__)
 
 
-def _pad_to_max(x, max_len):
-    return x + [-1] * (max_len - len(x))
-
-
 def _pad_block_table(block_tables, seq_length, block_size):
     # When Prefill, the block_tables is a empty tensor.
     if len(block_tables.shape) < 2:
@@ -64,14 +60,7 @@ def _pad_block_table(block_tables, seq_length, block_size):
             1, seq_length // block_size, dtype=ms.int32, device="Ascend"
         )
         return fake_block_tables
-
-    block_tables_list = block_tables.tolist()
-    padded_block_tables = [
-        _pad_to_max(block_table, seq_length // block_size)
-        for block_table in block_tables_list
-    ]
-
-    return Tensor(np.array(padded_block_tables).astype(np.int32))
+    return block_tables
 
 
 def _batch_seq(input_tokens, prefill):
