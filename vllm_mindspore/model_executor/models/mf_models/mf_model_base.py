@@ -25,25 +25,25 @@ import math
 
 from vllm.attention import AttentionMetadata
 from vllm.config import VllmConfig
-from vllm.config import get_current_vllm_config
 from vllm.model_executor.layers.sampler import SamplerOutput
 from vllm.model_executor.sampling_metadata import SamplingMetadata
-from vllm.forward_context import ForwardContext, get_forward_context
+from vllm.forward_context import get_forward_context
 from vllm.sequence import IntermediateTensors
 from vllm.distributed import get_tensor_model_parallel_world_size
-from vllm.attention.backends.abstract import AttentionType
 from vllm.logger import init_logger
 from vllm.attention.layer import Attention
 import vllm.envs as envs
 import torch
 import mindspore as ms
 from mindspore import Tensor, mutable
+from mindspore.common.api import _pynative_executor
 
 from mindformers.tools.register.config import MindFormerConfig
-from mindformers.core.context import build_context
+from mindformers.core.context import build_mf_context
 from mindformers.core.parallel_config import build_parallel_config
 
 from vllm_mindspore.model_executor.models.model_base import MsModelBase
+from vllm_mindspore.model_executor.models.mf_models.attention_mask import LowerTriangularMask
 from vllm_mindspore.v1.attention.backends.flash_attn import FlashAttentionMetadata
 
 logger = init_logger(__name__)
@@ -60,71 +60,6 @@ def _batch_seq(input_tokens, prefill):
     return ms.mint.reshape(input_tokens, (-1, 1)).to(ms.int32)
 
 
-class Fake_Attention:
-    def __init__(self):
-        vllm_config = get_current_vllm_config()
-        block_size = vllm_config.cache_config.block_size
-        num_kv_heads = vllm_config.model_config.get_num_kv_heads(
-            vllm_config.parallel_config
-        )
-        head_size = vllm_config.model_config.get_head_size()
-        num_block = 0
-        self.kv_shape = [num_block, block_size, num_kv_heads, head_size]
-        self.kv_cache = [
-            (
-                torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend"),
-                torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend"),
-            )
-            for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
-        ]
-        self.attn_type = AttentionType.DECODER
-
-
-class Fake_MLA(Fake_Attention):
-    def __init__(self):
-        super().__init__()
-        vllm_config = get_current_vllm_config()
-        self.kv_cache = [
-            (torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend"),)
-            for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
-        ]
-
-
-class Fake_Attention_V1(Attention):
-    def __init__(self):
-        vllm_config = get_current_vllm_config()
-        block_size = vllm_config.cache_config.block_size
-        num_kv_heads = vllm_config.model_config.get_num_kv_heads(
-            vllm_config.parallel_config
-        )
-        head_size = vllm_config.model_config.get_head_size()
-        num_block = 0
-        self.kv_shape = [num_block, block_size, num_kv_heads, head_size]
-        self.kv_cache = [
-            (
-                torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend"),
-                torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend"),
-            )
-            for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
-        ]
-        self.attn_type = AttentionType.DECODER
-        self.num_kv_heads = num_kv_heads
-        self.head_size = head_size
-        self.dtype = vllm_config.model_config.dtype
-        self.block_size = block_size
-        self.sliding_window = None
-
-
-class Fake_MLA_V1(Fake_Attention_V1):
-    def __init__(self):
-        super().__init__()
-        vllm_config = get_current_vllm_config()
-        self.kv_cache = [
-            (torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend"),)
-            for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
-        ]
-
-
 class MfModelBase(MsModelBase):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
         super(MfModelBase, self).__init__(
@@ -132,7 +67,7 @@ class MfModelBase(MsModelBase):
         )
 
         self.mf_config = MindFormerConfig(os.getenv("MINDFORMERS_MODEL_CONFIG"))
-        build_context(self.mf_config, is_set_ms_ctx=False, is_init_ms=False)
+        build_mf_context(self.mf_config)
         build_parallel_config(self.mf_config)
         self.mf_config.model.model_config.parallel_config = (
             self.mf_config.parallel_config
@@ -141,16 +76,12 @@ class MfModelBase(MsModelBase):
             get_tensor_model_parallel_world_size()
         )
         self.mf_config.model.model_config.parallel_config.pipeline_stage = 1
-
         self._generate_model_config()
-        self.network = self._create_network()
-
-        self.network.construct = MethodType(ms.jit(self.network.__class__.construct,
-                                                   jit_level='O0', infer_boost='on'),
-                                            self.network)
-        self.network.lm_head.construct = MethodType(ms.jit(self.network.lm_head.__class__.construct,
-                                                            jit_level='O0', infer_boost='on'),
-                                                    self.network.lm_head)
+        self.casual_mask = LowerTriangularMask(mf_model_config=self.mf_model_config)
+        self.network, self.lm_head = self._create_network()
+        affinity_config = self.mf_config.get('context', {}).get('affinity_cpu_list', {})
+        if isinstance(affinity_config, dict):
+            ms.runtime.set_cpu_affinity(True, affinity_config)
 
     @abstractmethod
     def _generate_model_config(self):
@@ -309,10 +240,10 @@ class MfModelBase(MsModelBase):
                                         dtype=self.mf_model_config.compute_dtype)
             else:
                 hidden_states = hidden_states.index_select(0, selected_token_indices)
-                logits = self.network.lm_head(hidden_states)
+                logits = self.lm_head(hidden_states)
                 logits = logits.reshape(-1, logits.shape[-1])
         else:
-            logits = self.network.lm_head(hidden_states)
+            logits = self.lm_head(hidden_states)
             logits = logits.reshape(-1, logits.shape[-1])
         return logits
 
@@ -322,6 +253,7 @@ class MfModelBase(MsModelBase):
         sampling_metadata: SamplingMetadata,
     ) -> Optional[SamplerOutput]:
         next_tokens = self.sampler(logits, sampling_metadata)
+        _pynative_executor.sync()
         return next_tokens
 
     def load_weights(self, weights: Iterable[Tuple[str, Tensor]]) -> Set[str]:
