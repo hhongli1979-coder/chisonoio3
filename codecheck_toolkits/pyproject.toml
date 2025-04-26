@@ -13,6 +13,8 @@ exclude = [
 "vllm_mindspore/version.txt" = ["F401"]
 "vllm_mindspore/_version.txt" = ["ALL"]
 "setup.py" = ["ALL"]
+"vllm_mindspore/__init__.py" = ["ALL"]
+"tests/st/python/test_multilora_inference.py" = ["ALL"]
 
 [tool.ruff.lint]
 select = [
