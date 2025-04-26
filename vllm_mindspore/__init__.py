@@ -62,6 +62,18 @@ vllm.utils.cuda_device_count_stateless = ascend_device_count_stateless
 vllm.utils.cuda_is_initialized = ascend_is_initialized
 vllm.config.cuda_device_count_stateless = ascend_device_count_stateless
 
+import vllm.lora.utils
+
+from vllm_mindspore.lora.utils import from_layer
+vllm.lora.utils.from_layer = from_layer
+
+import vllm.lora.models
+from vllm_mindspore.lora.models import register_module, from_local_checkpoint, from_lora_tensors
+
+vllm.lora.models.LoRAModelManager.register_module = register_module
+vllm.lora.models.LoRAModel.from_local_checkpoint = from_local_checkpoint
+vllm.lora.models.LoRAModel.from_lora_tensors =from_lora_tensors
+
 import vllm.executor
 
 vllm.executor.cuda_device_count_stateless = ascend_device_count_stateless

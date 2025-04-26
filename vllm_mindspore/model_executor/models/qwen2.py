@@ -58,6 +58,7 @@ from vllm.sequence import IntermediateTensors
 from vllm.attention.backends.abstract import AttentionType
 from vllm.distributed import get_pp_group, get_tensor_model_parallel_world_size
 from vllm.attention.backends.abstract import AttentionMetadata
+from vllm.model_executor.models.interfaces import SupportsLoRA
 
 
 class Qwen2MLP(nn.Cell):
@@ -92,7 +93,6 @@ class Qwen2MLP(nn.Cell):
                              "Only silu is supported for now.")
         self.act_fn = SwiGLU()
 
-    @jit
     def construct(self, x):
         x, _ = self.gate_up_proj(x)
         x = self.act_fn(x)
@@ -176,7 +176,6 @@ class Qwen2Attention(nn.Cell):
         self.attn_mask = mint.triu(mint.ones(size=(128, 128), dtype=mstype.bfloat16), 1)
         self.hard_mask = Tensor([0], dtype=mstype.bfloat16).reshape(1, 1)
 
-    @jit
     def construct(
         self,
         positions: Tensor,
@@ -248,7 +247,6 @@ class Qwen2DecoderLayer(nn.Cell):
                                                 eps=config.rms_norm_eps,
                                                 params_dtype=mstype.bfloat16,)
 
-    @jit
     def construct(
         self,
         positions: Tensor,
@@ -333,7 +331,6 @@ class Qwen2Model(nn.Cell):
     def get_input_embeddings(self, input_ids: Tensor) -> Tensor:
         return self.embed_tokens(input_ids)
 
-    @jit
     def construct(
         self,
         input_ids: Optional[Tensor],
@@ -431,7 +428,7 @@ class Qwen2Model(nn.Cell):
         return loaded_params
 
 
-class Qwen2ForCausalLM(MsModelBase):
+class Qwen2ForCausalLM(MsModelBase, SupportsLoRA):
     packed_modules_mapping = {
         "qkv_proj": [
             "q_proj",
