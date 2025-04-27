@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
+# Copyright 2024 The vLLM team.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -19,12 +20,15 @@
 import importlib.util
 import logging
 import os
-import subprocess
 import sys
-from pathlib import Path
+import shutil
 from typing import List
-
+from pathlib import Path
 from setuptools import find_packages, setup
+from setuptools.command.build_ext import build_ext
+from setuptools import Extension
+import subprocess
+import warnings
 
 
 def load_module_from_path(module_name, path):
@@ -84,39 +88,105 @@ def get_requirements() -> List[str]:
     return requirements
 
 
-def prepare_submodules() -> None:
-    def _run_cmd(args: str, check: bool = True) -> None:
-        cmds = args.split(" ")
-        returned = subprocess.run(cmds, stderr=subprocess.STDOUT)
-        if check:
-            returned.check_returncode()
-        elif returned.returncode != 0:
-            logger.warning("Run %s error, please check!" % args)
-
-    old_dir = os.getcwd()
-    os.chdir(ROOT_DIR)
-
-    _run_cmd("rm -rf vllm_mindspore/msadapter")
-    _run_cmd("git submodule update --init vllm_mindspore/msadapter", check=False)
-    os.chdir(get_path("vllm_mindspore", "msadapter"))
-
-    patch_dir = Path(ROOT_DIR) / "patch" / "msadapter"
-    for p in patch_dir.glob("*.patch"):
-        _run_cmd("git apply {}".format(p))
-
-    # Add __init__.py for packing.
-    _run_cmd("touch __init__.py")
-    _run_cmd("touch mindtorch/__init__.py")
-
-    os.chdir(old_dir)
+def write_commit_id():
+    ret_code = os.system("git rev-parse --abbrev-ref HEAD > ./vllm_mindspore/.commit_id "
+                         "&& git log --abbrev-commit -1 >> ./vllm_mindspore/.commit_id")
+    if ret_code != 0:
+        sys.stdout.write("Warning: Can not get commit id information. Please make sure git is available.")
+        os.system("echo 'git is not available while building.' > ./vllm_mindspore/.commit_id")
 
 
-prepare_submodules()
+version = (Path("vllm_mindspore") / "version.txt").read_text()
+
+def _get_ascend_home_path():
+    return os.environ.get("ASCEND_HOME_PATH", "/usr/local/Ascend/ascend-toolkit/latest")
+
+def _get_ascend_env_path(check_exists=True):
+    env_script_path = os.path.join(_get_ascend_home_path(), "bin", "setenv.bash")
+    if check_exists and not os.path.exists(env_script_path):
+        warnings.warn(f"The file '{env_script_path}' is not found, "
+                            "please make sure env variable 'ASCEND_HOME_PATH' is set correctly.")
+        return None
+    return env_script_path
+
+class CustomBuildExt(build_ext):
+    ROOT_DIR = os.path.abspath(os.path.dirname(__file__))
+
+    def build_extension(self, ext):
+        if ext.name == "vllm_mindspore.npu_ops":
+            self.build_npu_ops(ext)
+        else:
+            raise ValueError(f"Unknown extension name: {ext.name}")
+
+    def build_npu_ops(self, ext):
+        # "vllm_mindspore.npu_ops" --> "npu_ops"
+        ext_name = ext.name.split('.')[-1]
+        so_name = ext_name + ".so"
+        print(f"Building {so_name} ...")
+        OPS_DIR = os.path.join(ROOT_DIR, "vllm_mindspore", "ops")
+        BUILD_OPS_DIR = os.path.join(ROOT_DIR, "build", "ops")
+        os.makedirs(BUILD_OPS_DIR, exist_ok=True)
+
+        ascend_home_path = _get_ascend_home_path()
+        env_script_path = _get_ascend_env_path(False)
+        build_extension_dir = os.path.join(BUILD_OPS_DIR, "kernel_meta", ext_name)
+        # Combine all cmake commands into one string
+        cmake_cmd = (
+            f"source {env_script_path} && "
+            f"cmake -S {OPS_DIR} -B {BUILD_OPS_DIR}"
+            f"  -DCMAKE_BUILD_TYPE=Release"
+            f"  -DCMAKE_INSTALL_PREFIX={os.path.join(BUILD_OPS_DIR, 'install')}"
+            f"  -DBUILD_EXTENSION_DIR={build_extension_dir}"
+            f"  -DMS_EXTENSION_NAME={ext_name}"
+            f"  -DASCEND_CANN_PACKAGE_PATH={ascend_home_path} && "
+            f"cmake --build {BUILD_OPS_DIR} -j --verbose"
+        )
+
+        try:
+            # Run the combined cmake command
+            print(f"Running combined CMake commands:\n{cmake_cmd}")
+            result = subprocess.run(cmake_cmd, cwd=self.ROOT_DIR, text=True, shell=True, capture_output=True)
+            if result.returncode != 0:
+                print("CMake commands failed:")
+                print(result.stdout)  # Print standard output
+                print(result.stderr)  # Print error output
+                raise RuntimeError(f"Combined CMake commands failed with exit code {result.returncode}")
+        except subprocess.CalledProcessError as e:
+            raise RuntimeError(f"Failed to build {so_name}: {e}")
+
+        # Copy the generated .so file to the target directory
+        src_so_path = os.path.join(build_extension_dir, so_name)
+        dst_so_path = self.get_ext_fullpath(ext.name)
+        os.makedirs(os.path.dirname(dst_so_path), exist_ok=True)
+        if os.path.exists(dst_so_path):
+            os.remove(dst_so_path)
+        shutil.copy(src_so_path, dst_so_path)
+        print(f"Copied {so_name} to {dst_so_path}")
+
+
+write_commit_id()
+
+package_data = {
+    "": [
+        "*.so",
+        "lib/*.so",
+        ".commit_id"
+    ]
+}
+
+def _get_ext_modules():
+    ext_modules = []
+    # Currently, the CI environment does not support the compilation of custom operators.
+    # As a temporary solution, this is controlled via an environment variable.
+    # Once the CI environment adds support for custom operator compilation,
+    # this should be updated to enable compilation by default.
+    if os.getenv("vLLM_USE_NPU_ADV_STEP_FLASH_OP", "off") == "on" and _get_ascend_env_path() is not None:
+        ext_modules.append(Extension("vllm_mindspore.npu_ops", sources=[])) # sources are specified in CMakeLists.txt
+    return ext_modules
 
 setup(
     name="vllm-mindspore",
-    use_scm_version=True,
-    setup_requires=["setuptools_scm"],
+    version=version,
     author="MindSpore Team",
     license="Apache 2.0",
     description=(
@@ -125,9 +195,9 @@ setup(
     ),
     long_description=read_readme(),
     long_description_content_type="text/markdown",
-    url="https://gitee.com/mindspore/vllm_mindspore",
+    url="https://gitee.com/mindspore/vllm-mindspore",
     project_urls={
-        "Homepage": "https://gitee.com/mindspore/vllm_mindspore",
+        "Homepage": "https://gitee.com/mindspore/vllm-mindspore",
         "Documentation": "",
     },
     classifiers=[
@@ -144,9 +214,8 @@ setup(
     packages=find_packages(),
     python_requires=">=3.9",
     install_requires=get_requirements(),
-    # entry_points={
-    #     "console_scripts": [
-    #         "vllm_mindspore=vllm_mindspore.scripts:main",
-    #     ],
-    # },
+    cmdclass={"build_ext": CustomBuildExt},
+    ext_modules=_get_ext_modules(),
+    include_package_data=True,
+    package_data=package_data,
 )

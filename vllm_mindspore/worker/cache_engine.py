@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
+# Copyright 2024 The vLLM team.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -18,17 +19,18 @@
 
 from typing import List
 
+import mindspore as ms
+from mindspore import mutable
 from vllm.logger import init_logger
-
-logger = init_logger(__name__)
-
 from vllm_mindspore.utils import MsKVCache, get_valid_dtype
 
-import mindspore as ms
+
+logger = init_logger(__name__)
 
 
 def create_block(shape, dtype, name=None, device=None):
     from mindspore.ops.function.array_func import empty as empty_tensor
+
     blocks = empty_tensor(*shape, dtype=dtype, device=device)
     return blocks
 
@@ -46,16 +48,16 @@ def ms_allocate_kv_cache(
 
     self.dtype = get_valid_dtype(self.dtype)
 
-    # TODO(tronzhang): A shape with (2, ...) for a kv tensor cannot support in mindspore's tensor and block operation, so split it to two tensor.
     for _ in range(self.num_attention_layers):
-        if device == "cpu":
-            key_blocks = create_block(kv_cache_shape[1:], self.dtype, device="CPU")
-            value_blocks = create_block(kv_cache_shape[1:], self.dtype, device="CPU")
-        else:
-            key_blocks = create_block(kv_cache_shape[1:], self.dtype, device="Ascend")
-            value_blocks = create_block(kv_cache_shape[1:], self.dtype, device="Ascend")
-        kv_cache.append((key_blocks, value_blocks))
-    return kv_cache
+        device_type = "CPU" if device == "cpu" else "Ascend"
+        current_cache = []
+        for i in range(kv_cache_shape[0]):
+            cache_blocks = create_block(
+                kv_cache_shape[1:], self.dtype, device=device_type
+            )
+            current_cache.append(mutable(cache_blocks))
+        kv_cache.append(mutable(tuple(current_cache)))
+    return mutable(kv_cache)
 
 
 def ms_swap_in(self, src_to_dst: ms.Tensor) -> None:

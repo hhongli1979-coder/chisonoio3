@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
+# Copyright 2024 The vLLM team.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -20,7 +21,6 @@ from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional, Type
 import mindspore as ms
 
-# TODO(tronzhang): Use vllm's quantization base_config.py latter.
 
 class QuantizeMethodBase(ABC):
     """Base class for different quantized methods."""
@@ -56,6 +56,11 @@ class QuantizeMethodBase(ABC):
 
 class QuantizationConfig(ABC):
     """Base class for quantization configs."""
+
+    def __init__(self):
+        super().__init__()
+        # mapping is updated by models as they initialize
+        self.packed_modules_mapping: Dict[str, List[str]] = dict()
 
     @abstractmethod
     def get_name(self) -> str:

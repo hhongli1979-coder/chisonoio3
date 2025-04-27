@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
+# Copyright 2024 The vLLM team.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -20,7 +21,7 @@ from abc import abstractmethod
 
 import numpy as np
 import mindspore as ms
-from mindspore import mint
+from mindspore import mint, ops, Tensor
 from mindspore import Parameter
 
 from vllm.distributed import (
@@ -36,6 +37,8 @@ from vllm_mindspore.model_executor.layers.quantization.base_config import (
     QuantizeMethodBase,
 )
 from vllm_mindspore.model_executor.utils import set_weight_attrs
+from vllm_mindspore.distributed.communication_op import ReduceFromModelParallelRegion
+
 
 WEIGHT_LOADER_V2_SUPPORTED = [
     "CompressedTensorsLinearMethod",
@@ -53,6 +56,7 @@ WEIGHT_LOADER_V2_SUPPORTED = [
     "IPEXAWQLinearMethod",
     "IPEXGPTQLinearMethod",
     "HQQMarlinMethod",
+    "QuarkLinearMethod"
 ]
 
 
@@ -114,14 +118,26 @@ class UnquantizedLinearMethod(LinearMethodBase):
             ),
             requires_grad=False,
         )
+        self.input_size_per_partition = int(input_size_per_partition)
+        self.output_size_per_partition = int(sum(output_partition_sizes))
         set_weight_attrs(weight, {"input_dim": 1, "output_dim": 0})
         # layer.register_parameter("weight", weight)
         layer.insert_param_to_cell("weight", weight)
         set_weight_attrs(weight, extra_weight_attrs)
+        self.matmul = ops.MatMul(transpose_b=True)
+        self.bias_add = ops.Add()
 
-    def apply(self, layer, x, bias=None):
-
-        return mint.nn.functional.linear(x, layer.weight, bias)
+    def apply(self,
+              layer: ms.nn.Cell,
+              x: Tensor,
+              bias: Parameter = None):
+        output_shape = x.shape[:-1] + (self.output_size_per_partition,)
+        x = x.reshape(-1, self.input_size_per_partition)
+        x = self.matmul(x, layer.weight)
+        if bias is not None:
+            x = self.bias_add(x, bias)
+        x = x.reshape(output_shape)
+        return x
 
 
 class LinearBase(ms.nn.Cell):
@@ -258,20 +274,19 @@ class ColumnParallelLinear(LinearBase):
 
         use_bitsandbytes_4bit = getattr(param, "use_bitsandbytes_4bit", False)
 
-        param_data = param.data
         # bitsandbytes loads the weights of the specific portion
         # no need to narrow here
         if output_dim is not None and not use_bitsandbytes_4bit:
-            shard_size = param_data.shape[output_dim]
+            shard_size = param.shape[output_dim]
             start_idx = tp_rank * shard_size
-            loaded_weight = loaded_weight.narrow(output_dim, start_idx, shard_size)
+            loaded_weight = loaded_weight.narrow(output_dim, start_idx, shard_size).contiguous()
 
         # Special case for loading scales off disk, which often do not
         # have a shape (such as in the case of AutoFP8).
         if len(loaded_weight.shape) == 0:
             loaded_weight = loaded_weight.reshape(1)
 
-        assert param_data.shape == loaded_weight.shape
+        assert param.shape == loaded_weight.shape
         # param_data.copy_(loaded_weight)
         # param.set_data(loaded_weight)
         # param[:, start_idx:start_idx + shard_size] = loaded_weight
@@ -362,11 +377,11 @@ class MergedColumnParallelLinear(ColumnParallelLinear):
             # bitsandbytes loads the weights of the specific portion
             # no need to narrow here
             if not use_bitsandbytes_4bit:
-                loaded_weight = loaded_weight.narrow(output_dim, start_idx, shard_size)
+                loaded_weight = loaded_weight.narrow(output_dim, start_idx, shard_size).contiguous()
             assert param_data.shape == loaded_weight.shape
             # param_data.copy_(loaded_weight)
             # param_data.set_data(loaded_weight)
-            param[shard_offset : shard_offset + shard_size, :] = loaded_weight
+            param[shard_offset: shard_offset + shard_size, :] = loaded_weight
 
 
 class QKVParallelLinear(ColumnParallelLinear):
@@ -445,9 +460,12 @@ class QKVParallelLinear(ColumnParallelLinear):
             start_idx = shard_id * shard_size
 
             if not use_bitsandbytes_4bit:
-                loaded_weight = loaded_weight.narrow(output_dim, start_idx, shard_size)
+                loaded_weight = loaded_weight.narrow(output_dim, start_idx, shard_size).contiguous()
             assert param_data.shape == loaded_weight.shape
-            self.weight[shard_offset : shard_offset + shard_size, :] = loaded_weight
+            if param.name.endswith("weight"):
+                self.weight[shard_offset: shard_offset + shard_size, :] = loaded_weight
+            if param.name.endswith("bias"):
+                self.bias[shard_offset: shard_offset + shard_size] = loaded_weight
         # tp_rank = get_tensor_model_parallel_rank()
         # if shard_id is "q":
         #     start_index = self.num_heads * tp_rank * self.head_size
@@ -481,19 +499,21 @@ class RowParallelLinear(LinearBase):
             input_size, output_size, skip_bias_add, params_dtype, quant_config, prefix
         )
 
-        self.input_is_parallel = input_is_parallel
-        self.reduce_results = reduce_results
-
         # Divide the weight matrix along the last dimension.
         self.tp_rank = get_tensor_model_parallel_rank()
         self.tp_size = get_tensor_model_parallel_world_size()
         self.input_size_per_partition = divide(input_size, self.tp_size)
+        self.output_size_per_partition = output_size
+        self.output_partition_sizes = [output_size]
+        self.input_is_parallel = input_is_parallel
+        self.reduce_results = reduce_results
+
         assert self.quant_method is not None
 
         self.quant_method.create_weights(
             layer=self,
             input_size_per_partition=self.input_size_per_partition,
-            output_partition_sizes=[self.output_size],
+            output_partition_sizes=self.output_partition_sizes,
             input_size=self.input_size,
             output_size=self.output_size,
             params_dtype=self.params_dtype,
@@ -510,7 +530,7 @@ class RowParallelLinear(LinearBase):
             )
 
         if bias:
-            self.bias = Parameter(mint.zeros(self.output_size), dtype=params_dtype)
+            self.bias = Parameter(mint.zeros(self.output_size, dtype=params_dtype))
             set_weight_attrs(
                 self.bias,
                 {
@@ -521,6 +541,8 @@ class RowParallelLinear(LinearBase):
         else:
             # self.register_parameter("bias", None)
             self.bias = None
+
+        self.tensor_model_parallel_all_reduce = ReduceFromModelParallelRegion()
 
     def construct(self, input_):
         if self.input_is_parallel:
@@ -539,7 +561,7 @@ class RowParallelLinear(LinearBase):
         bias_ = None if (self.tp_rank > 0 or self.skip_bias_add) else self.bias
         output_parallel = self.quant_method.apply(self, input_parallel, bias=bias_)
         if self.reduce_results and self.tp_size > 1:
-            output = tensor_model_parallel_all_reduce(output_parallel)
+            output = self.tensor_model_parallel_all_reduce(output_parallel)
         else:
             output = output_parallel
 
@@ -549,24 +571,26 @@ class RowParallelLinear(LinearBase):
 
     def weight_loader(self, param, loaded_weight):
         tp_rank = get_tensor_model_parallel_rank()
-        tp_size = get_tensor_model_parallel_world_size()
         input_dim = getattr(param, "input_dim", None)
         use_bitsandbytes_4bit = getattr(param, "use_bitsandbytes_4bit", False)
+        is_sharded_weight = getattr(param, "is_sharded_weight", False)
+        # bitsandbytes loads the weights of the specific portion
+        # no need to narrow
+        is_sharded_weight = is_sharded_weight or use_bitsandbytes_4bit
 
-        param_data = param.data
         # bitsandbytes loads the weights of the specific portion
         # no need to narrow here
-        if input_dim is not None and not use_bitsandbytes_4bit:
-            shard_size = param_data.shape[input_dim]
+        if input_dim is not None and not is_sharded_weight:
+            shard_size = param.shape[input_dim]
             start_idx = tp_rank * shard_size
-            loaded_weight = loaded_weight.narrow(input_dim, start_idx, shard_size)
+            loaded_weight = loaded_weight.narrow(input_dim, start_idx, shard_size).contiguous()
 
         # Special case for loading scales off disk, which often do not
         # have a shape (such as in the case of AutoFP8).
         if len(loaded_weight.shape) == 0:
             loaded_weight = loaded_weight.reshape(1)
 
-        assert param_data.shape == loaded_weight.shape
+        assert param.shape == loaded_weight.shape
         # param_data.copy_(loaded_weight)
         # self.weight[:, start_idx : start_idx + shard_size] = loaded_weight
-        param.set_data(loaded_weight)
+        param.set_data(loaded_weight.contiguous())

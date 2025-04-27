@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
+# Copyright 2024 The vLLM team.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -19,6 +20,7 @@ import contextlib
 import gc
 import logging
 import os
+import sys
 from typing import (
     TYPE_CHECKING,
     Callable,
@@ -28,6 +30,7 @@ from typing import (
     Tuple,
     Union,
 )
+import numpy as np
 
 import torch
 
@@ -40,6 +43,10 @@ from vllm.utils import T, TORCH_DTYPE_TO_NUMPY_DTYPE, make_ndarray_with_pad
 
 import mindspore as ms
 from mindspore.common.initializer import Zero
+from mindspore import dtype as mstype
+from mindspore.common.api import _pynative_executor
+
+from .scripts import env_setup
 
 MsKVCache = Tuple[ms.Tensor, ms.Tensor]
 
@@ -165,6 +172,10 @@ def _create_empty_tensor(ms_type):
     return init_tensor
 
 
+def _create_dummy_block_tables(dtype):
+    return ms.ops.zeros((1, 1), dtype=dtype)
+
+
 def make_tensor_with_pad(
     x: List[List[T]],
     pad: T,
@@ -183,8 +194,10 @@ def make_tensor_with_pad(
     np_dtype = TORCH_DTYPE_TO_NUMPY_DTYPE[dtype]
     padded_x = make_ndarray_with_pad(x, pad, np_dtype, max_len=max_len)
 
+    pin_memory = False
+
     if padded_x.size == 0:
-        tensor = _create_empty_tensor(dtype)
+        tensor = _create_dummy_block_tables(dtype)
     else:
         tensor = torch.from_numpy(padded_x)
     if pin_memory:
@@ -217,6 +230,16 @@ STR_DTYPE_TO_TENSOR_DTYPE = {
     "fp8_e5m2": torch.uint8,
 }
 
+STR_DTYPE_TO_MS_DTYPE = {
+    "half": mstype.float16,
+    "float16": mstype.float16,
+    "bfloat16": mstype.bfloat16,
+    "float": mstype.float32,
+    "fp8": mstype.uint8,
+    "fp8_e4m3": mstype.uint8,
+    "fp8_e5m2": mstype.uint8,
+}
+
 
 def get_dtype_size(dtype: torch.dtype) -> int:
     """Get the size of the data type in bytes."""
@@ -225,35 +248,103 @@ def get_dtype_size(dtype: torch.dtype) -> int:
     return torch.tensor([1], dtype=dtype).itemsize
 
 
-def _parse_visible_ascend_device() -> List[str]:
+def ascend_device_count_stateless() -> List[str]:
     visible_device_str = os.environ.get("ASCEND_RT_VISIBLE_DEVICES", None)
     if visible_device_str:
         try:
             res = visible_device_str.split(",")
         except Exception as e:
-            logger.warning(
-                'Error argument(%s) of environ "ASCEND_RT_VISIBLE_DEVICES"'
+            logger.error('Cannot parse "ASCEND_RT_VISIBLE_DEVICES" for: %s!' % str(e))
+            raise ValueError(
+                'Error argument(%s) of environ "ASCEND_RT_VISIBLE_DEVICES"!'
                 % visible_device_str
             )
 
-        return res
+        return len(res)
 
     import re
     import subprocess
 
     output = subprocess.check_output(["npu-smi", "info"], encoding="utf-8")
     res = re.findall(
-        r"\|\s+(\d+)\s+\w+\s+\|\s+OK\s+\|\s+[0-9\.]+\s+[0-9\.]+\s+\d+\s+\/\s+\d+\s+\|",
+        r"\|\s+\d+\s+\w+\s+\|\s+(\w+)\s+\|\s+(?:[0-9\.]+|-)\s+[0-9\.]+\s+\d+\s+\/\s+\d+\s+\|",
         output,
     )
-    return res
 
+    avl_devices = []
+    for i, stat in enumerate(res):
+        if stat != "OK":
+            logger.warning("Device %d is not ok, status is %s!" % (i, stat))
+        else:
+            avl_devices.append(str(i))
+    visible_device_str = ",".join(avl_devices)
+    os.environ["ASCEND_RT_VISIBLE_DEVICES"] = visible_device_str
+    logger.info('Set environ "ASCEND_RT_VISIBLE_DEVICES" as %s' % visible_device_str)
 
-def ascend_device_count_stateless() -> int:
-    visible_devices = _parse_visible_ascend_device()
-    return len(visible_devices)
+    return len(avl_devices)
 
 
 def ascend_is_initialized():
     # Just return true for check.
     return True
+
+
+def is_mindformers_model_backend():
+    return (
+        os.getenv("vLLM_MODEL_BACKEND")
+        and os.environ["vLLM_MODEL_BACKEND"] == "MindFormers"
+    )
+
+
+def check_ready():
+    import vllm.envs as envs
+    from mindspore import set_context
+
+    if envs.VLLM_USE_V1:
+        raise NotImplementedError("vLLM-MindSpore does not support VLLM V1 now!")
+
+    # Common environment variables of predict.
+    set_context(jit_config={"jit_level": "O0", "infer_boost": "on"})
+
+    if os.getenv("MS_MEMPOOL_BLOCK_SIZE"):
+        set_context(mempool_block_size=f"{os.environ['MS_MEMPOOL_BLOCK_SIZE']}GB")
+
+    if is_mindformers_model_backend():
+        logger.info("Run with Mindformers backend!")
+        necessary_envs = ("MINDFORMERS_MODEL_CONFIG", )
+        lost_envs = [env_item for env_item in necessary_envs if not os.getenv(env_item)]
+
+        if lost_envs:
+            raise RuntimeError(
+                'For "MindFormers" model backend, environments %s should be set!'
+                % str(lost_envs)
+            )
+
+        mindformers_default_env = {
+            "MS_INTERNAL_DISABLE_CUSTOM_KERNEL_LIST": "FlashAttentionScore,PagedAttention",
+        }
+        env_setup(mindformers_default_env)
+    else:
+        logger.info("Run with native model backend!")
+
+
+def convert_np_to_ms_dtype(value):
+    """convert_np_to_ms_dtype"""
+    if value.dtype == np.int8:
+        value_dtype = ms.int8
+    elif value.dtype == np.int32:
+        value_dtype = ms.int32
+    elif value.dtype == np.int64:
+        value_dtype = ms.int64
+    elif value.dtype == np.float64:
+        value_dtype = ms.float64
+    elif value.dtype == np.float32:
+        value_dtype = ms.float32
+    else:
+        value_dtype = ms.bfloat16
+    return value_dtype
+
+# Replace the directly loaded module in vllm, such as 'from module import xxx'
+def update_modules(name, module):
+    logger.info(f"replace module {name} by {module}")
+    sys.modules.update({name: module})
