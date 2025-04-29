@@ -33,7 +33,7 @@ Install from source code. [Wiki Installation.](https://gitee.com/mindspore/vllm-
 ##### Pre-built images
 
 ```shell
-docker pull hub.oepkgs.net/oedeploy/openeuler/aarch64/mindspore:v1.0
+docker pull hub.oepkgs.net/oedeploy/openeuler/aarch64/mindspore:latest
 ```
 
 ##### Build image from source
