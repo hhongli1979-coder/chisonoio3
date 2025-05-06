@@ -31,9 +31,14 @@ def init_device(self):
     self.init_gpu_memory = torch.cuda.mem_get_info()[0]
 
     # Initialize the distributed environment.
-    init_worker_distributed_environment(self.parallel_config, self.rank,
-                                        self.distributed_init_method,
-                                        self.local_rank)
+    if config.kv_transfer_config is not None:
+        init_worker_distributed_environment(config, self.rank,
+                                            self.distributed_init_method,
+                                            self.local_rank)
+    else:
+        init_worker_distributed_environment(self.parallel_config, self.rank,
+                                            self.distributed_init_method,
+                                            self.local_rank)
 
     # Set random seed.
     set_random_seed(self.model_config.seed)
