@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -16,18 +15,16 @@
 # limitations under the License.
 # ============================================================================
 import torch
-
 import vllm.envs as envs
-
-from vllm.config import VllmConfig, CompilationConfig, CompilationLevel, logger
-from vllm.utils import random_uuid
+from vllm.config import CompilationConfig, CompilationLevel, VllmConfig, logger
 from vllm.logger import init_logger
+from vllm.utils import random_uuid
 
-logger = init_logger(__name__)
+logger = init_logger(__name__)  # noqa: F811
 
 
 def _verify_quantization(self) -> None:
-    # Donnot verify now.
+    # Do not verify now.
     return
 
 
@@ -45,11 +42,9 @@ def vllm_config_post_init(self):
     if self.lora_config:
         self.lora_config.verify_with_cache_config(self.cache_config)
         self.lora_config.verify_with_model_config(self.model_config)
-        self.lora_config.verify_with_scheduler_config(
-            self.scheduler_config)
+        self.lora_config.verify_with_scheduler_config(self.scheduler_config)
     if self.prompt_adapter_config:
-        self.prompt_adapter_config.verify_with_model_config(
-            self.model_config)
+        self.prompt_adapter_config.verify_with_model_config(self.model_config)
 
     if self.quant_config is None and \
         self.model_config is not None and self.load_config is not None:
@@ -88,22 +83,22 @@ def vllm_config_post_init(self):
     if self.cache_config is not None and \
         self.cache_config.cpu_offload_gb > 0 and \
         self.compilation_config.level != CompilationLevel.NO_COMPILATION:
-        logger.warning(
-            "CPU offload is not supported with `torch.compile` yet."
-            " Disabling `torch.compile`.")
+        logger.warning("CPU offload is not supported with `torch.compile` yet."
+                       " Disabling `torch.compile`.")
         self.compilation_config.level = CompilationLevel.NO_COMPILATION
 
     if self.lora_config is not None and self.compilation_config.level !=\
             CompilationLevel.NO_COMPILATION:
         logger.warning("LoRA is not supported with `torch.compile` yet. "
-                        "Disabling `torch.compile`.")
+                       "Disabling `torch.compile`.")
         self.compilation_config.level = CompilationLevel.NO_COMPILATION
 
     current_platform.check_and_update_config(self)
 
     if self.model_config and self.model_config.use_mla:
-        logger.info("For MindSpore, MLA supports chunked prefill and prefix cache, "
-                    "so keep them enable.")
+        logger.info(
+            "For MindSpore, MLA supports chunked prefill and prefix cache, "
+            "so keep them enable.")
 
     if not self.instance_id:
         self.instance_id = random_uuid()[:5]
@@ -113,35 +108,33 @@ def _verify_args(self) -> None:
     if (self.max_num_batched_tokens < self.max_model_len
             and not self.chunked_prefill_enabled):
         logger.warning(
-            f"max_num_batched_tokens ({self.max_num_batched_tokens}) is "
-            f"smaller than max_model_len ({self.max_model_len}). "
+            "max_num_batched_tokens (%s) is "
+            "smaller than max_model_len (%s). "
             "This effectively limits the maximum sequence length to "
             "max_num_batched_tokens and makes vLLM reject longer "
             "sequences. Please increase max_num_batched_tokens or "
-            "decrease max_model_len.")
+            "decrease max_model_len.", self.max_num_batched_tokens,
+            self.max_model_len)
 
     if self.max_num_batched_tokens < self.max_num_seqs:
         raise ValueError(
-            f"max_num_batched_tokens ({self.max_num_batched_tokens}) must "
-            "be greater than or equal to max_num_seqs "
-            f"({self.max_num_seqs}).")
+            "max_num_batched_tokens (%s) must "
+            "be greater than or equal to max_num_seqs (%s).".format())
 
     if self.num_lookahead_slots < 0:
         raise ValueError(
-            "num_lookahead_slots "
-            f"({self.num_lookahead_slots}) must be greater than or "
-            "equal to 0.")
+            "num_lookahead_slots (%s) must be greater than or equal to 0.".
+            format())
 
     if self.num_scheduler_steps < 1:
         raise ValueError(
-            "num_scheduler_steps "
-            f"({self.num_scheduler_steps}) must be greater than or "
-            "equal to 1.")
+            "num_scheduler_steps (%s) must be greater than or equal to 1.".
+            format())
 
     if self.max_num_partial_prefills < 1:
         raise ValueError(
-            f"max_num_partial_prefills ({self.max_num_partial_prefills}) "
-            "must be greater than or equal to 1.")
+            "max_num_partial_prefills (%s) must be greater than or equal to 1."
+            .format())
     elif self.max_num_partial_prefills > 1:
         if not self.chunked_prefill_enabled:
             raise ValueError("Chunked prefill must be enabled to set "
@@ -149,14 +142,12 @@ def _verify_args(self) -> None:
 
         if self.long_prefill_token_threshold > self.max_model_len:
             raise ValueError(
-                "long_prefill_token_threshold "
-                f"({self.long_prefill_token_threshold}) cannot be greater "
-                f"than the max_model_len ({self.max_model_len}).")
+                "long_prefill_token_threshold (%s) cannot be greater than the max_model_len (%s)."
+                .format())
 
-    if (self.max_long_partial_prefills
-            < 1) or (self.max_long_partial_prefills
-                     > self.max_num_partial_prefills):
+    if (self.max_long_partial_prefills < 1) or (
+            self.max_long_partial_prefills > self.max_num_partial_prefills):
         raise ValueError(
-            f"max_long_partial_prefills ({self.max_long_partial_prefills}) "
+            "max_long_partial_prefills (%s) "
             "must be greater than or equal to 1 and less than or equal to "
-            f"max_num_partial_prefills ({self.max_num_partial_prefills}).")
+            "max_num_partial_prefills (%s).".format())

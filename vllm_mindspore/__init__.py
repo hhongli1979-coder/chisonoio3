@@ -1,3 +1,4 @@
+# type: ignore
 #!/usr/bin/env python3
 # encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
@@ -15,6 +16,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+
+# isort:skip_file
 
 import sys
 import warnings
@@ -85,11 +88,9 @@ from vllm.model_executor.model_loader import get_model_architecture
 
 vllm.model_executor.model_loader.get_model_architecture = get_ms_model_architecture
 vllm.model_executor.model_loader.utils.get_model_architecture = (
-    get_ms_model_architecture
-)
+    get_ms_model_architecture)
 vllm.model_executor.model_loader.loader.get_model_architecture = (
-    get_ms_model_architecture
-)
+    get_ms_model_architecture)
 
 from vllm_mindspore.model_executor.sampling_metadata import (
     SequenceGroupToSample,
@@ -116,12 +117,10 @@ vllm.worker.cache_engine.CacheEngine.swap_in = ms_swap_in
 vllm.worker.cache_engine.CacheEngine.swap_out = ms_swap_out
 
 from vllm_mindspore.model_executor.model_loader.weight_utils import (
-    safetensors_weights_iterator,
-)
+    safetensors_weights_iterator, )
 
 vllm.model_executor.model_loader.loader.safetensors_weights_iterator = (
-    safetensors_weights_iterator
-)
+    safetensors_weights_iterator)
 
 from vllm_mindspore.worker.worker import _warm_up_model
 from vllm_mindspore.worker.profile import (
@@ -141,19 +140,16 @@ from vllm_mindspore.worker.model_runner import (
 )
 
 vllm.worker.model_runner.ModelInputForGPUBuilder._get_cuda_graph_pad_size = (
-    _get_cuda_graph_pad_size
-)
+    _get_cuda_graph_pad_size)
 vllm.worker.model_runner.GPUModelRunnerBase._dummy_run = _dummy_run
 
 import vllm.worker.multi_step_model_runner
 
 vllm.worker.multi_step_model_runner._get_supported_attention_backends = (
-    _get_supported_attention_backends
-)
+    _get_supported_attention_backends)
 
 from vllm_mindspore.executor.multiproc_worker_utils import (
-    get_mp_context as ms_get_mp_context,
-)
+    get_mp_context as ms_get_mp_context, )
 
 # To patching the get_mp_context, should import it first.
 from vllm.executor.multiproc_worker_utils import get_mp_context
@@ -178,7 +174,6 @@ import vllm.engine.async_llm_engine
 vllm.engine.llm_engine.initialize_ray_cluster = initialize_ray_cluster
 vllm.engine.async_llm_engine.initialize_ray_cluster = initialize_ray_cluster
 
-
 from .config import _verify_quantization, _verify_args, vllm_config_post_init
 
 vllm.config.ModelConfig._verify_quantization = _verify_quantization
@@ -187,6 +182,7 @@ vllm.config.SchedulerConfig._verify_args = _verify_args
 
 from .utils import update_modules
 from vllm_mindspore.attention.backends import ms_attn
+
 update_modules("vllm.attention.backends.flash_attn", ms_attn)
 
 from vllm_mindspore.worker.spec_decode_worker import (
@@ -197,26 +193,32 @@ from vllm_mindspore.worker.spec_decode_worker import (
     _merge_outputs,
 )
 from vllm.spec_decode.spec_decode_worker import SpecDecodeWorker
+
 SpecDecodeWorker.__init__ = spec_decode_worker_init
 SpecDecodeWorker._verify_tokens = _verify_tokens
 SpecDecodeWorker._run_no_spec = _run_no_spec
 
 from vllm.model_executor.layers.spec_decode_base_sampler import SpecDecodeBaseSampler
+
 SpecDecodeBaseSampler._create_output = _create_output
 
 from vllm.spec_decode.top1_proposer import Top1Proposer
+
 Top1Proposer._merge_outputs = _merge_outputs
 
 from vllm_mindspore.model_executor.layers.rejection_sampler import _smallest_positive_value, _multinomial
 from vllm.model_executor.layers.rejection_sampler import RejectionSampler
+
 RejectionSampler._smallest_positive_value = _smallest_positive_value
-RejectionSampler._smallest_positive_value.__set_name__(RejectionSampler, '_smallest_positive_value')
+RejectionSampler._smallest_positive_value.__set_name__(
+    RejectionSampler, '_smallest_positive_value')
 vllm.model_executor.layers.rejection_sampler._multinomial = _multinomial
 
 from .utils import check_ready
 
 from vllm_mindspore.engine.multiprocessing.engine import cleanup
 import vllm.engine.multiprocessing.engine
+
 vllm.engine.multiprocessing.engine.MQLLMEngine.cleanup = cleanup
 
 check_ready()

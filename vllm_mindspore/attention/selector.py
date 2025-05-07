@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -16,16 +15,10 @@
 # limitations under the License.
 # ============================================================================
 
-from typing import Optional, Type
-
-import torch
-from vllm.attention.backends.abstract import AttentionBackend
-
 from functools import lru_cache
 from typing import Optional, Type
 
 import torch
-
 import vllm.envs as envs
 from vllm.attention.backends.abstract import AttentionBackend
 from vllm.logger import init_logger
@@ -54,13 +47,12 @@ def which_attn_to_use(
 
     backend_by_env_var: Optional[str] = envs.VLLM_ATTENTION_BACKEND
     if backend_by_env_var is not None:
-        logger.warning(
-            "MindSpore donot support %s attention backend now!"
-            % str(backend_by_env_var)
-        )
+        logger.warning("MindSpore does not support %s attention backend now!",
+                       str(backend_by_env_var))
 
     # get device-specific default attn_backend
-    default_backend = current_platform.get_default_attn_backend(selected_backend)
+    default_backend = current_platform.get_default_attn_backend(
+        selected_backend)
     if default_backend is not None:
         return default_backend
 
@@ -80,17 +72,15 @@ def _cached_get_attn_backend(
 ) -> Type[AttentionBackend]:
     if is_blocksparse:
         logger.warning(
-            "MindSpore doesnot support BlocksparseFlashAttention backend now."
+            "MindSpore does not support BlocksparseFlashAttention backend now."
         )
 
-    backend = which_attn_to_use(
-        head_size, dtype, kv_cache_dtype, block_size, is_attention_free, use_v1, use_mla
-    )
+    backend = which_attn_to_use(head_size, dtype, kv_cache_dtype, block_size,
+                                is_attention_free, use_v1, use_mla)
     if backend == _Backend.FLASH_ATTN:
         logger.info("Using Flash Attention backend.")
         from vllm_mindspore.attention.backends.ms_attn import (  # noqa: F401
-            MsAttentionBackend,
-        )
+            MsAttentionBackend)
 
         return MsAttentionBackend
     elif backend == "MLA_ATTN":

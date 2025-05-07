@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -22,12 +21,12 @@
 from functools import cached_property
 from typing import Dict
 
-import torch
 import mindspore as ms
-
+import torch
 from vllm.platforms import current_platform
 
-@cached_property
+
+@cached_property  # type: ignore[misc]
 def _smallest_positive_value(self) -> float:
     """Return the smallest positive value representable by the probs dtype.
     This value is used when constructing a distribution from which to sample
@@ -46,12 +45,12 @@ def _smallest_positive_value(self) -> float:
 # msadapter does not support 'exponential_'
 @torch.compile(dynamic=True, backend=current_platform.simple_compile_backend)
 def _multinomial(
-        probs: torch.Tensor,
-        num_samples: int,
-        k: int,
-        seeded_seqs: Dict[int, torch.Generator],
+    probs: torch.Tensor,
+    num_samples: int,
+    k: int,
+    seeded_seqs: Dict[int, torch.Generator],
 ) -> torch.Tensor:
-    # msadapter donot support tensor.exponential_
+    # msadapter does not support tensor.exponential_
     def exponential_(x: torch.Tensor, lambda_, generator=None):
         random_x = ms.mint.rand(x.shape, generator=generator)  # 生成均匀分布随机数
         return -torch.log(random_x) / lambda_  # 逆变换法
@@ -61,7 +60,7 @@ def _multinomial(
         # forces a GPU<->CPU sync).
         probs = probs[:, None, :].expand(probs.shape[0], num_samples,
                                          probs.shape[1]).contiguous().view(
-            -1, probs.shape[1])
+                                             -1, probs.shape[1])
     q = torch.empty_like(probs)
     if not seeded_seqs:
         q = exponential_(q, 1.0)

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -17,6 +16,7 @@
 # ============================================================================
 
 from mindspore import nn
+
 
 class CustomOp(nn.Cell):
     """
@@ -36,6 +36,6 @@ class CustomOp(nn.Cell):
 
     def forward_cuda(self, *args, **kwargs):
         raise NotImplementedError
-    
+
     def dispatch_forward(self):
         return self.forward_native

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -16,13 +15,12 @@
 # limitations under the License.
 # ============================================================================
 
-from tqdm.auto import tqdm
 from typing import Generator, List, Tuple
 
-import torch
-
 import mindspore as ms
+import torch
 from mindspore import Parameter, Tensor
+from tqdm.auto import tqdm
 
 
 def safetensors_weights_iterator(
@@ -32,22 +30,21 @@ def safetensors_weights_iterator(
     from safetensors import safe_open
     from vllm.model_executor.model_loader.weight_utils import _BAR_FORMAT
 
-    enable_tqdm = (
-        not torch.distributed.is_initialized() or torch.distributed.get_rank() == 0
-    )
+    enable_tqdm = (not torch.distributed.is_initialized()
+                   or torch.distributed.get_rank() == 0)
     for st_file in tqdm(
-        hf_weights_files,
-        desc="Loading safetensors checkpoint shards",
-        disable=not enable_tqdm,
-        bar_format=_BAR_FORMAT,
+            hf_weights_files,
+            desc="Loading safetensors checkpoint shards",
+            disable=not enable_tqdm,
+            bar_format=_BAR_FORMAT,
     ):
-        with safe_open(st_file, framework="np") as f:
-            for name in f.keys():
+        with safe_open(st_file,
+                       framework="np") as f:  # type: ignore[attr-defined]
+            for name in f.keys():  # noqa: SIM118
                 param = f.get_tensor(name)
                 yield name, ms.tensor(param)
 
 
-def default_weight_loader(param: Parameter,
-                          loaded_weight: Tensor) -> None:
+def default_weight_loader(param: Parameter, loaded_weight: Tensor) -> None:
     """Default weight loader."""
     param.set_data(loaded_weight)

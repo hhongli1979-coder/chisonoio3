@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -16,16 +15,16 @@
 # limitations under the License.
 # ============================================================================
 
-from typing import Optional, Tuple, Union, Any
+from typing import Any, Optional, Tuple, Union
 
 from mindspore import Parameter, Tensor, mint, ops
 from mindspore.common import dtype as mstype
-from mindspore.common.dtype import typing
 
 from vllm_mindspore.model_executor.custom_op import CustomOp
 
 
 class RMSNorm(CustomOp):
+
     def __init__(
         self,
         hidden_size: int,

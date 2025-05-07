@@ -1,3 +1,6 @@
+# type: ignore
+# isort:skip_file
+
 import os
 import sys
 from typing import Dict, Optional
@@ -15,6 +18,7 @@ else:
 
 
 class EnvVarManager:
+
     def __init__(self):
         self._original_env: Dict[str, Optional[str]] = {}
         self._managed_vars: Dict[str, str] = {}
@@ -31,7 +35,8 @@ class EnvVarManager:
     def unset_env_var(self, var_name: str) -> None:
         """取消设置之前设置的环境变量，恢复原始值"""
         if var_name not in self._original_env:
-            raise ValueError(f"Variable {var_name} was not set by this manager")
+            raise ValueError(
+                f"Variable {var_name} was not set by this manager")
 
         original_value = self._original_env[var_name]
         if original_value is not None:

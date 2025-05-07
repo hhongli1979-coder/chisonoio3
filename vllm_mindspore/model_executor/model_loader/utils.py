@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -19,27 +18,33 @@
 from typing import Tuple, Type
 
 from torch import nn
-
-from vllm.config import ModelConfig, ModelImpl
-
+from vllm.config import ModelConfig
 from vllm.model_executor.models import ModelRegistry
-from vllm_mindspore.model_executor.models.registry import MindSporeModelRegistry
-from vllm.model_executor.model_loader.utils import resolve_transformers_fallback
 
-def get_ms_model_architecture(model_config: ModelConfig) -> Tuple[Type[nn.Module], str]:
+from vllm_mindspore.model_executor.models.registry import (
+    MindSporeModelRegistry)
+
+
+def get_ms_model_architecture(
+        model_config: ModelConfig) -> Tuple[Type[nn.Module], str]:
     architectures = getattr(model_config.hf_config, "architectures", [])
 
     vllm_supported_archs = ModelRegistry.get_supported_archs()
     is_vllm_supported = any(arch in vllm_supported_archs
                             for arch in architectures)
     if not is_vllm_supported:
-        raise RuntimeError("vLLM-Mindspore does not support %s for now." % str(architectures))
+        raise RuntimeError(
+            "vLLM-Mindspore does not support {} for now.".format(
+                architectures))
     model_cls, arch = MindSporeModelRegistry.resolve_model_cls(architectures)
     if model_config.task == "embed":
-        raise RecursionError("MindSpore unsupport embed model task now!")
+        raise RecursionError(
+            "MindSpore does not support embed model task now!")
     elif model_config.task == "classify":
-        raise RecursionError("MindSpore unsupport classify model task now!")
+        raise RecursionError(
+            "MindSpore does not support classify model task now!")
     elif model_config.task == "reward":
-        raise RecursionError("MindSpore unsupport reward model task now!")
+        raise RecursionError(
+            "MindSpore does not support reward model task now!")
 
     return model_cls, arch

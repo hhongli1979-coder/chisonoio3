@@ -29,7 +29,9 @@ exclude = [
 [tool.ruff.lint.per-file-ignores]
 "vllm_mindspore/version.txt" = ["F401"]
 "vllm_mindspore/_version.txt" = ["ALL"]
+"vllm_mindspore/__init__.py" = ["ALL"]
 "setup.py" = ["ALL"]
+"tests/*" = ["ALL"]
 
 [tool.ruff.lint]
 select = [
@@ -57,7 +59,9 @@ ignore = [
     # f-string format
     "UP032",
     # long line
-    "E501"
+    "E501",
+    # Unnecessary UTF-8 encoding declaration
+    "UP009"
 ]
 
 [tool.mypy]
