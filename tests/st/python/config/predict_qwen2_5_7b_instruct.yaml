@@ -46,7 +46,7 @@ model:
     seq_length: 32768
     hidden_size: 3584
     num_layers: 28
-    num_heads: 28
+    num_heads: 32
     n_kv_heads: 4
     vocab_size: 152064
     intermediate_size: 18944
