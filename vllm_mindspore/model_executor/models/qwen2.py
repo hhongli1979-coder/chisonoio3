@@ -25,7 +25,7 @@ else:
 
 import numpy as np
 
-from mindspore import Parameter, Tensor, mint, nn, jit, ops
+from mindspore import Parameter, Tensor, mint, nn, jit, ops, mutable
 from mindspore.common import dtype as mstype
 
 
@@ -173,8 +173,6 @@ class Qwen2Attention(nn.Cell):
             prefix=f"{prefix}.attn",
             attn_type=attn_type
         )
-        self.attn_mask = mint.triu(mint.ones(size=(128, 128), dtype=mstype.bfloat16), 1)
-        self.hard_mask = Tensor([0], dtype=mstype.bfloat16).reshape(1, 1)
 
     @jit
     def construct(
@@ -185,15 +183,17 @@ class Qwen2Attention(nn.Cell):
         value_cache: Tensor,
         is_prefill: bool,
         slot_mapping: Tensor,
-        batch_valid_length: Tuple[int],
+        attn_mask: Tensor,
+        actual_seq_qlen: Tuple[int],
+        batch_valid_length: Tensor,
         q_seq_lens: Tensor,
         block_tables: Tensor,
     ) -> Tensor:
         qkv, _ = self.qkv_proj(hidden_states)
         q, k, v = mint.split(qkv, (self.q_size, self.kv_size, self.kv_size), -1)
         q, k = self.rotary_emb(positions, q, k, q_seq_lens, is_prefill)
-        attn_output = self.attn(q, k, v, key_cache, value_cache, is_prefill, slot_mapping, batch_valid_length,
-                                q_seq_lens, block_tables, self.attn_mask, self.hard_mask)
+        attn_output = self.attn(q, k, v, key_cache, value_cache, is_prefill, slot_mapping, attn_mask, actual_seq_qlen,
+                                batch_valid_length, q_seq_lens, block_tables)
         output, _ = self.o_proj(attn_output)
         return output
 
@@ -257,7 +257,9 @@ class Qwen2DecoderLayer(nn.Cell):
         value_cache: Tensor,
         is_prefill: bool,
         slot_mapping: Tensor,
-        batch_valid_length: Tuple[int],
+        attn_mask: Tensor,
+        actual_seq_qlen: Tuple[int],
+        batch_valid_length: Tensor,
         q_seq_lens: Tensor,
         block_tables: Tensor,
         residual: Optional[Tensor],
@@ -275,6 +277,8 @@ class Qwen2DecoderLayer(nn.Cell):
             value_cache,
             is_prefill,
             slot_mapping,
+            attn_mask,
+            actual_seq_qlen,
             batch_valid_length,
             q_seq_lens,
             block_tables
@@ -342,6 +346,8 @@ class Qwen2Model(nn.Cell):
         value_caches: List[Tensor],
         is_prefill: bool,
         slot_mapping: Tensor,
+        attn_mask: Tensor,
+        actual_seq_qlen: Tuple[int],
         batch_valid_length: Tensor,
         q_seq_lens: Tensor,
         block_tables: Tensor,
@@ -367,6 +373,8 @@ class Qwen2Model(nn.Cell):
                 value_caches[i - self.start_layer],
                 is_prefill,
                 slot_mapping,
+                attn_mask,
+                actual_seq_qlen,
                 batch_valid_length,
                 q_seq_lens,
                 block_tables,
@@ -486,7 +494,7 @@ class Qwen2ForCausalLM(MsModelBase):
         self.set_modules({"model": self.model, "lm_head": self.lm_head})
 
         self.prefill = True
-        self.set_model_inputs(self.prefill)
+        self.set_model_inputs()
         self.kv_caches = [Fake_Attention() for i in range(config.num_hidden_layers)]
         compilation_config = vllm_config.compilation_config
 
@@ -526,16 +534,19 @@ class Qwen2ForCausalLM(MsModelBase):
         if is_prefill:
             input_ids = ops.expand_dims(input_ids, 0)
             if not self.prefill:
-                self.prefill = True
-                self.set_model_inputs(self.prefill)
+                self.prefill = True  # 'prefill' has changed, need set_inputs again.
+                self.set_model_inputs()
         else:
             input_ids = ops.expand_dims(input_ids, 1)
             if self.prefill:
-                self.prefill = False
-                self.set_model_inputs(self.prefill)
+                self.prefill = False  # 'prefill' has changed, need set_inputs again.
+                self.set_model_inputs()
 
         slot_mapping = attn_metadata.slot_mapping
-        batch_valid_length = Tensor.from_numpy(np.array(attn_metadata.seq_lens, dtype=np.int32))
+        attn_mask = self.get_mask(query_lens, positions, )
+        actual_seq_qlen = mutable(tuple(attn_metadata.seq_lens), dynamic_len=True)
+        seq_lens_np = np.array(attn_metadata.seq_lens, dtype=np.int32)
+        batch_valid_length = Tensor.from_numpy(seq_lens_np)
         q_seq_lens = Tensor.from_numpy(np.array(attn_metadata.query_lens, dtype=np.int32))
         block_tables = attn_metadata.block_tables
         model_output = self.model(input_ids,
@@ -544,6 +555,8 @@ class Qwen2ForCausalLM(MsModelBase):
                                   value_cache,
                                   is_prefill,
                                   slot_mapping,
+                                  attn_mask,
+                                  actual_seq_qlen,
                                   batch_valid_length,
                                   q_seq_lens,
                                   block_tables,
