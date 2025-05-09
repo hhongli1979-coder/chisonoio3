@@ -27,7 +27,7 @@ import numpy as np
 from mindspore import Tensor, mint, nn, ops, jit, mutable
 from mindspore.common import dtype as mstype
 
-from mindway.transformers.models.qwen2.modeling_qwen2 import Qwen2MLP, Qwen2RMSNorm, Qwen2Attention, Qwen2PreTrainedModel
+from mindone.transformers.models.qwen2.modeling_qwen2 import Qwen2MLP, Qwen2RMSNorm, Qwen2Attention, Qwen2PreTrainedModel
 
 from vllm.config import VllmConfig
 from vllm.sequence import IntermediateTensors
@@ -40,8 +40,8 @@ from vllm_mindspore.model_executor.layers.rotary_embedding import get_rope
 from vllm_mindspore.model_executor.layers.sampler import SamplerOutput, get_sampler
 from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
 from vllm_mindspore.model_executor.models.model_base import Fake_Attention
-from vllm_mindspore.model_executor.models.mindway_models.base import MindWAYModelBase
-from vllm_mindspore.model_executor.models.mindway_models.utils import enable_dynamic_shape
+from vllm_mindspore.model_executor.models.mindone_models.base import MindONEModelBase
+from vllm_mindspore.model_executor.models.mindone_models.utils import enable_dynamic_shape
 
 
 class vLLMQwen2Attention(Qwen2Attention):
@@ -215,17 +215,17 @@ class vLLMQwen2ForCausalLM(Qwen2PreTrainedModel):
         self.post_init()
 
 
-class Qwen2ForCausalLM(MindWAYModelBase):
+class Qwen2ForCausalLM(MindONEModelBase):
     
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
         super().__init__(vllm_config=vllm_config, prefix=prefix)
 
         # create model
-        qwen2_mindway = vLLMQwen2ForCausalLM.from_pretrained(
+        qwen2_mindone = vLLMQwen2ForCausalLM.from_pretrained(
             vllm_config.model_config.model,
             mindspore_dtype=mstype.bfloat16
         )
-        self.model, self.lm_head = qwen2_mindway.model, qwen2_mindway.lm_head
+        self.model, self.lm_head = qwen2_mindone.model, qwen2_mindone.lm_head
 
 
         config = vllm_config.model_config.hf_config

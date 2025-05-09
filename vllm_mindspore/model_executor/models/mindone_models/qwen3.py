@@ -25,7 +25,7 @@ import numpy as np
 from mindspore import Tensor, mint, nn, ops, jit, mutable
 from mindspore.common import dtype as mstype
 
-from mindway.transformers.models.qwen3.modeling_qwen3 import Qwen3MLP, Qwen3RMSNorm, Qwen3Attention, Qwen3PreTrainedModel
+from mindone.transformers.models.qwen3.modeling_qwen3 import Qwen3MLP, Qwen3RMSNorm, Qwen3Attention, Qwen3PreTrainedModel
 
 from vllm.config import VllmConfig
 from vllm.sequence import IntermediateTensors
@@ -37,8 +37,8 @@ from vllm_mindspore.model_executor.layers.rotary_embedding import get_rope
 from vllm_mindspore.model_executor.layers.sampler import SamplerOutput, get_sampler
 from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
 from vllm_mindspore.model_executor.models.model_base import Fake_Attention
-from vllm_mindspore.model_executor.models.mindway_models.base import MindWAYModelBase
-from vllm_mindspore.model_executor.models.mindway_models.utils import enable_dynamic_shape
+from vllm_mindspore.model_executor.models.mindone_models.base import MindONEModelBase
+from vllm_mindspore.model_executor.models.mindone_models.utils import enable_dynamic_shape
 
 
 class vLLMQwen3Attention(Qwen3Attention):
@@ -222,17 +222,17 @@ class vLLMQwen3ForCausalLM(Qwen3PreTrainedModel):
         self.post_init()
 
 
-class Qwen3ForCausalLM(MindWAYModelBase):
+class Qwen3ForCausalLM(MindONEModelBase):
     
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
         super().__init__(vllm_config=vllm_config, prefix=prefix)
 
         # create model
-        qwen3_mindway = vLLMQwen3ForCausalLM.from_pretrained(
+        qwen3_mindone = vLLMQwen3ForCausalLM.from_pretrained(
             vllm_config.model_config.model,
             mindspore_dtype=mstype.bfloat16
         )
-        self.model, self.lm_head = qwen3_mindway.model, qwen3_mindway.lm_head
+        self.model, self.lm_head = qwen3_mindone.model, qwen3_mindone.lm_head
 
         config = vllm_config.model_config.hf_config
         quant_config = vllm_config.quant_config
