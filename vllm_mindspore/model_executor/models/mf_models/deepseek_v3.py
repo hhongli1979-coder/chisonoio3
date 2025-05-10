@@ -102,7 +102,7 @@ class DeepseekV3ForCausalLM(MfModelBase):
         setattr(self.mf_model_config, 'npu_mem_size', -1)
 
     def _create_network(self):
-        # Initital network
+        # Initital network 
         with no_init_parameters():  # Delay initialization
             network = DeepseekV3ForCausalLM_MF(self.mf_model_config)
 
