@@ -39,9 +39,9 @@ from vllm.spec_decode.metrics import SpecDecodeWorkerMetrics
 from vllm_mindspore.model_executor.layers.utils import apply_penalties
 from vllm_mindspore.model_executor.sampling_metadata import (
     SamplingMetadata,
-    SamplingTensors,
-    SequenceGroupToSample,
+    SamplingTensors
 )
+from vllm.model_executor.sampling_metadata import SequenceGroupToSample
 
 if envs.VLLM_USE_FLASHINFER_SAMPLER and find_spec("flashinfer"):
     raise RuntimeError("Donot support for mindspore now.")

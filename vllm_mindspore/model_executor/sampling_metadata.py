@@ -23,6 +23,7 @@ from typing import Dict, List, Optional, Tuple
 
 from vllm.sampling_params import SamplingParams, SamplingType
 from vllm.sequence import VLLM_TOKEN_ID_ARRAY_TYPE, SequenceData, SequenceGroupMetadata
+from vllm.model_executor.sampling_metadata import SequenceGroupToSample
 from vllm.utils import (
     PyObjectCache,
     async_tensor_h2d,
@@ -34,51 +35,6 @@ _SAMPLING_EPS = 1e-5
 
 from mindspore import Tensor
 import mindspore as ms
-
-
-@dataclass
-class SequenceGroupToSample:
-    # |---------- N-1 iteration --------|
-    # |---------------- N iteration ---------------------|
-    # |- tokenA -|......................|-- newTokens ---|
-    # |---------- context_len ----------|
-    # |-------------------- seq_len ----------------------|
-    #                                   |-- query_len ---|
-
-    # Sequence ids for the sequence group in a previous step.
-    seq_ids: List[int]
-    sampling_params: SamplingParams
-    # seq_id -> sequence data.
-    seq_data: Dict[int, SequenceData]
-    # The length of the sequence (all tokens seen in the past + new token to
-    # compute attention) of the sequence group. None if it is in a decode
-    # stage.
-    seq_len: Optional[int]
-    # The length of new query tokens to compute in the current step. None if it
-    # is in a decode stage. The length of query_len <= seq_len if chunked
-    # prefill is enabled.
-    query_len: Optional[int]
-    # A random number generator for sampling.
-    generator: Optional[ms.Generator]
-    # True if the sequence group is in prefill stage. False if it is in a
-    # decode stage.
-    is_prompt: bool
-    # Query token indices from logits. to compute prompt logprob. Empty if
-    # prompt logprob is not required.
-    prompt_logprob_indices: List[int]
-    # Sample token indices from logits. Empty if sampling is not required.
-    sample_indices: List[int]
-
-    @property
-    def do_sample(self):
-        return len(self.sample_indices) > 0
-
-    def __post_init__(self):
-        if len(self.prompt_logprob_indices) > 0:
-            assert self.sampling_params.prompt_logprobs is not None
-        if self.is_prompt:
-            assert self.seq_len is not None
-            assert self.query_len is not None
 
 
 def gen_seq_group_to_sample_builder(num_seqs: int):
