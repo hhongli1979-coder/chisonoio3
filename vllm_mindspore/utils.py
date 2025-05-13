@@ -38,6 +38,8 @@ if TYPE_CHECKING:
 else:
     Library = None
 
+from packaging.version import Version
+
 from vllm.logger import init_logger
 from vllm.utils import T, TORCH_DTYPE_TO_NUMPY_DTYPE, make_ndarray_with_pad
 
@@ -261,3 +263,10 @@ def convert_np_to_ms_dtype(value):
 def update_modules(name, module):
     logger.debug(f"replace module {name} by {module}")
     sys.modules.update({name: module})
+
+
+def vllm_version_is(version: str):
+    import vllm
+    if vllm.__version__ == '0.8.3': # since vllm-ascend support from 0.8.4, 0.8.3 should be supported too.
+        return True
+    return Version(vllm.__version__) == Version(version)
