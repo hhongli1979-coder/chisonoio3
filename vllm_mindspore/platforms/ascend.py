@@ -145,14 +145,14 @@ class AscendPlatform(Platform):
     def supports_v1(cls, model_config: ModelConfig) -> bool:
         return True
 
-def get_attn_backend_cls(selected_backend, head_size, dtype, kv_cache_dtype, block_size, use_v1, use_mla):
+def get_attn_backend_cls(cls, selected_backend, head_size, dtype, kv_cache_dtype, block_size, use_v1, use_mla):
     """Get the attention backend class of a device."""
     if use_v1:
         if use_mla:
             logger.info("Using MindSpore MLA backend for V1.")
-            return "vllm_mindspore.attention.backends.ms_attn_v1.MLABackend"
+            return "vllm_mindspore.v1.attention.backends.flash_attn.MLABackend"
         logger.info("Using MindSpore Attention backend for V1.")
-        return "vllm_mindspore.attention.backends.ms_attn_v1.MsAttentionBackend"
+        return "vllm_mindspore.v1.attention.backends.flash_attn.FlashAttentionBackend"
     if use_mla:
         logger.info("Using MindSpore MLA backend.")
         return "vllm_mindspore.attention.backends.ms_attn.MLABackend"

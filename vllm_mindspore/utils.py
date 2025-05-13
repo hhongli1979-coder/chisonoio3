@@ -30,6 +30,8 @@ if TYPE_CHECKING:
 else:
     Library = None
 
+from packaging.version import Version
+
 from vllm.logger import init_logger
 
 import mindspore as ms
@@ -294,3 +296,10 @@ def ms_memory_profiling(
     result.non_torch_increase = diff_from_create.non_torch_memory
     result.profile_time = diff_profile.timestamp
     result.non_kv_cache_memory = result.non_torch_increase + result.torch_peak_increase + result.weights_memory  # noqa
+
+
+def vllm_version_is(version: str):
+    import vllm
+    if vllm.__version__ == '0.8.3': # since vllm-ascend support from 0.8.4, 0.8.3 should be supported too.
+        return True
+    return Version(vllm.__version__) == Version(version)

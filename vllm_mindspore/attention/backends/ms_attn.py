@@ -501,12 +501,17 @@ class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
         self,
         seq_lens: List[int],
         query_lens: List[int],
+        cuda_graph_pad_size: int,
+        batch_size: int,
     ):
         """Build attention metadata with on-device tensors.
 
         Args:
             seq_lens: The maybe padded sequence lengths of the input sequences.
             query_lens: The query lengths of the input sequences.
+            cuda_graph_pad_size: The padding size for cuda graph.
+                                 -1 if cuda graph is not used.
+            batch_size: The maybe padded batch size.
         """
         prefix_cache_hit = any(
             [
@@ -520,6 +525,7 @@ class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
             )
 
         device = self.runner.device
+        use_captured_graph = cuda_graph_pad_size != -1
 
         max_query_len = max(query_lens)
         decode_query_lens = query_lens[self.num_prefills:]
@@ -533,12 +539,15 @@ class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
         query_start_loc = list(accumulate(query_lens, initial=0))
         seq_start_loc = list(accumulate(seq_lens, initial=0))
 
-        block_tables = make_tensor_with_pad(
-            self.block_tables,
-            pad=-1,
-            dtype=torch.int,
-            device=device,
-        )
+        if use_captured_graph:
+            raise RuntimeError("Doesnot support captured graph now!")
+        else:
+            block_tables = make_tensor_with_pad(
+                self.block_tables,
+                pad=-1,
+                dtype=torch.int,
+                device=device,
+            )
         assert max_query_len > 0, "query_lens: {}".format(query_lens)
 
         context_lens_tensor = ms.Tensor(self.context_lens, dtype=ms.int32)
@@ -586,10 +595,6 @@ class MsAttentionBackend(AttentionBackend):
     @staticmethod
     def get_builder_cls() -> Type["MsAttentionMetadataBuilder"]:
         return MsAttentionMetadataBuilder
-
-    @classmethod
-    def make_metadata_builder(cls, *args, **kwargs) -> "MsAttentionMetadataBuilder":
-        return cls.get_builder_cls()(*args, **kwargs)
 
     @staticmethod
     def get_state_cls() -> Type["AttentionState"]:
