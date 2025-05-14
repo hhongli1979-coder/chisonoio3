@@ -123,14 +123,12 @@ vllm.model_executor.sampling_metadata.SamplingMetadataCache = SamplingMetadataCa
 vllm.model_executor.sampling_metadata.SamplingMetadata = SamplingMetadata
 
 from vllm_mindspore.worker.cache_engine import (
-    ms_allocate_kv_cache,
     ms_swap_in,
     ms_swap_out,
 )
 
 import vllm.worker.cache_engine
 
-vllm.worker.cache_engine.CacheEngine._allocate_kv_cache = ms_allocate_kv_cache
 vllm.worker.cache_engine.CacheEngine.swap_in = ms_swap_in
 vllm.worker.cache_engine.CacheEngine.swap_out = ms_swap_out
 
@@ -155,14 +153,12 @@ Worker.init_device = wrapper_worker_init_device(Worker.init_device)
 
 from vllm_mindspore.worker.model_runner import (
     _get_cuda_graph_pad_size,
-    _dummy_run,
     _get_supported_attention_backends,
 )
 
 vllm.worker.model_runner.ModelInputForGPUBuilder._get_cuda_graph_pad_size = (
     _get_cuda_graph_pad_size
 )
-vllm.worker.model_runner.GPUModelRunnerBase._dummy_run = _dummy_run
 
 import vllm.worker.multi_step_model_runner
 

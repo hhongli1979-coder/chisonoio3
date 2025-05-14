@@ -58,14 +58,15 @@ class Fake_Attention:
         )
         head_size = vllm_config.model_config.get_head_size()
         num_block = 0
-        self.kv_shape = [num_block, block_size, num_kv_heads, head_size]
+        self.kv_shape = [2, num_block, block_size, num_kv_heads, head_size]
         self.kv_cache = [
-            (
-                torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend"),
-                torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend"),
-            )
+            torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend")
             for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
         ]
+        self.num_block = num_block
+        self.block_size = block_size
+        self.num_kv_heads = num_kv_heads
+        self.head_size = head_size
         self.attn_type = AttentionType.DECODER
 
 
@@ -73,8 +74,9 @@ class Fake_MLA(Fake_Attention):
     def __init__(self):
         super().__init__()
         vllm_config = get_current_vllm_config()
+        self.kv_shape = [1, self.num_block, self.block_size, self.num_kv_heads, self.head_size]
         self.kv_cache = [
-            (torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend"),)
+            torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend")
             for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
         ]
 
@@ -88,15 +90,13 @@ class Fake_Attention_V1(Attention):
         )
         head_size = vllm_config.model_config.get_head_size()
         num_block = 0
-        self.kv_shape = [num_block, block_size, num_kv_heads, head_size]
+        self.kv_shape = [2, num_block, block_size, num_kv_heads, head_size]
         self.kv_cache = [
-            (
-                torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend"),
-                torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend"),
-            )
+            torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend")
             for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
         ]
         self.attn_type = AttentionType.DECODER
+        self.num_block = num_block
         self.num_kv_heads = num_kv_heads
         self.head_size = head_size
         self.dtype = vllm_config.model_config.dtype
@@ -108,8 +108,9 @@ class Fake_MLA_V1(Fake_Attention_V1):
     def __init__(self):
         super().__init__()
         vllm_config = get_current_vllm_config()
+        self.kv_shape = [1, self.num_block, self.block_size, self.num_kv_heads, self.head_size]
         self.kv_cache = [
-            (torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend"),)
+            torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend")
             for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
         ]
 
