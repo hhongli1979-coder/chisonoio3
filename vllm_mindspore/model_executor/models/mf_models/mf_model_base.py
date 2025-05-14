@@ -162,13 +162,15 @@ class MfModelBase(MsModelBase):
 
     def _dummy_attention_metadata(self, input_ids: Tensor, positions: Tensor) -> FlashAttentionMetadata:
         input_len = input_ids.shape[0]
-        max_seq_len = ms.Tensor(input_len, dtype=ms.int32)
-        seq_lengths = ms.Tensor([input_len], dtype=ms.int32)
-        q_seq_lens = ms.Tensor([input_len], dtype=ms.int32)
-        q_seq_lens_np = np.array([input_len], dtype=np.int32)
-        seq_lens_np = np.array([input_len], dtype=np.int32)
 
-        block_tables = ms.Tensor([[0]], dtype=ms.int32)
+        # the following args only for pageattention
+        max_seq_len = ms.Tensor(1, dtype=ms.int32)
+        seq_lens_np = np.array([1] * input_len, dtype=np.int32)
+        seq_lengths = ms.Tensor([1] * input_len, dtype=ms.int32)
+        q_seq_lens = ms.Tensor([1] * input_len, dtype=ms.int32)
+        q_seq_lens_np = np.array([1] * input_len, dtype=np.int32)
+        # assign continuous slots for requests to avoid large block index.
+        block_tables = ms.Tensor([[i // self.cache_config.block_size] for i in range(input_len)], dtype=ms.int32)
         slot_mapping = [-1 for _ in range(input_len)]
         slot_mapping = ms.Tensor(slot_mapping, dtype=ms.int32)
         return FlashAttentionMetadata(
