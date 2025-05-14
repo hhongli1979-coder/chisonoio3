@@ -152,7 +152,7 @@ class CustomInstall(install):
 
 cmdclass = {}
 ext_modules = []
-if os.getenv("vLLM_USE_NPU_ADV_STEP_FLASH_OP", "off") == "on":
+if os.getenv("vLLM_USE_NPU_ADV_STEP_FLASH_OP", "on") == "on":
     cmdclass["build_ext"] = CustomBuildExt
     cmdclass["install"] = CustomInstall
     # Dummy extension to trigger build_ext
