@@ -18,36 +18,29 @@ infer attention mask.
 """
 import numpy as np
 
-import mindspore as ms
-from mindspore import Tensor, JitConfig, Model
+from mindspore import Tensor, mint
 
 
 class LowerTriangularMask:
     r"""
     Provide Infer model attention mask.
     Args:
-        mf_model_config (MF Config): The config of Infer model.
+        dtype (mstype): The dtype of the mask.
+        max_model_len (int): The maximum length of the model.
 
     """
 
-    def __init__(self, mf_model_config):
-        compute_dtype = mf_model_config.compute_dtype
-        seq_length = mf_model_config.seq_length
-        self.prefill_mask = Tensor(np.triu(np.ones(shape=(128, 128), dtype=np.float16), k=1), dtype=compute_dtype)
-
-        self.decode_mask = Tensor(np.triu(np.ones(shape=(seq_length, seq_length), dtype=np.int8), k=1),
-                                  dtype=compute_dtype)
-
-        self.hard_mask = Tensor([0], dtype=compute_dtype).reshape(1, 1)
-
-        self.gather = ms.ops.Gather()
+    def __init__(self, dtype, max_model_len):
+        self.prefill_mask = Tensor.from_numpy(np.triu(np.ones(shape=(128, 128), dtype=np.float16), k=1)).to(dtype)
+        self.decode_mask = Tensor.from_numpy(np.triu(np.ones(shape=(max_model_len, max_model_len), dtype=np.int8), k=1)).to(dtype)
+        self.hard_mask = mint.zeros((1, 1), dtype=dtype)
 
     def gen_attention_mask(self, is_prefill, position_ids, query_lens):
         if is_prefill:
             attention_mask = self.prefill_mask
         else:
             if max(query_lens) > 1:
-                attention_mask = self.gather(self.decode_mask, position_ids, 0)
+                attention_mask = mint.index_select(self.decode_mask, 0, position_ids)
             else:
                 attention_mask = self.hard_mask
         return attention_mask
