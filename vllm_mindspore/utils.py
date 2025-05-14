@@ -252,6 +252,8 @@ def convert_np_to_ms_dtype(value):
         value_dtype = ms.int32
     elif value.dtype == np.int64:
         value_dtype = ms.int64
+    elif value.dtype == np.uint64:
+        value_dtype = ms.uint64
     elif value.dtype == np.float64:
         value_dtype = ms.float64
     elif value.dtype == np.float32:
