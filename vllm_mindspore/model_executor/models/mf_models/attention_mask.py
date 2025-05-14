@@ -40,14 +40,13 @@ class LowerTriangularMask:
 
         self.hard_mask = Tensor([0], dtype=compute_dtype).reshape(1, 1)
 
-        self.gather = ms.ops.Gather()
-
     def gen_attention_mask(self, is_prefill, position_ids, query_lens):
         if is_prefill:
             attention_mask = self.prefill_mask
         else:
             if max(query_lens) > 1:
-                attention_mask = self.gather(self.decode_mask, position_ids, 0)
+                # do not use ms.ops.Gather, it will run in GE mode, which cause bad performance.
+                attention_mask = ms.mint.index_select(self.decode_mask, 0, position_ids)
             else:
                 attention_mask = self.hard_mask
         return attention_mask
