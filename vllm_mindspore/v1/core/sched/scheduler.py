@@ -112,6 +112,16 @@ def schedule(self) -> SchedulerOutput:
         # Get already-cached tokens.
         computed_blocks, num_computed_tokens = (
             self.kv_cache_manager.get_computed_blocks(request))
+        logger.info(f"num_computed_tokens:{num_computed_tokens}, computed_blocks:{computed_blocks}")
+        # Get externally-cached tokens if using a KVConnector.
+        num_external_tokens = (
+            0 if self.connector is None else
+            self.connector.get_num_new_matched_tokens(
+                request, num_computed_tokens))
+
+        # Total computed tokens (local + external).
+        num_computed_tokens += num_external_tokens
+        logger.debug(f"num_computed_tokens:{num_computed_tokens}")
         num_new_tokens = request.num_prompt_tokens - num_computed_tokens
         if (0 < self.scheduler_config.long_prefill_token_threshold <
                 num_new_tokens):
@@ -148,10 +158,18 @@ def schedule(self) -> SchedulerOutput:
             continue
 
         new_blocks = self.kv_cache_manager.allocate_slots(
-            request, num_new_tokens, computed_blocks)
+                    request, num_new_tokens + num_external_tokens,
+                    computed_blocks)
+        logger.info(f"computed_blocks:{computed_blocks}, new_blocks:{new_blocks}")
         if new_blocks is None:
             # The request cannot be scheduled.
             break
+
+        if self.connector is not None:
+            self.connector.update_state_after_alloc(
+                request,
+                num_external_tokens,
+            )
 
         self.waiting.popleft()
         self.running.append(request)
@@ -285,6 +303,7 @@ def schedule(self) -> SchedulerOutput:
             resumed_from_preemption=False,
         ) for req in scheduled_running_reqs
     ]
+    logger.info(f"req_to_new_block_ids:{req_to_new_block_ids}")
     scheduler_output = SchedulerOutput(
         scheduled_new_reqs=new_reqs_data,
         scheduled_cached_reqs=resumed_reqs_data + running_reqs_data,
@@ -302,6 +321,11 @@ def schedule(self) -> SchedulerOutput:
         structured_output_request_ids={},
         grammar_bitmask=None,
     )
+
+    if self.connector is not None:
+        meta = self.connector.build_connector_meta(scheduler_output)
+        logger.info(f"scheduler: new reqs: {scheduler_output.scheduled_new_reqs}, kv connector metadata: {meta}")
+        scheduler_output.kv_connector_metadata = meta
 
     # Advance the number of computed tokens for the request AFTER
     # the request is scheduled.

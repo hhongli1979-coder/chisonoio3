@@ -20,13 +20,13 @@
 import gc
 import os
 import math
-from typing import Tuple, Optional
+from typing import Tuple, Optional, Type
 
 import torch
 
 from vllm.config import VllmConfig
+from vllm.distributed.kv_transfer import ensure_kv_transfer_initialized
 from vllm.distributed import (
-    ensure_kv_transfer_initialized,
     ensure_model_parallel_initialized,
     init_distributed_environment,
     set_custom_all_reduce,
