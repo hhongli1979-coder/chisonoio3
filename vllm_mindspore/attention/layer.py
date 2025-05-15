@@ -27,7 +27,7 @@ from vllm.config import CacheConfig
 from vllm.attention.backends.abstract import AttentionType
 from vllm.model_executor.layers.quantization.base_config import (
     QuantizationConfig)
-
+import mindspore as ms
 
 def _pad_to_max_tensor(
         input_: Tensor,
@@ -138,6 +138,7 @@ class Attention(nn.Cell):
         next_tokens = 2147483647
 
         self.reshape_and_cache = ReshapeAndCache()
+        self.gather = ms.ops.Gather()
         self.flash_attention = FlashAttentionScore(head_num=num_heads,
                                                    scale_value=scale,
                                                    pre_tokens=pre_tokens,
@@ -153,15 +154,14 @@ class Attention(nn.Cell):
         query: Tensor,
         key: Tensor,
         value: Tensor,
-        kv_cache: Tuple[Tensor, Tensor],
-        # attn_metadata: MSMetadata,
-        num_prefill_tokens: int,
-        num_decode_tokens: int,
+        key_cache: Tensor,
+        value_cache: Tensor,
+        is_prefill: bool,
         slot_mapping: Tensor,
         batch_valid_length: Tuple[int],
-        context_lens: Tensor,
+        q_seq_lens: Tensor,
         block_tables: Tensor,
-        attn_mask: Tensor,
+        attention_mask: Tensor,
     ) -> Tensor:
         """Attention foward, support MHA and GQA.
 
@@ -175,13 +175,13 @@ class Attention(nn.Cell):
             block_tables: shape = [block_size, num_block]
         """
         output = query
-        key_cache, value_cache = kv_cache
         cache_out = self.reshape_and_cache(key, value, key_cache, value_cache, slot_mapping)
         query = ops.depend(query, cache_out)
-        if num_prefill_tokens > 0:
-            output = self._run_prefill_forward(query, key, value, attn_mask, batch_valid_length, batch_valid_length)
-        if num_decode_tokens > 0:
-            output = self._run_decode_forward(query, key_cache, value_cache, block_tables, context_lens)
+        if is_prefill:
+            output = self._run_prefill_forward(query, key, value, attention_mask, batch_valid_length, batch_valid_length)
+        else:
+            output = self._run_decode_forward(query, key_cache, value_cache, block_tables, batch_valid_length,
+                                              attention_mask, q_seq_lens)
         return output
 
     def _run_prefill_forward(
@@ -225,7 +225,9 @@ class Attention(nn.Cell):
         key_cache: Tensor,
         value_cache: Tensor,
         block_tables: Tensor,
-        context_lens: Tensor,
+        batch_valid_length: Tensor,
+        decode_mask: Tensor,
+        q_seq_lens: Tensor,
     ) -> Tensor:
         """Decode with PagedAttention.
 
@@ -236,5 +238,15 @@ class Attention(nn.Cell):
             block_tables: shape = [block_size, num_block]
             context_lens: shape = [batch_size, ]
         """
-        output = self.paged_attention(query, key_cache, value_cache, block_tables, context_lens)
+        output = self.paged_attention(
+            query,
+            key_cache,
+            value_cache,
+            block_tables,
+            batch_valid_length,
+            None,
+            None,
+            decode_mask,
+            q_seq_lens
+        )
         return output

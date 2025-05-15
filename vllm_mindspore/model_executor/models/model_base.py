@@ -20,17 +20,62 @@ import os
 from abc import abstractmethod
 from typing import Iterable, List, Optional, Set, Tuple, Union, Dict
 
-from vllm.attention import AttentionMetadata
-from vllm.config import VllmConfig
+from vllm.config import VllmConfig, get_current_vllm_config
 from vllm.model_executor.layers.sampler import SamplerOutput
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.sequence import IntermediateTensors
+from vllm.attention.backends.abstract import AttentionType
+from vllm.forward_context import get_forward_context
+from vllm.attention.layer import Attention
+import torch
 
 from mindspore import Tensor, nn, mutable
 from mindspore import dtype as mstype
+import mindspore as ms
 
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
+class Fake_Attention:
+    def __init__(self):
+        vllm_config = get_current_vllm_config()
+        block_size = vllm_config.cache_config.block_size
+        num_kv_heads = vllm_config.model_config.get_num_kv_heads(
+            vllm_config.parallel_config
+        )
+        head_size = vllm_config.model_config.get_head_size()
+        num_block = 0
+        self.kv_shape = [2, num_block, block_size, num_kv_heads, head_size]
+        self.kv_cache = [
+            torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend")
+            for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
+        ]
+        self.num_block = num_block
+        self.block_size = block_size
+        self.num_kv_heads = num_kv_heads
+        self.head_size = head_size
+        self.attn_type = AttentionType.DECODER
+
+class Fake_Attention_V1(Attention):
+    def __init__(self):
+        vllm_config = get_current_vllm_config()
+        block_size = vllm_config.cache_config.block_size
+        num_kv_heads = vllm_config.model_config.get_num_kv_heads(
+            vllm_config.parallel_config
+        )
+        head_size = vllm_config.model_config.get_head_size()
+        num_block = 0
+        self.kv_shape = [2, num_block, block_size, num_kv_heads, head_size]
+        self.kv_cache = [
+            torch.zeros(self.kv_shape, dtype=ms.bfloat16, device="Ascend")
+            for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
+        ]
+        self.attn_type = AttentionType.DECODER
+        self.num_block = num_block
+        self.num_kv_heads = num_kv_heads
+        self.head_size = head_size
+        self.dtype = vllm_config.model_config.dtype
+        self.block_size = block_size
+        self.sliding_window = None
 
 class MsModelBase():
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
@@ -143,15 +188,13 @@ class MsModelBase():
         self,
         input_ids: Tensor,
         positions: Tensor,
-        kv_caches: List[Tensor],
-        attn_metadata: AttentionMetadata,
         intermediate_tensors: Optional[IntermediateTensors] = None,
         inputs_embeds: Optional[Tensor] = None,
         **kwargs
     ) -> Union[Tensor, IntermediateTensors]:
         raise NotImplementedError
 
-    def set_model_inputs(self):
+    def set_model_inputs(self, is_prefill):
         dyn_input_ids = Tensor(shape=[None, None], dtype=mstype.int64)
         dyn_position_ids = Tensor(shape=[None], dtype=mstype.int64)
 
@@ -169,31 +212,42 @@ class MsModelBase():
 
         dyn_key_cache = mutable(Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype))
         dyn_value_cache = mutable(Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype))
-        dyn_kv_cache = mutable((dyn_key_cache, dyn_value_cache))
-        dyn_kv_caches = mutable([dyn_kv_cache for _ in range(num_layers)])
+        dyn_key_caches = mutable([dyn_key_cache for _ in range(num_layers)])
+        dyn_value_caches = mutable([dyn_value_cache for _ in range(num_layers)])
 
-        dyn_num_prefill_tokens = mutable(1)
-        dyn_num_decode_tokens = mutable(0)
-        dyn_context_lens = Tensor(shape=[None, ], dtype=mstype.int32)
-        dyn_batch_valid_length = mutable([0, 0, 0], dynamic_len=True)
+        dyn_batch_valid_length = Tensor(shape=[None, ], dtype=mstype.int32)
+        dyn_q_seq_lens = Tensor(shape=[None, ], dtype=mstype.int32)
         dyn_slot_mapping = Tensor(shape=[None, ], dtype=mstype.int32)
         dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
         dyn_intermediate_tensors = None
         dyn_inputs_embeds = None
+        dyn_attention_mask = Tensor(shape=[None, None], dtype=mstype.bfloat16)
 
         self.model.set_inputs(
             dyn_input_ids,
             dyn_position_ids,
-            dyn_kv_caches,
-            dyn_num_prefill_tokens,
-            dyn_num_decode_tokens,
-            dyn_context_lens,
-            dyn_batch_valid_length,
+            dyn_key_caches,
+            dyn_value_caches,
+            is_prefill,
             dyn_slot_mapping,
+            dyn_batch_valid_length,
+            dyn_q_seq_lens,
             dyn_block_tables,
             dyn_intermediate_tensors,
-            dyn_inputs_embeds
+            dyn_inputs_embeds,
+            dyn_attention_mask,
         )
+
+    def get_kvcache(self):
+        key_cache = []
+        value_cache = []
+        forward_context = get_forward_context()
+        for i in range(self.config.num_hidden_layers):
+            k_cache = self.kv_caches[i].kv_cache[forward_context.virtual_engine][0]
+            v_cache = self.kv_caches[i].kv_cache[forward_context.virtual_engine][1]
+            key_cache.append(k_cache)
+            value_cache.append(v_cache)
+        return mutable(key_cache), mutable(value_cache)
 
     @abstractmethod
     def compute_logits(
