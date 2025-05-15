@@ -1,32 +1,29 @@
+# isort: skip_file
+from typing import Dict, List, Optional
 
-from typing import Dict, Tuple, List
-import gc
 import numpy as np
 import torch
-
 from mindspore import mutable
-import mindspore as ms
-from vllm_mindspore.v1.attention.backends.flash_attn import (FlashAttentionMetadata,
-                                                             FlashAttentionBackend,
-                                                             MLABackend)
-from vllm_mindspore.utils import get_valid_dtype
-
-from vllm.v1.kv_cache_interface import FullAttentionSpec
-from vllm.v1.utils import bind_kv_cache
-from vllm.multimodal import MULTIMODAL_REGISTRY, MultiModalKwargs
-from vllm.distributed.parallel_state import get_pp_group
-from vllm.utils import cdiv
 from vllm.logger import init_logger
-from vllm.v1.worker.gpu_input_batch import CachedRequestState
 from vllm.model_executor.layers.rotary_embedding import MRotaryEmbedding
 from vllm.sampling_params import SamplingType
+from vllm.v1.core.sched.output import SchedulerOutput
+from vllm.v1.kv_cache_interface import FullAttentionSpec
+from vllm.v1.spec_decode.metadata import SpecDecodeMetadata
+from vllm.v1.utils import bind_kv_cache
+from vllm.v1.worker.gpu_input_batch import CachedRequestState
 
+from vllm_mindspore.utils import get_valid_dtype
+from vllm_mindspore.v1.attention.backends.flash_attn import \
+    FlashAttentionMetadata
 
 logger = init_logger(__name__)
+
+
 def _prepare_inputs(
     self,
     scheduler_output: "SchedulerOutput",
-) -> Tuple[FlashAttentionMetadata, torch.Tensor]:
+) -> tuple[FlashAttentionMetadata, torch.Tensor, Optional[SpecDecodeMetadata]]:
     total_num_scheduled_tokens = scheduler_output.total_num_scheduled_tokens
     assert total_num_scheduled_tokens > 0
     num_reqs = self.input_batch.num_reqs
@@ -48,13 +45,11 @@ def _prepare_inputs(
     for i, req_id in enumerate(self.input_batch.req_ids):
         num_tokens = scheduler_output.num_scheduled_tokens[req_id]
         num_scheduled_tokens[i] = num_tokens
-        max_num_scheduled_tokens = max(max_num_scheduled_tokens,
-                                        num_tokens)
+        max_num_scheduled_tokens = max(max_num_scheduled_tokens, num_tokens)
 
     # Get request indices.
     # E.g., [2, 5, 3] -> [0, 0, 1, 1, 1, 1, 1, 2, 2, 2]
-    req_indices = np.repeat(self.arange_np[:num_reqs],
-                            num_scheduled_tokens)
+    req_indices = np.repeat(self.arange_np[:num_reqs], num_scheduled_tokens)
 
     # Get batched arange.
     # E.g., [2, 5, 3] -> [0, 1, 0, 1, 2, 3, 4, 0, 1, 2]
@@ -71,8 +66,8 @@ def _prepare_inputs(
     # Get positions.
     positions_np = self.positions_np[:total_num_scheduled_tokens]
     np.add(self.input_batch.num_computed_tokens_cpu[req_indices],
-            arange,
-            out=positions_np)
+           arange,
+           out=positions_np)
 
     if self.uses_mrope:
         self._calc_mrope_positions(scheduler_output)
@@ -83,8 +78,8 @@ def _prepare_inputs(
             self.mrope_positions_cpu[:, :total_num_scheduled_tokens],
             non_blocking=True)
     else:
-        self.positions[:total_num_scheduled_tokens] = torch.from_numpy(positions_np)
-
+        self.positions[:total_num_scheduled_tokens] = torch.from_numpy(
+            positions_np)
 
     # Get token indices.
     # E.g., [0, 1, 0, 1, 2, 3, 4, 0, 1, 2]
@@ -94,10 +89,7 @@ def _prepare_inputs(
                      req_indices * self.input_batch.token_ids_cpu.shape[1])
 
     self.input_ids[:total_num_scheduled_tokens] = torch.from_numpy(
-        np.take(self.input_batch.token_ids_cpu.ravel(),
-                token_indices,
-                0)
-    )
+        np.take(self.input_batch.token_ids_cpu.ravel(), token_indices, 0))
 
     # Calculate the slot mapping.
     # E.g., [0, 1, 0, 1, 2, 3, 4, 0, 1, 2]
@@ -108,12 +100,12 @@ def _prepare_inputs(
     block_table_indices = (req_indices * self.max_num_blocks_per_req +
                            positions_np // self.block_size)
 
-
-    block_numbers = self.input_batch.block_table.block_table_np.ravel()[block_table_indices]
+    block_numbers = self.input_batch.block_table.block_table_np.ravel(
+    )[block_table_indices]
     block_offsets = positions_np % self.block_size
     np.add(block_numbers * self.block_size,
-            block_offsets,
-            out=self.slot_mapping_np[:total_num_scheduled_tokens])
+           block_offsets,
+           out=self.slot_mapping_np[:total_num_scheduled_tokens])
 
     # # Prepare the attention metadata.
     self.query_start_loc_np[0] = 0
@@ -137,8 +129,7 @@ def _prepare_inputs(
         common_prefix_len=common_prefix_len,
     )
 
-    use_spec_decode = len(
-        scheduler_output.scheduled_spec_decode_tokens) > 0
+    use_spec_decode = len(scheduler_output.scheduled_spec_decode_tokens) > 0
     if not use_spec_decode:
         # NOTE(woosuk): Due to chunked prefills, the batch may contain
         # partial requests. While we should not sample any token
@@ -173,6 +164,7 @@ def create_block(shape, dtype, name=None, device=None):
     blocks = mint.empty(shape, dtype=dtype, device=device)
     return blocks
 
+
 def initialize_kv_cache(self, kv_cache_config) -> None:
     """
     Initialize KV cache based on `kv_cache_config`.
@@ -203,25 +195,24 @@ def initialize_kv_cache(self, kv_cache_config) -> None:
             assert num_blocks >= kv_cache_config.num_blocks
             if isinstance(kv_cache_spec, FullAttentionSpec):
                 kv_cache_shape = self.attn_backend.get_kv_cache_shape(
-                    num_blocks, kv_cache_spec.block_size, kv_cache_spec.num_kv_heads,
-                    kv_cache_spec.head_size)
+                    num_blocks, kv_cache_spec.block_size,
+                    kv_cache_spec.num_kv_heads, kv_cache_spec.head_size)
                 dtype = kv_cache_spec.dtype
                 dtype = get_valid_dtype(dtype)
                 current_cache = []
                 device_type = "CPU" if self.device.type == "cpu" else "Ascend"
                 for i in range(kv_cache_shape[0]):
-                    cache_blocks = create_block(
-                        kv_cache_shape[1:], dtype, device=device_type
-                    )
+                    cache_blocks = create_block(kv_cache_shape[1:],
+                                                dtype,
+                                                device=device_type)
                     current_cache.append(mutable(cache_blocks))
                 kv_caches[layer_name] = mutable(tuple(current_cache))
             else:
                 raise NotImplementedError
 
-    bind_kv_cache(
-        kv_caches,
-        self.vllm_config.compilation_config.static_forward_context,
-        self.kv_caches)
+    bind_kv_cache(kv_caches,
+                  self.vllm_config.compilation_config.static_forward_context,
+                  self.kv_caches)
 
 
 def _update_states(self, scheduler_output: "SchedulerOutput") -> None:
@@ -307,14 +298,11 @@ def _update_states(self, scheduler_output: "SchedulerOutput") -> None:
             second_per_grid_ts = []
             for mm_input in self.requests[req_id].mm_inputs:
                 if mm_input.get("image_grid_thw") is not None:
-                    image_grid_thw.extend(
-                        mm_input["image_grid_thw"].tolist())
+                    image_grid_thw.extend(mm_input["image_grid_thw"].tolist())
                 if mm_input.get("video_grid_thw") is not None:
-                    video_grid_thw.extend(
-                        mm_input["video_grid_thw"].tolist())
+                    video_grid_thw.extend(mm_input["video_grid_thw"].tolist())
                 if mm_input.get("second_per_grid_ts") is not None:
-                    second_per_grid_ts.extend(
-                        mm_input["second_per_grid_ts"])
+                    second_per_grid_ts.extend(mm_input["second_per_grid_ts"])
 
             hf_config = self.model_config.hf_config
 
@@ -340,9 +328,8 @@ def _update_states(self, scheduler_output: "SchedulerOutput") -> None:
         req_state.num_computed_tokens = num_computed_tokens
         # Add the sampled token(s) from the previous step (if any).
         # This doesn't include "unverified" tokens like spec decode tokens.
-        num_new_tokens = (num_computed_tokens +
-                            len(req_data.new_token_ids) -
-                            req_state.num_tokens)
+        num_new_tokens = (num_computed_tokens + len(req_data.new_token_ids) -
+                          req_state.num_tokens)
         if num_new_tokens == 1:
             # Avoid slicing list in most common case.
             req_state.output_token_ids.append(req_data.new_token_ids[-1])
@@ -369,8 +356,7 @@ def _update_states(self, scheduler_output: "SchedulerOutput") -> None:
         # Update the persistent batch.
         self.input_batch.num_computed_tokens_cpu[req_index] = (
             num_computed_tokens)
-        start_index = (len(req_state.block_ids) -
-                        len(req_data.new_block_ids))
+        start_index = (len(req_state.block_ids) - len(req_data.new_block_ids))
         self.input_batch.block_table.append_row(req_data.new_block_ids,
                                                 req_index)
         # Add new_token_ids to token_ids_cpu.
@@ -392,7 +378,6 @@ def _update_states(self, scheduler_output: "SchedulerOutput") -> None:
         # NOTE(woosuk): `num_tokens` here may include spec decode tokens.
         self.input_batch.num_tokens[req_index] = end_token_index
 
-
     # self.input_batch.token_ids_cpu_tensor.copy_(torch.from_numpy(self.input_batch.token_ids_cpu))
     # Check if the batch has changed. If not, we can skip copying the
     # sampling metadata from CPU to GPU.
@@ -403,12 +388,12 @@ def _update_states(self, scheduler_output: "SchedulerOutput") -> None:
     removed_req_indices = sorted(removed_req_indices, reverse=True)
     for req_id in req_ids_to_add:
         req_state = self.requests[req_id]
-        if removed_req_indices:
+        if removed_req_indices:  # noqa: SIM108
             # Fill the empty index.
             req_index = removed_req_indices.pop()
         else:
             # Append to the end.
-            req_index = None
+            req_index = None  # noqa: SIM108
         self.input_batch.add_request(req_state, req_index)
 
     # Condense the batched states if there are empty indices.

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -15,71 +14,66 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+# isort: skip_file
 
 import os
 from abc import abstractmethod
-from typing import Iterable, List, Optional, Set, Tuple, Union, Dict
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
 
+import torch
+from mindspore import Tensor, mutable, nn
+from vllm.attention.backends.abstract import AttentionType
+from vllm.attention.layer import Attention
 from vllm.config import VllmConfig, get_current_vllm_config
+from vllm.forward_context import get_forward_context
 from vllm.model_executor.layers.sampler import SamplerOutput
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.sequence import IntermediateTensors
-from vllm.attention.backends.abstract import AttentionType
-from vllm.forward_context import get_forward_context
-from vllm.attention.layer import Attention
-
-import torch
-
-from mindspore import Tensor, nn, mutable
 
 
 class Fake_Attention:
+
     def __init__(self):
         vllm_config = get_current_vllm_config()
         block_size = vllm_config.cache_config.block_size
         num_kv_heads = vllm_config.model_config.get_num_kv_heads(
-            vllm_config.parallel_config
-        )
+            vllm_config.parallel_config)
         head_size = vllm_config.model_config.get_head_size()
         num_block = 0
         self.kv_shape = [num_block, block_size, num_kv_heads, head_size]
-        self.kv_cache = [
-            (
-                torch.zeros(self.kv_shape, dtype=torch.bfloat16, device="Ascend"),
-                torch.zeros(self.kv_shape, dtype=torch.bfloat16, device="Ascend"),
-            )
-            for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
-        ]
+        self.kv_cache = [(
+            torch.zeros(self.kv_shape, dtype=torch.bfloat16, device="Ascend"),
+            torch.zeros(self.kv_shape, dtype=torch.bfloat16, device="Ascend"),
+        ) for _ in range(vllm_config.parallel_config.pipeline_parallel_size)]
         self.attn_type = AttentionType.DECODER
 
 
 class Fake_MLA(Fake_Attention):
+
     def __init__(self):
         super().__init__()
         vllm_config = get_current_vllm_config()
         self.kv_cache = [
-            (torch.zeros(self.kv_shape, dtype=torch.bfloat16, device="Ascend"),)
+            (torch.zeros(self.kv_shape, dtype=torch.bfloat16, device="Ascend"),
+             )  # type: ignore[misc]
             for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
         ]
 
 
 class Fake_Attention_V1(Attention):
+
     def __init__(self):
         vllm_config = get_current_vllm_config()
         block_size = vllm_config.cache_config.block_size
         num_kv_heads = vllm_config.model_config.get_num_kv_heads(
-            vllm_config.parallel_config
-        )
+            vllm_config.parallel_config)
         head_size = vllm_config.model_config.get_head_size()
         num_block = 0
         self.kv_shape = [num_block, block_size, num_kv_heads, head_size]
-        self.kv_cache = [
-            (
-                torch.zeros(self.kv_shape, dtype=torch.bfloat16, device="Ascend"),
-                torch.zeros(self.kv_shape, dtype=torch.bfloat16, device="Ascend"),
-            )
-            for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
-        ]
+        self.kv_cache = [(
+            torch.zeros(self.kv_shape, dtype=torch.bfloat16, device="Ascend"),
+            torch.zeros(self.kv_shape, dtype=torch.bfloat16, device="Ascend"),
+        ) for _ in range(vllm_config.parallel_config.pipeline_parallel_size)]
         self.attn_type = AttentionType.DECODER
         self.num_block = num_block
         self.num_kv_heads = num_kv_heads
@@ -90,18 +84,21 @@ class Fake_Attention_V1(Attention):
 
 
 class Fake_MLA_V1(Fake_Attention_V1):
+
     def __init__(self):
         super().__init__()
         vllm_config = get_current_vllm_config()
         self.kv_cache = [
-            (torch.zeros(self.kv_shape, dtype=torch.bfloat16, device="Ascend"),)
+            (torch.zeros(self.kv_shape, dtype=torch.bfloat16, device="Ascend"),
+             )  # type: ignore[misc]
             for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
         ]
 
 
-class MsModelBase():
+class MsModelBase:
+
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
-        super(MsModelBase, self).__init__()
+        super().__init__()
         config = vllm_config.model_config.hf_config
         lora_config = vllm_config.lora_config
 
@@ -120,12 +117,15 @@ class MsModelBase():
         self.is_multi_step = vllm_config.scheduler_config.is_multi_step
         self.is_multi_step_chunked_prefill = self.is_multi_step and self.enable_chunked_prefill
 
+        self.kv_caches: List[Any] = []
+
     def get_model_path(self):
         model_name_or_path = self.model_config.model
         if os.path.isdir(model_name_or_path):
             return model_name_or_path
         else:
-            from vllm.model_executor.model_loader.weight_utils import download_weights_from_hf
+            from vllm.model_executor.model_loader.weight_utils import \
+                download_weights_from_hf
             allow_patterns = ["*.safetensors"]
             revision = self.model_config.revision
             return download_weights_from_hf(
@@ -137,7 +137,7 @@ class MsModelBase():
             )
 
     def set_modules(self, model_dicts: Dict[str, nn.Cell]):
-        self.modules_dict = model_dicts
+        self.modules_dict = model_dicts  # type: ignore[assignment]
 
     def _check_modules_valid(self):
         if self.modules_dict is None:
@@ -146,7 +146,8 @@ class MsModelBase():
     def named_parameters(self):
         self._check_modules_valid()
 
-        for cell_name, module in self.modules_dict.items():
+        for cell_name, module in self.modules_dict.items(  # type: ignore[attr-defined]
+        ):  # type: ignore[attr-defined]
             for par_name, par in module.parameters_and_names():
                 if cell_name != "self":
                     par_name = cell_name + "." + par_name
@@ -157,7 +158,8 @@ class MsModelBase():
         self._check_modules_valid()
 
         params_dict = dict()
-        for name, module in self.modules_dict.items():
+        for name, module in self.modules_dict.items(  # type: ignore[attr-defined]
+        ):  # type: ignore[attr-defined]
             module_params = module.parameters_dict()
             if name != "self":
                 new_module_params = dict()
@@ -171,8 +173,8 @@ class MsModelBase():
     def named_modules(self, remove_duplicate: bool = True):
         self._check_modules_valid()
 
-        res_modules = set()
-        for name, module in self.modules_dict.items():
+        for name, module in self.modules_dict.items(  # type: ignore[attr-defined]
+        ):  # type: ignore[attr-defined]
             for module_name, sub_module in module.cells_and_names():
                 if name != "self":
                     module_name = name + "." + module_name
@@ -184,7 +186,8 @@ class MsModelBase():
     def eval(self):
         self._check_modules_valid()
 
-        for _, module in self.modules_dict.items():
+        for _, module in self.modules_dict.items(  # type: ignore[attr-defined]
+        ):  # type: ignore[attr-defined]
             module.set_train(False)
 
         return self
@@ -198,33 +201,32 @@ class MsModelBase():
         previous_hidden_states: Optional[Tensor] = None,
         spec_step_idx: int = 0,
     ) -> Union[Tensor, IntermediateTensors]:
-        return self.forward(
-            input_ids,
-            positions,
-            intermediate_tensors,
-            inputs_embeds,
-            previous_hidden_states=previous_hidden_states,
-            spec_step_idx=spec_step_idx
-        )
+        return self.forward(input_ids,
+                            positions,
+                            intermediate_tensors,
+                            inputs_embeds,
+                            previous_hidden_states=previous_hidden_states,
+                            spec_step_idx=spec_step_idx)
 
-    def forward(
-        self,
-        input_ids: Tensor,
-        positions: Tensor,
-        intermediate_tensors: Optional[IntermediateTensors] = None,
-        inputs_embeds: Optional[Tensor] = None,
-        **kwargs
-    ) -> Union[Tensor, IntermediateTensors]:
+    def forward(self,
+                input_ids: Tensor,
+                positions: Tensor,
+                intermediate_tensors: Optional[IntermediateTensors] = None,
+                inputs_embeds: Optional[Tensor] = None,
+                **kwargs) -> Union[Tensor, IntermediateTensors]:
         raise NotImplementedError
 
-
     def get_kvcache(self):
+        if not self.kv_caches:
+            raise RuntimeError("KV caches in model are not initialized!")
         key_cache = []
         value_cache = []
         forward_context = get_forward_context()
         for i in range(self.config.num_hidden_layers):
-            k_cache = self.kv_caches[i].kv_cache[forward_context.virtual_engine][0]
-            v_cache = self.kv_caches[i].kv_cache[forward_context.virtual_engine][1]
+            k_cache = self.kv_caches[i].kv_cache[
+                forward_context.virtual_engine][0]
+            v_cache = self.kv_caches[i].kv_cache[
+                forward_context.virtual_engine][1]
             key_cache.append(k_cache)
             value_cache.append(v_cache)
         return mutable(key_cache), mutable(value_cache)
@@ -235,7 +237,8 @@ class MsModelBase():
         hidden_states: Tensor,
         sampling_metadata: SamplingMetadata,
     ) -> Optional[Tensor]:
-        raise NotImplementedError("Function compute_logits should be Implemented!")
+        raise NotImplementedError(
+            "Function compute_logits should be Implemented!")
 
     @abstractmethod
     def sample(
@@ -247,4 +250,5 @@ class MsModelBase():
 
     @abstractmethod
     def load_weights(self, weights: Iterable[Tuple[str, Tensor]]) -> Set[str]:
-        raise NotImplementedError("Function load_weights should be Implemented!")
+        raise NotImplementedError(
+            "Function load_weights should be Implemented!")

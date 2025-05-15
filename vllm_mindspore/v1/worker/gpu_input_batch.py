@@ -1,9 +1,9 @@
-from typing import Dict, List, Optional, Set, Tuple, cast
+from typing import Optional, cast
 
 import numpy as np
 import torch
-
 from vllm.v1.sample.metadata import SamplingMetadata
+
 from vllm_mindspore.v1.utils import _copy_slice_from_np, copy_slice
 
 _SAMPLING_EPS = 1e-5
@@ -12,7 +12,8 @@ _SAMPLING_EPS = 1e-5
 def _make_sampling_metadata(self) -> SamplingMetadata:
     num_reqs = self.num_reqs
     if not self.all_greedy:
-        temperature = _copy_slice_from_np(self.temperature_cpu, self.temperature, num_reqs)
+        temperature = _copy_slice_from_np(self.temperature_cpu,
+                                          self.temperature, num_reqs)
         temperature = temperature[:num_reqs]
     else:
         temperature = None
@@ -28,11 +29,11 @@ def _make_sampling_metadata(self) -> SamplingMetadata:
         # if necessary i.e. if there are requests which require
         # penalties to be applied during sampling.
         _copy_slice_from_np(self.frequency_penalties_cpu,
-                self.frequency_penalties, num_reqs)
+                            self.frequency_penalties, num_reqs)
         _copy_slice_from_np(self.presence_penalties_cpu,
-                self.presence_penalties, num_reqs)
+                            self.presence_penalties, num_reqs)
         _copy_slice_from_np(self.repetition_penalties_cpu,
-                self.repetition_penalties, num_reqs)
+                            self.repetition_penalties, num_reqs)
 
         # The prompt tokens are used only for applying penalties during
         # the sampling process. Hence copy these tensors only when
@@ -45,7 +46,9 @@ def _make_sampling_metadata(self) -> SamplingMetadata:
     if not self.no_allowed_token_ids:
         assert self.allowed_token_ids_mask is not None
         copy_slice(self.allowed_token_ids_mask_cpu_tensor,
-                    self.allowed_token_ids_mask, num_reqs, return_tensor=False)
+                   self.allowed_token_ids_mask,
+                   num_reqs,
+                   return_tensor=False)
         allowed_token_ids_mask = self.allowed_token_ids_mask[:num_reqs]
 
     return SamplingMetadata(
@@ -72,11 +75,10 @@ def _make_sampling_metadata(self) -> SamplingMetadata:
 
 def _make_prompt_token_ids_tensor(self) -> torch.Tensor:
     max_prompt_len = self.num_prompt_tokens[:self.num_reqs].max()
-    prompt_token_ids = np.empty((self.num_reqs, max_prompt_len), dtype=np.int64)
-    prompt_token_ids[:] = self.token_ids_cpu[:self.
-                                             num_reqs, :max_prompt_len]
+    prompt_token_ids = np.empty((self.num_reqs, max_prompt_len),
+                                dtype=np.int64)
+    prompt_token_ids[:] = self.token_ids_cpu[:self.num_reqs, :max_prompt_len]
     for i in range(self.num_reqs):
         prompt_token_ids[i, self.num_prompt_tokens[i]:] = self.vocab_size
     prompt_token_ids_cpu_tensor = torch.from_numpy(prompt_token_ids)
     return prompt_token_ids_cpu_tensor
-
