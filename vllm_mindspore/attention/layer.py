@@ -27,7 +27,6 @@ from vllm.config import CacheConfig
 from vllm.attention.backends.abstract import AttentionType
 from vllm.model_executor.layers.quantization.base_config import (
     QuantizationConfig)
-import mindspore as ms
 
 def _pad_to_max_tensor(
         input_: Tensor,
@@ -138,7 +137,6 @@ class Attention(nn.Cell):
         next_tokens = 2147483647
 
         self.reshape_and_cache = ReshapeAndCache()
-        self.gather = ms.ops.Gather()
         self.flash_attention = FlashAttentionScore(head_num=num_heads,
                                                    scale_value=scale,
                                                    pre_tokens=pre_tokens,
