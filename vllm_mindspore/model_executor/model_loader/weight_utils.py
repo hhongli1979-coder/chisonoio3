@@ -17,7 +17,7 @@
 # ============================================================================
 
 from tqdm.auto import tqdm
-from typing import Generator, List, Tuple
+from typing import Generator, List, Optional, Tuple
 
 import torch
 
@@ -27,6 +27,7 @@ from mindspore import Parameter, Tensor
 
 def safetensors_weights_iterator(
     hf_weights_files: List[str],
+    enable_tqdm: Optional[bool] = None,
 ) -> Generator[Tuple[str, torch.Tensor], None, None]:
     """Iterate over the weights in the model safetensor files."""
     from safetensors import safe_open
