@@ -15,8 +15,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-# credits to zhtmike and SamitHuang from https://github.com/SamitHuang/vllm-mindspore
 """Inference-only Qwen2.5-VL model compatible with HuggingFace weights."""
+import time
 from functools import partial
 from typing import Callable, Iterable, List, Mapping, Optional, Set, Tuple, Union, Dict, Any
 
@@ -43,6 +43,7 @@ from vllm_mindspore.model_executor.models.model_base import MsModelBase, Fake_At
 from vllm_mindspore.model_executor.models.interfaces import SupportsMultiModal
 from vllm_mindspore.model_executor.models.qwen2 import Qwen2Model
 from vllm_mindspore.model_executor.models.utils import PPMissingLayer, WeightsMapper, maybe_prefix, merge_multimodal_embeddings
+from vllm_mindspore.model_executor.models.attention_mask import LowerTriangularMask
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
 from vllm.model_executor.models.module_mapping import MultiModelKeys
@@ -181,7 +182,7 @@ class Qwen2_5_VisionAttention(nn.Cell):
                                       quant_config=quant_config,
                                       prefix=f"{prefix}.proj",
                                       params_dtype=ms.bfloat16)
-        
+
     def split_qkv(self, qkv: ms.Tensor) -> tuple[ms.Tensor, ...]:
         # [s, 3 * head * head_dim]
         seq_len, _ = qkv.shape
@@ -205,7 +206,7 @@ class Qwen2_5_VisionAttention(nn.Cell):
         q, k, v = (x.view(*new_shape) for x in (q, k, v))
         return q, k, v
 
-    def construct(  
+    def construct(
         self,
         x: ms.Tensor,
         cu_seqlens: ms.Tensor,
@@ -427,7 +428,8 @@ class Qwen2_5_VisionTransformer(nn.Cell):
             quant_config=quant_config,
             prefix=f"{prefix}.merger",
         )
-
+        from mindspore.communication.management import get_rank
+        self.rank_id = get_rank()
     @property
     def dtype(self) -> ms.Type:
         return self.patch_embed.proj.weight.dtype
@@ -645,7 +647,7 @@ class Qwen2_5_VLForConditionalGeneration(MsModelBase, SupportsMultiModal):
 
         self.model = Qwen2Model(vllm_config=vllm_config,
                                 prefix=maybe_prefix(prefix, "model"))
-        
+
         if get_pp_group().is_last_rank:
             if config.tie_word_embeddings:
                 self.lm_head = self.model.embed_tokens
@@ -665,6 +667,8 @@ class Qwen2_5_VLForConditionalGeneration(MsModelBase, SupportsMultiModal):
 
         self.prefill = True
 
+        self.mstype = STR_DTYPE_TO_MS_DTYPE.get(self.model_config.dtype, self.model_config.dtype)
+
         self.kv_caches = [Fake_Attention() for i in range(config.num_hidden_layers)]
         compilation_config = vllm_config.compilation_config
 
@@ -672,7 +676,11 @@ class Qwen2_5_VLForConditionalGeneration(MsModelBase, SupportsMultiModal):
             raise ValueError(f"Duplicate layer name: {prefix}")
         for i in range(config.num_hidden_layers):
             compilation_config.static_forward_context[str(i)] = self.kv_caches[i]
+        self.casual_mask = LowerTriangularMask(dtype=self.mstype,
+                                               max_model_len=self.model_config.max_model_len)
 
+        from mindspore.communication import get_group_size, get_rank
+        self.rank_id = get_rank()
     def _maybe_ignore_quant_config(self, quant_config: QuantizationConfig):
         # GPTQ configs do not have a list of ignored modules, however AutoGPTQ
         # seems to avoid vision encoder sections for some models.
@@ -887,14 +895,14 @@ class Qwen2_5_VLForConditionalGeneration(MsModelBase, SupportsMultiModal):
                 placeholder_token_id=self.config.video_token_id,
             )
         return inputs_embeds
-    
-    def set_model_inputs(self, input_ids: Optional[ms.Tensor] = None, position_ids: Optional[ms.Tensor] = None, 
+
+    def set_model_inputs(self, input_ids: Optional[ms.Tensor] = None, position_ids: Optional[ms.Tensor] = None,
                          inputs_embeds: Optional[ms.Tensor] = None, is_prefill: bool = False,):
         if input_ids is None:
             dyn_input_ids = None
         else:
             dyn_input_ids = ms.Tensor(shape=[None] * input_ids.ndim, dtype=input_ids.dtype)
-     
+
         if position_ids is None:
             dyn_position_ids = None
         else:
@@ -921,8 +929,7 @@ class Qwen2_5_VLForConditionalGeneration(MsModelBase, SupportsMultiModal):
         dyn_key_caches = ms.mutable([dyn_key_cache for _ in range(num_layers)])
         dyn_value_caches = ms.mutable([dyn_value_cache for _ in range(num_layers)])
 
-        dyn_is_prefill = ms.mutable(is_prefill)
-
+        dynamic_attention_mask = ms.Tensor(shape=[None, None], dtype=self.mstype)
         dyn_batch_valid_length = ms.Tensor(shape=[None, ], dtype=ms.int32)
         dyn_q_seq_lens = ms.Tensor(shape=[None, ], dtype=ms.int32)
         dyn_slot_mapping = ms.Tensor(shape=[None, ], dtype=ms.int32)
@@ -934,8 +941,9 @@ class Qwen2_5_VLForConditionalGeneration(MsModelBase, SupportsMultiModal):
             dyn_position_ids,
             dyn_key_caches,
             dyn_value_caches,
-            dyn_is_prefill,
+            is_prefill,
             dyn_slot_mapping,
+            dynamic_attention_mask,
             dyn_batch_valid_length,
             dyn_q_seq_lens,
             dyn_block_tables,
@@ -958,7 +966,7 @@ class Qwen2_5_VLForConditionalGeneration(MsModelBase, SupportsMultiModal):
         **kwargs: object,
     ) -> Union[ms.Tensor, IntermediateTensors]:
         key_cache, value_cache = self.get_kvcache()
-        
+
         seq_lens = attn_metadata.seq_lens
         max_query_len = attn_metadata.max_query_len
         # When Mutli-Step is enabled with Chunked-Prefill, prefills and
@@ -991,11 +999,17 @@ class Qwen2_5_VLForConditionalGeneration(MsModelBase, SupportsMultiModal):
                     assert positions.ndim == 2 and positions.shape[0] == 3, (
                         "multimodal section rotary embedding requires "
                         f"(3, seq_len) positions, but got {positions.shape}")
+                # ms.runtime.synchronize()
+                # start = time.time()
                 inputs_embeds = self.get_input_embeddings_v0(
                     input_ids,
                     image_input=image_input,
                     video_input=video_input)
                 input_ids = None
+                # ms.runtime.synchronize()
+                # end = time.time()
+                # if self.rank_id == 0:
+                #     print("get_input_embeddings_v0--use--",end-start,flush=True)
 
         # a patch to avoid compiling different positions format between warm-up and real-run
         if positions.ndim == 1:
@@ -1016,27 +1030,33 @@ class Qwen2_5_VLForConditionalGeneration(MsModelBase, SupportsMultiModal):
                 inputs_embeds = inputs_embeds.expand_dims(1)
             if self.prefill:
                 self.prefill = False
-                self.set_model_inputs(input_ids, positions, inputs_embeds, self.prefill)           
+                self.set_model_inputs(input_ids, positions, inputs_embeds, self.prefill)
 
         slot_mapping = attn_metadata.slot_mapping
         batch_valid_length = ms.Tensor.from_numpy(np.array(attn_metadata.seq_lens, dtype=np.int32))
         q_seq_lens = ms.Tensor.from_numpy(np.array(attn_metadata.query_lens, dtype=np.int32))
         block_tables = attn_metadata.block_tables
+        attn_mask = self.casual_mask.gen_attention_mask(is_prefill, positions, query_lens)
 
-        model_output = self.model(
-            input_ids,
-            positions,
-            key_cache,
-            value_cache,
-            ms.mutable(is_prefill),
-            slot_mapping,
-            batch_valid_length,
-            q_seq_lens,
-            block_tables,
-            intermediate_tensors,
-            inputs_embeds,
-        )
+        # ms.runtime.synchronize()
+        # start = time.time()
+        model_output = self.model(input_ids,
+                                  positions,
+                                  key_cache,
+                                  value_cache,
+                                  is_prefill,
+                                  slot_mapping,
+                                  attn_mask,
+                                  batch_valid_length,
+                                  q_seq_lens,
+                                  block_tables,
+                                  intermediate_tensors,
+                                  inputs_embeds)
+        # ms.runtime.synchronize()
+        # end = time.time()
 
+        # if self.rank_id == 0:
+        #     print("is_prefill:{} model---use:{}----".format(is_prefill, end-start), flush=True)
         if is_prefill:
             model_output = model_output.squeeze(0)
         else:
@@ -1066,6 +1086,7 @@ class Qwen2_5_VLForConditionalGeneration(MsModelBase, SupportsMultiModal):
                 self.visual.load_weights([(name, weight)], params_dict)
             else:
                 self.model.load_weights([(name, weight)], params_dict)
+        # pass
 
     def get_mm_mapping(self) -> MultiModelKeys:
         """
