@@ -1,23 +1,21 @@
-from typing import Dict, Tuple, List
-import gc
+# isort: skip_file
+from typing import Dict, List, Optional
+
 import numpy as np
 import torch
-
 from mindspore import mutable
-import mindspore as ms
-from vllm_mindspore.v1.attention.backends.flash_attn import (
-    FlashAttentionMetadata, FlashAttentionBackend, MLABackend)
-from vllm_mindspore.utils import get_valid_dtype
-
-from vllm.v1.kv_cache_interface import FullAttentionSpec
-from vllm.v1.utils import bind_kv_cache
-from vllm.multimodal import MULTIMODAL_REGISTRY, MultiModalKwargs
-from vllm.distributed.parallel_state import get_pp_group
-from vllm.utils import cdiv
 from vllm.logger import init_logger
-from vllm.v1.worker.gpu_input_batch import CachedRequestState
 from vllm.model_executor.layers.rotary_embedding import MRotaryEmbedding
 from vllm.sampling_params import SamplingType
+from vllm.v1.core.sched.output import SchedulerOutput
+from vllm.v1.kv_cache_interface import FullAttentionSpec
+from vllm.v1.spec_decode.metadata import SpecDecodeMetadata
+from vllm.v1.utils import bind_kv_cache
+from vllm.v1.worker.gpu_input_batch import CachedRequestState
+
+from vllm_mindspore.utils import get_valid_dtype
+from vllm_mindspore.v1.attention.backends.flash_attn import \
+    FlashAttentionMetadata
 
 logger = init_logger(__name__)
 
@@ -25,7 +23,7 @@ logger = init_logger(__name__)
 def _prepare_inputs(
     self,
     scheduler_output: "SchedulerOutput",
-) -> Tuple[FlashAttentionMetadata, torch.Tensor]:
+) -> tuple[FlashAttentionMetadata, torch.Tensor, Optional[SpecDecodeMetadata]]:
     total_num_scheduled_tokens = scheduler_output.total_num_scheduled_tokens
     assert total_num_scheduled_tokens > 0
     num_reqs = self.input_batch.num_reqs
@@ -390,12 +388,12 @@ def _update_states(self, scheduler_output: "SchedulerOutput") -> None:
     removed_req_indices = sorted(removed_req_indices, reverse=True)
     for req_id in req_ids_to_add:
         req_state = self.requests[req_id]
-        if removed_req_indices:
+        if removed_req_indices:  # noqa: SIM108
             # Fill the empty index.
             req_index = removed_req_indices.pop()
         else:
             # Append to the end.
-            req_index = None
+            req_index = None  # noqa: SIM108
         self.input_batch.add_request(req_state, req_index)
 
     # Condense the batched states if there are empty indices.

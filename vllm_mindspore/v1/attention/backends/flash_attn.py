@@ -3,18 +3,14 @@
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple, Type
 
+import mindspore as ms
 import numpy as np
 import torch
-
 from vllm.attention.backends.abstract import (AttentionBackend, AttentionImpl,
                                               AttentionMetadata, AttentionType)
 from vllm.logger import init_logger
-
-from vllm_mindspore.utils import MsKVCache
-
-import mindspore as ms
-from mindspore import mutable
-from mindspore._c_expression import swap_cache
+from vllm.v1.core.sched.output import SchedulerOutput
+from vllm.v1.worker.gpu_input_batch import InputBatch
 
 logger = init_logger(__name__)
 
@@ -40,7 +36,7 @@ class FlashAttentionBackend(AttentionBackend):
         return FlashAttentionMetadata
 
     @staticmethod
-    def get_builder_cls() -> Type["AttentionMetadataBuilder"]:
+    def get_builder_cls() -> Type["FlashAttentionMetadataBuilder"]:
         return FlashAttentionMetadataBuilder
 
     @staticmethod
@@ -74,7 +70,7 @@ class MLABackend(AttentionBackend):
         return FlashAttentionMetadata
 
     @staticmethod
-    def get_builder_cls() -> Type["AttentionMetadataBuilder"]:
+    def get_builder_cls() -> Type["FlashAttentionMetadataBuilder"]:
         return FlashAttentionMetadataBuilder
 
     @staticmethod
@@ -193,7 +189,7 @@ class MsAttentionImpl(AttentionImpl):
 
 class FlashAttentionMetadataBuilder:
 
-    def __init__(self, runner: "GPUModelRunner"):
+    def __init__(self, runner):
         self.runner = runner
 
     def reorder_batch(self, input_batch: "InputBatch",

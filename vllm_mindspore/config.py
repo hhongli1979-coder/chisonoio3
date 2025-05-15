@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -15,25 +14,31 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-from collections import Counter
-from typing import Union
-import sys
-import socket
-import threading
 import pickle
+import socket
+import sys
+import threading
 import time
+from collections import Counter
+from socket import socket as socket_type
+from threading import Thread
+from typing import List, Union
 
 import torch
+<<<<<<< HEAD
 
 from transformers import PretrainedConfig
 
+=======
+>>>>>>> 7b4b27f... fix pylint
 import vllm.envs as envs
-
-from vllm.config import VllmConfig, CompilationConfig, CompilationLevel, _STR_DTYPE_TO_TORCH_DTYPE
-from vllm.utils import random_uuid
-from vllm.logger import init_logger
+from transformers import PretrainedConfig
 from vllm.compilation.inductor_pass import CallableInductorPass, InductorPass
+from vllm.config import (_STR_DTYPE_TO_TORCH_DTYPE, CompilationConfig,
+                         CompilationLevel, VllmConfig)
+from vllm.logger import init_logger
 from vllm.platforms import CpuArchEnum
+from vllm.utils import random_uuid
 
 logger = init_logger(__name__)
 
@@ -129,12 +134,22 @@ def _verify_args(self) -> None:
     if (self.max_num_batched_tokens < self.max_model_len
             and not self.chunked_prefill_enabled):
         logger.warning(
+<<<<<<< HEAD
             f"max_num_batched_tokens ({self.max_num_batched_tokens}) is "
             "smaller than max_model_len ({self.max_model_len}). "
             "This effectively limits the maximum sequence length to "
             "max_num_batched_tokens and makes vLLM reject longer "
             "sequences. Please increase max_num_batched_tokens or "
             "decrease max_model_len.")  # noqa: G004
+=======
+            "max_num_batched_tokens (%s) is "
+            "smaller than max_model_len (%s). "
+            "This effectively limits the maximum sequence length to "
+            "max_num_batched_tokens and makes vLLM reject longer "
+            "sequences. Please increase max_num_batched_tokens or "
+            "decrease max_model_len.", self.max_num_batched_tokens,
+            self.max_model_len)
+>>>>>>> 7b4b27f... fix pylint
 
     if self.max_num_batched_tokens < self.max_num_seqs:
         raise ValueError(
@@ -302,9 +317,10 @@ class SocketProcessGroup:
         self.master_port = master_port
         self.rank = rank
         self.world_size = world_size
-        self.sockets = []
+        self.sockets: List[socket_type] = []
         self.max_retries = 100
         self.retry_interval = 2
+        self.conn_thread: Union[Thread, None] = None
 
         if self.rank == 0:
             # Master node: create a server socket
@@ -312,9 +328,8 @@ class SocketProcessGroup:
                                                socket.SOCK_STREAM)
             self.server_socket.bind((self.master_ip, self.master_port))
             self.server_socket.listen(self.world_size - 1)
-            logger.info(
-                f"Master node listening on {self.master_ip}:{self.master_port}"  # noqa: G004
-            )
+            logger.info("Master node listening on %s:%s", self.master_ip,
+                        self.master_port)
         else:
             # Worker node: connect to the master
             self.client_socket = socket.socket(socket.AF_INET,
@@ -322,21 +337,19 @@ class SocketProcessGroup:
             retries = 0
             while retries < self.max_retries:
                 try:
-                    self.client_socket.connect(
-                        (self.master_ip, self.master_port))
-                    logger.info(
-                        f"Worker {self.rank} connected to master at {self.master_ip}:{self.master_port}"  # noqa: G004
-                    )
+                    logger.info("Worker %s connected to master at %s:%s",
+                                self.rank, self.master_ip, self.master_port)
                     break
                 except ConnectionRefusedError:
                     retries += 1
                     logger.warning(
-                        f"Worker {self.rank} failed to connect to master. Retrying in {self.retry_interval} seconds... ({retries}/{self.max_retries})"  # noqa: G004
-                    )
+                        "Worker %s failed to connect to master. Retrying in %s seconds... (%s/%s)",
+                        self.rank, self.retry_interval, retries,
+                        self.max_retries)
                     time.sleep(self.retry_interval)
             else:
                 raise ConnectionError(
-                    f"Worker {self.rank} could not connect to master at {self.master_ip}:{self.master_port} after {self.max_retries} retries."  # noqa: G004
+                    f"Worker {self.rank} could not connect to master at {self.master_ip}:{self.master_port} after {self.max_retries} retries."
                 )
 
     def accept_connections(self):
@@ -420,5 +433,5 @@ def stateless_destroy_socket_process_group(
     """
     if dp_group:
         dp_group.close()
-        logger.info(
-            f"Socket process group for rank {dp_group.rank} destroyed.")
+        logger.info("Socket process group for rank %s destroyed.",
+                    dp_group.rank)

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -15,35 +14,35 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+# isort: skip_file
 
 import os
-from types import MethodType
-from typing import Iterable, List, Optional, Set, Tuple, Union
 from abc import abstractmethod
-import numpy as np
-import math
+from typing import Iterable, Optional, Set, Tuple, Union
 
+import mindspore as ms
+import numpy as np
+import vllm.envs as envs
+from mindformers.core.context import build_mf_context
+from mindformers.core.parallel_config import build_parallel_config
+from mindformers.tools.register.config import MindFormerConfig
+from mindformers.tools.utils import is_pynative
+from mindspore import Tensor
+from mindspore.common.api import _pynative_executor
 from vllm.config import VllmConfig
+from vllm.distributed import get_tensor_model_parallel_world_size
+from vllm.forward_context import get_forward_context
+from vllm.logger import init_logger
 from vllm.model_executor.layers.sampler import SamplerOutput
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.sequence import IntermediateTensors
-from vllm.distributed import get_tensor_model_parallel_world_size
-from vllm.logger import init_logger
-from vllm.forward_context import get_forward_context
-import vllm.envs as envs
 
-import mindspore as ms
-from mindspore import Tensor
-from mindspore.common.api import _pynative_executor
-
-from mindformers.tools.register.config import MindFormerConfig
-from mindformers.core.context import build_mf_context
-from mindformers.core.parallel_config import build_parallel_config
-from mindformers.tools.utils import is_pynative
-
+from vllm_mindspore.model_executor.layers.sampler import get_sampler
+from vllm_mindspore.model_executor.models.attention_mask import \
+    LowerTriangularMask
 from vllm_mindspore.model_executor.models.model_base import MsModelBase
-from vllm_mindspore.model_executor.models.attention_mask import LowerTriangularMask
-from vllm_mindspore.v1.attention.backends.flash_attn import FlashAttentionMetadata
+from vllm_mindspore.v1.attention.backends.flash_attn import \
+    FlashAttentionMetadata
 
 logger = init_logger(__name__)
 
@@ -51,8 +50,7 @@ logger = init_logger(__name__)
 class MfModelBase(MsModelBase):
 
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
-        super(MfModelBase, self).__init__(vllm_config=vllm_config,
-                                          prefix=prefix)
+        super().__init__(vllm_config=vllm_config, prefix=prefix)
 
         self.mf_config = MindFormerConfig(
             os.getenv("MINDFORMERS_MODEL_CONFIG"))
@@ -64,9 +62,11 @@ class MfModelBase(MsModelBase):
             get_tensor_model_parallel_world_size())
         self.mf_config.model.model_config.parallel_config.pipeline_stage = 1
         self._generate_model_config()
+
         self.casual_mask = LowerTriangularMask(
-            dtype=self.mf_model_config.compute_dtype,
-            max_model_len=self.mf_model_config.seq_length)
+            dtype=self.mf_model_config.  # type: ignore[attr-defined]
+            compute_dtype,
+            max_model_len=self.model_config.max_model_len)
         self.network, self.lm_head = self._create_network()
 
         affinity_config = self.mf_config.get('context',
@@ -74,7 +74,8 @@ class MfModelBase(MsModelBase):
         if isinstance(affinity_config, dict):
             ms.runtime.set_cpu_affinity(True, affinity_config)
 
-        self._set_dynamic_inputs()
+        self.set_flags = False
+        self.sampler = get_sampler()
 
     @abstractmethod
     def _generate_model_config(self):
@@ -166,10 +167,7 @@ class MfModelBase(MsModelBase):
             model_inputs["key_cache"] = key_cache
             model_inputs["value_cache"] = value_cache
         else:
-            if attn_metadata.max_context_lens == 0:
-                is_prefill = True
-            else:
-                is_prefill = False
+            is_prefill = (attn_metadata.max_context_lens == 0)
             q_seq_lens = attn_metadata.q_seq_lens
             query_lens_np = attn_metadata.q_seq_lens_np
             attention_mask = self.casual_mask.gen_attention_mask(
@@ -230,8 +228,12 @@ class MfModelBase(MsModelBase):
             if selected_token_indices is not None and selected_token_indices.numel(
             ) <= 0:
                 logits = ms.mint.zeros(
-                    (0, self.mf_model_config.vocab_size),
-                    dtype=self.mf_model_config.compute_dtype)
+                    (
+                        0,
+                        self.mf_model_config.  # type: ignore[attr-defined]
+                        vocab_size),
+                    dtype=self.mf_model_config.  # type: ignore[attr-defined]
+                    compute_dtype)
             else:
                 hidden_states = hidden_states.index_select(
                     0, selected_token_indices)

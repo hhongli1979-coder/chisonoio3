@@ -1,9 +1,9 @@
-from typing import Dict, List, Optional, Set, Tuple, cast
+from typing import Optional, cast
 
 import numpy as np
 import torch
-
 from vllm.v1.sample.metadata import SamplingMetadata
+
 from vllm_mindspore.v1.utils import _copy_slice_from_np, copy_slice
 
 _SAMPLING_EPS = 1e-5

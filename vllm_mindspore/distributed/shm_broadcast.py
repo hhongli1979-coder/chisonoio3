@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -15,10 +14,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-import numpy as np
-from typing import Optional
 from multiprocessing import shared_memory
+from typing import Optional
 from unittest.mock import patch
+
+import numpy as np
 from vllm.logger import init_logger
 
 logger = init_logger(__name__)

@@ -12,21 +12,25 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+# isort: skip_file
 """
 transform huggingface model to mindspore safetensor.
 """
-import os
-import json
 import gc
-import numpy as np
-from tqdm import tqdm
+import json
+import os
 
 import mindspore as ms
+import numpy as np
+from mindformers.experimental.parallel_core.pynative.parallel_state import \
+    get_tensor_model_parallel_rank
 from mindspore import dtype
 from mindspore.communication.management import get_rank
-from mindformers.parallel_core.inference.parallel_state import get_tensor_model_parallel_rank
-from vllm_mindspore.model_executor.models.mf_models.weight_processor import BaseWeightProcessor, EPMethod
+from tqdm import tqdm
 from vllm.logger import init_logger
+
+from vllm_mindspore.model_executor.models.mf_models.weight_processor import (
+    BaseWeightProcessor, EPMethod)
 
 logger = init_logger(__name__)
 
@@ -63,18 +67,22 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
         self.expert_num = self.config.moe_config.expert_num
         self.moe_split_tp = self.moe_tp_size > 1
         self.moe_split_ep = self.moe_ep_size > 1
-        logger.debug(f"Deepseekv3 weight split info:"
-                     f"global_rank_id: {self.global_rank_id} \n"
-                     f"tp_group_size: {self.tp_group_size} \n"
-                     f"dp_group_size: {self.dp_group_size} \n"
-                     f"tp_rank_id: {self.tp_rank_id} \n"
-                     f"ep_method: {self.ep_method.name} \n"
-                     f"num_router_experts: {self.num_router_experts} \n"
-                     f"ep_group_nums: {self.ep_group_nums} \n"
-                     f"moe_ep_rank_id: {self.moe_ep_rank_id} \n"
-                     f"moe_tp_rank_id: {self.moe_tp_rank_id} \n"
-                     f"moe_ep_size: {self.moe_ep_size} \n"
-                     f"moe_tp_size: {self.moe_tp_size}")
+        logger.debug(
+            "Deepseekv3 weight split info:"
+            "global_rank_id: %s \n"
+            "tp_group_size: %s \n"
+            "dp_group_size: %s \n"
+            "tp_rank_id: %s \n"
+            "ep_method: %s \n"
+            "num_router_experts: %s \n"
+            "ep_group_nums: %s \n"
+            "moe_ep_rank_id: %s \n"
+            "moe_tp_rank_id: %s \n"
+            "moe_ep_size: %s \n"
+            "moe_tp_size: %s", self.global_rank_id, self.tp_group_size,
+            self.dp_group_size, self.tp_rank_id, self.ep_method.name,
+            self.num_router_experts, self.ep_group_nums, self.moe_ep_rank_id,
+            self.moe_tp_rank_id, self.moe_ep_size, self.moe_tp_size)
 
     def quant_convert_weight_name(self, weight_name: str):
         """replace quant net weight name"""
@@ -1106,7 +1114,7 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             weight_name[weight_name.find('layers.'):].split('.')[1])
         if layer < self.num_layers:
             return weight_name
-        mtp_prefix = f'mtp_model'
+        mtp_prefix = 'mtp_model'
         is_mtp_layer = 'tok_embeddings' not in weight_name and 'shared_head.' not in weight_name
         mtp_prefix = mtp_prefix if not is_mtp_layer else f'{mtp_prefix}.layer'
         is_decode_layer = "ffn" in weight_name or "attention" in weight_name or "feed_forward" in weight_name
@@ -1114,9 +1122,9 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
 
         weight_name = weight_name.replace(f'model.layers.{layer}', mtp_prefix)
         if "tok_embeddings" in weight_name:
-            weight_name = weight_name.replace(f'.weight', f'.embedding_weight')
+            weight_name = weight_name.replace('.weight', '.embedding_weight')
         if "shared_head." in weight_name:
-            weight_name = weight_name.replace(f'shared_head.', f'')
+            weight_name = weight_name.replace('shared_head.', '')
         return weight_name
 
     def infer_process_moe_routed_expert_ffn_weight(self, src_hf_dir, layer_id,
@@ -1566,6 +1574,8 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             hf_weight_map,
             split_ep=self.moe_split_ep,
             split_tp=False)
+
+
         if ffn_concat:
             concat_weight_name = f"model.layers.{layer_id}.{layer_type}.w_gate_hidden._layer.weight"
             concat_weight_param = ms.Tensor(np.concatenate(
@@ -1725,6 +1735,8 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
 
         ffn_concat = self.config.model.model_config.ffn_concat
         w1_weight_name = f"model.layers.{layer_id}.{layer_type}.w1._layer.weight"
+
+
         w1_weight_param, _ = self.get_safetensor_from_file_split_tp_group(
             w1_weight_name, src_hf_dir, hf_weight_map, split_axis=0)
         w1_scale_name = f"model.layers.{layer_id}.{layer_type}.w1._layer.matmul.weight_scale"
@@ -1964,7 +1976,7 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
                                                        num_layers,
                                                        hf_weight_map):
         '''infer_smooth_quant_net_ms_convert_layer_weight'''
-        parameter_dict = {}
+        parameter_dict: dict[str, ms.Parameter] = {}
 
         no_need_split_layer = [
             "tok_embeddings", "norm", "routed_experts.router.dense",
@@ -2013,8 +2025,8 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
 
         param_not_load, ckpt_not_load = ms.load_param_into_net(
             self.network, parameter_dict)
-        logger.info(f"smoothquant param_not_load:{param_not_load}")
-        logger.info(f"smoothquant ckpt_not_load:{ckpt_not_load}")
+        logger.info("smoothquant param_not_load:%s", param_not_load)
+        logger.info("smoothquant ckpt_not_load:%s", ckpt_not_load)
 
     def infer_gptq_quant_net_ms_convert_layer_weight(self, src_hf_dir,
                                                      num_layers,
@@ -2114,12 +2126,12 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
                 if ('quant' in file and self.is_quant) or \
                         ('quant' not in file and (not self.is_quant or is_mtp_model)):
                     param_json_path = os.path.join(src_hf_dir, file)
-                    with open(param_json_path, "r") as fp:
+                    with open(param_json_path) as fp:
                         hf_weight_map = json.load(fp)['weight_map']
                     break
             elif file.endswith('_name_map.json'):
                 param_json_path = os.path.join(src_hf_dir, file)
-                with open(param_json_path, "r") as fp:
+                with open(param_json_path) as fp:
                     hf_weight_map = json.load(fp)
                     if hf_weight_map.get('weight_map'):
                         hf_weight_map = hf_weight_map['weight_map']
@@ -2164,7 +2176,7 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
 
         param_not_load, ckpt_not_load = ms.load_param_into_net(
             self.network, self.parameter_dict)
-        logger.info("param_not_load: %s, ckpt_not_load: %s" %
-                    (str(param_not_load), str(ckpt_not_load)))
+        logger.info("param_not_load: %s, ckpt_not_load: %s",
+                    str(param_not_load), str(ckpt_not_load))
         del self.parameter_dict
         gc.collect()

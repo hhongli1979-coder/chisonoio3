@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -15,43 +14,43 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+# isort: skip_file
 
 import os
-from typing import Iterable, Set, Tuple
 from collections import OrderedDict
+from typing import Iterable, Set, Tuple
 
+import mindspore as ms
 import numpy as np
 import vllm.envs as envs
-import mindspore as ms
 
-from vllm.config import VllmConfig
-from vllm.config import get_current_vllm_config
-from vllm.distributed.parallel_state import get_dp_group, get_tensor_model_parallel_world_size
+from mindformers.trainer.utils import transform_and_load_checkpoint
+from mindspore import Model, Tensor, mutable
+from mindspore.common import dtype as msdtype
+from mindspore.nn.utils import no_init_parameters
+from mindspore_gs.common import BackendTarget
+from mindspore_gs.ptq import (PTQ, GPTQQuantConfig, OutliersSuppressionType,
+                              PrecisionRecovery, PTQConfig, PTQMode,
+                              QuantGranularity)
+from research.deepseek3.deepseek3 import \
+    DeepseekV3ForCausalLM as DeepseekV3ForCausalLM_MF
+from research.deepseek3.deepseek3_config import \
+    DeepseekV3Config as DeepseekV3Config_MF
+from research.deepseek3.deepseek3_model_infer import DeepseekV3DecodeLayer
+from vllm.config import VllmConfig, get_current_vllm_config
+from vllm.distributed.parallel_state import (
+    get_dp_group, get_tensor_model_parallel_world_size)
 from vllm.forward_context import get_forward_context
 from vllm.logger import init_logger
 
-import mindspore as ms
-from mindspore import Tensor, JitConfig, Model, mutable
-from mindspore.common import dtype as msdtype
-from mindspore.nn.utils import no_init_parameters
-
-from mindspore_gs.ptq import PTQ
-from mindspore_gs.ptq import PTQMode, PTQConfig, OutliersSuppressionType, PrecisionRecovery, QuantGranularity, \
-    GPTQQuantConfig
-from mindspore_gs.common import BackendTarget
-
-from mindformers.trainer.utils import transform_and_load_checkpoint
-from research.deepseek3.deepseek3_model_infer import DeepseekV3DecodeLayer
-from research.deepseek3.deepseek3_config import (
-    DeepseekV3Config as DeepseekV3Config_MF, )
-from research.deepseek3.deepseek3 import (
-    DeepseekV3ForCausalLM as DeepseekV3ForCausalLM_MF, )
-
-from vllm_mindspore.model_executor.layers.sampler import get_sampler
-from vllm_mindspore.model_executor.models.model_base import Fake_MLA, Fake_MLA_V1
-from vllm_mindspore.model_executor.models.mf_models.mf_model_base import MfModelBase
-from vllm_mindspore.model_executor.models.mf_models.deepseekv3_weight_processor import DeepseekV3WeightProcessor
-from vllm_mindspore.model_executor.models.attention_mask import MLALowerTriangularMask
+from vllm_mindspore.model_executor.models.attention_mask import \
+    MLALowerTriangularMask
+from vllm_mindspore.model_executor.models.mf_models.deepseekv3_weight_processor import \
+    DeepseekV3WeightProcessor
+from vllm_mindspore.model_executor.models.mf_models.mf_model_base import \
+    MfModelBase
+from vllm_mindspore.model_executor.models.model_base import (Fake_MLA,
+                                                             Fake_MLA_V1)
 
 logger = init_logger(__name__)
 
@@ -64,9 +63,9 @@ def set_runtime_kernel_launch_group():
         pairs = env_kernel_launch_group.split(',')
         for pair in pairs:
             key, val = pair.split(':')
-            kernel_launch_group[key] = val
-    thread_num = int(kernel_launch_group.get('thread_num', 2))
-    kernel_group_num = int(kernel_launch_group.get('kernel_group_num', 8))
+            kernel_launch_group[key] = int(val)
+    thread_num = kernel_launch_group.get('thread_num', 2)
+    kernel_group_num = kernel_launch_group.get('kernel_group_num', 8)
     ms.runtime.set_kernel_launch_group(thread_num=thread_num,
                                        kernel_group_num=kernel_group_num)
 
@@ -118,15 +117,13 @@ def _get_padding_index(q_seq_len):
 class DeepseekV3ForCausalLM(MfModelBase):
 
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
-        super(DeepseekV3ForCausalLM, self).__init__(vllm_config=vllm_config,
-                                                    prefix=prefix)
+        super().__init__(vllm_config=vllm_config, prefix=prefix)
         self.is_quant = bool(
             hasattr(self.mf_model_config, "quantization_config")
             and self.mf_model_config.quantization_config)
 
         self.mf_kvcaches_init = False
 
-        self.sampler = get_sampler()
         self.set_modules({"model": self.network})
         if envs.VLLM_USE_V1:
             self.kv_caches = [
@@ -144,7 +141,6 @@ class DeepseekV3ForCausalLM(MfModelBase):
             compilation_config.static_forward_context[str(
                 i)] = self.kv_caches[i]
 
-        self.set_flags = False
         set_runtime_kernel_launch_group()
         self.casual_mask = MLALowerTriangularMask(
             dtype=self.mf_model_config.compute_dtype,
@@ -162,7 +158,7 @@ class DeepseekV3ForCausalLM(MfModelBase):
                        "dispatch_global_max_bs"):
                 self.mf_model_config.moe_config.dispatch_global_max_bs = self.scheduler_config.max_num_seqs
         self.mf_model_config.return_hidden_states = True
-        setattr(self.mf_model_config, 'npu_mem_size', -1)
+        self.mf_model_config.npu_mem_size = -1
 
     def _create_network(self):
         # Initial network
@@ -207,7 +203,17 @@ class DeepseekV3ForCausalLM(MfModelBase):
                 self.mf_config, self.network, self.is_quant)
             weight_processor.load_safetensors_shard(
                 self.mf_config.load_checkpoint)
+<<<<<<< HEAD
         return None
+=======
+
+        self.network.set_dynamic_inputs()
+        dynamic_hidden_states = Tensor(
+            shape=[None, None], dtype=self.mf_model_config.compute_dtype)
+        self.lm_head.set_inputs(dynamic_hidden_states)
+
+        return None  # type: ignore[return-value]
+>>>>>>> 7b4b27f... fix pylint
 
     def prepare_inputs(self, input_ids, positions, attn_metadata):
         model_inputs, is_prefill = super().prepare_inputs(

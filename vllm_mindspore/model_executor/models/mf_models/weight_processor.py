@@ -12,16 +12,19 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+# isort: skip_file
 """
 transform huggingface safetensor.
 """
 
 import os
 from enum import Enum
+
+from mindformers.experimental.infer.core.utils import get_tp_world_size
+from mindformers.experimental.parallel_core.pynative.parallel_state import \
+    get_data_parallel_world_size
+from mindspore.communication.management import get_group_size, get_rank
 from safetensors import safe_open
-from mindspore.communication.management import get_rank, get_group_size
-from mindformers.experimental.infer.core.utils import get_tp_world_size, get_moe_tp_world_size, get_moe_ep_world_size
-from mindformers.experimental.parallel_core.pynative.parallel_state import get_data_parallel_world_size
 
 
 class EPMethod(Enum):
@@ -86,7 +89,7 @@ class BaseWeightProcessor:
         sf_file = self.get_file_handles(filename)
         qint4 = False
         if sf_file.metadata(
-        ) is not None and hf_param_name in sf_file.metadata().keys():
+        ) is not None and hf_param_name in sf_file.metadata():
             qint4 = True
 
         np_data = sf_file.get_tensor(hf_param_name)
@@ -102,7 +105,7 @@ class BaseWeightProcessor:
         sf_file = self.get_file_handles(filename)
         qint4 = False
         if sf_file.metadata(
-        ) is not None and hf_param_name in sf_file.metadata().keys():
+        ) is not None and hf_param_name in sf_file.metadata():
             qint4 = True
 
         np_data = sf_file.get_slice(hf_param_name)
@@ -137,7 +140,7 @@ class BaseWeightProcessor:
         sf_file = self.get_file_handles(filename)
         qint4 = False
         if sf_file.metadata(
-        ) is not None and hf_param_name in sf_file.metadata().keys():
+        ) is not None and hf_param_name in sf_file.metadata():
             qint4 = True
 
         np_data = sf_file.get_slice(hf_param_name)
@@ -172,7 +175,7 @@ class BaseWeightProcessor:
         sf_file = self.get_file_handles(filename)
         qint4 = False
         if sf_file.metadata(
-        ) is not None and hf_param_name in sf_file.metadata().keys():
+        ) is not None and hf_param_name in sf_file.metadata():
             qint4 = True
 
         np_data = sf_file.get_slice(hf_param_name)
@@ -205,7 +208,7 @@ class BaseWeightProcessor:
         sf_file = self.get_file_handles(filename)
         qint4 = False
         if sf_file.metadata(
-        ) is not None and hf_param_name in sf_file.metadata().keys():
+        ) is not None and hf_param_name in sf_file.metadata():
             qint4 = True
         if not split_tp and not split_ep:
             np_data = sf_file.get_tensor(hf_param_name)
@@ -248,7 +251,7 @@ class BaseWeightProcessor:
         sf_file = self.get_file_handles(filename)
         qint4 = False
         if sf_file.metadata(
-        ) is not None and hf_param_name in sf_file.metadata().keys():
+        ) is not None and hf_param_name in sf_file.metadata():
             qint4 = True
         if not split_tp and not split_ep:
             np_data = sf_file.get_tensor(hf_param_name)

@@ -12,20 +12,23 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+# isort: skip_file
 """
 transform huggingface model to mindspore safetensor.
 """
-import os
-import json
 import gc
-import numpy as np
-from tqdm import tqdm
-from safetensors import safe_open
-import mindspore as ms
-from mindspore.communication.management import get_rank
+import json
+import os
 
-from vllm_mindspore.model_executor.models.mf_models.weight_processor import BaseWeightProcessor, EPMethod
+import mindspore as ms
+import numpy as np
+from mindspore.communication.management import get_rank
+from safetensors import safe_open
+from tqdm import tqdm
 from vllm.logger import init_logger
+
+from vllm_mindspore.model_executor.models.mf_models.weight_processor import \
+    BaseWeightProcessor
 
 logger = init_logger(__name__)
 
@@ -276,7 +279,7 @@ class Qwen2WeightProcessor(BaseWeightProcessor):
 
         hf_weight_map = {}
         if os.path.exists(param_json_path):
-            with open(param_json_path, "r") as fp:
+            with open(param_json_path) as fp:
                 hf_weight_map = json.load(fp)['weight_map']
         else:
             # only one safetensor, create a hf_weight_map
@@ -298,7 +301,7 @@ class Qwen2WeightProcessor(BaseWeightProcessor):
 
         param_not_load, ckpt_not_load = ms.load_param_into_net(
             self.network, self.parameter_dict)
-        logger.info("param_not_load: %s, ckpt_not_load: %s" %
-                    (str(param_not_load), str(ckpt_not_load)))
+        logger.info("param_not_load: %s, ckpt_not_load: %s", param_not_load,
+                    ckpt_not_load)
         del self.parameter_dict
         gc.collect()
