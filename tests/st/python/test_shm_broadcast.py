@@ -1,3 +1,4 @@
+# type: ignore
 #!/usr/bin/env python3
 # encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
@@ -16,6 +17,9 @@
 # limitations under the License.
 # ============================================================================
 """test cpu communicator and share memory"""
+
+# isort:skip_file
+
 import pytest
 import multiprocessing
 import random
@@ -48,7 +52,9 @@ def distributed_run(fn, world_size):
     distributed_init_method = get_distributed_init_method("127.0.0.1", port)
 
     for i in range(number_of_processes):
-        p = multiprocessing.Process(target=fn, args=(distributed_init_method, i, world_size))
+        p = multiprocessing.Process(target=fn,
+                                    args=(distributed_init_method, i,
+                                          world_size))
         processes.append(p)
         p.start()
 
@@ -88,7 +94,7 @@ def worker_fn():
         dist.broadcast_object_list(recv, src=0)
         ip, port = recv
 
-    stateless_pg = dist.new_group([0,1,2,3], backend="gloo")
+    stateless_pg = dist.new_group([0, 1, 2, 3], backend="gloo")
 
     for pg in [dist.group.WORLD, stateless_pg]:
 

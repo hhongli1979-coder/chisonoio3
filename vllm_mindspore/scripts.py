@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -46,7 +45,7 @@ def env_setup(target_env_dict=None):
 
     for key, value in target_env_dict.items():
         if key not in os.environ:
-            logger.debug('Setting %s to "%s"' % (key, value))
+            logger.debug('Setting %s to "%s"', key, value)
             os.environ[key] = value
 
 

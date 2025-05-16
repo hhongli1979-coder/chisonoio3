@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -15,39 +14,33 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-
 """A layer that samples the next tokens from the model's outputs."""
 import itertools
 import warnings
-import mindspore as ms
-import numpy as np
 from dataclasses import dataclass
 from importlib.util import find_spec
 from math import inf
 from typing import Dict, Iterator, List, Optional, Tuple, Union
 
+import mindspore as ms
 import msgspec
 import torch
 import torch.nn as nn
-
 import vllm.envs as envs
 from vllm.sampling_params import SamplingType
 from vllm.sequence import (VLLM_INVALID_TOKEN_ID,
                            CompletionSequenceGroupOutput, Logprob,
                            PromptLogprobs, SampleLogprobs, SequenceOutput)
 from vllm.spec_decode.metrics import SpecDecodeWorkerMetrics
+
 from vllm_mindspore.model_executor.layers.utils import apply_penalties
 from vllm_mindspore.model_executor.sampling_metadata import (
-    SamplingMetadata,
-    SamplingTensors,
-    SequenceGroupToSample,
-)
+    SamplingMetadata, SamplingTensors, SequenceGroupToSample)
 
 if envs.VLLM_USE_FLASHINFER_SAMPLER and find_spec("flashinfer"):
-    raise RuntimeError("Donot support for mindspore now.")
+    raise RuntimeError("Do not support for mindspore now.")
 else:
     flashinfer_top_k_top_p_sampling = None
-
 
 
 def get_sampler() -> torch.nn.Module:
@@ -618,12 +611,13 @@ def _multinomial(
             seq_ids = seq_group.seq_ids
             stride = len(seq_ids) * num_samples
             assert seq_group.generator is not None
-            q[sample_idx : sample_idx +
+            q[sample_idx:sample_idx +
               stride].exponential_(generator=seq_group.generator)
             sample_idx += stride
     return probs.div_(q).argmax(dim=1).view(-1, num_samples)
 
 
+# mypy: disable-error-code=name-defined
 def _top_k_top_p_multinomial_with_flashinfer(
         probs: torch.Tensor, top_ks: torch.Tensor, top_ps: torch.Tensor,
         num_samples: int, seq_groups: Optional[List[SequenceGroupToSample]]):
@@ -646,7 +640,7 @@ def _top_k_top_p_multinomial_with_flashinfer(
             uniform_samples[:, sample_idx:sample_idx +
                             stride].uniform_(generator=seq_group.generator)
             sample_idx += stride
-    batch_next_token_ids, success = flashinfer_top_k_top_p_sampling(
+    batch_next_token_ids, success = flashinfer_top_k_top_p_sampling(  # type: ignore[misc]
         probs,
         uniform_samples,
         top_ks,
@@ -655,9 +649,11 @@ def _top_k_top_p_multinomial_with_flashinfer(
     if not success.all():
         warnings.warn("FlashInfer rejection sampling failed, fallback.",
                       stacklevel=1)
-        probs = flashinfer.sampling.top_k_renorm_prob(probs, top_ks)
-        probs = flashinfer.sampling.top_p_renorm_prob(probs, top_ps)
-        batch_next_token_ids = flashinfer.sampling.sampling_from_probs(
+        probs = flashinfer.sampling.top_k_renorm_prob(  # noqa: F821
+            probs, top_ks)
+        probs = flashinfer.sampling.top_p_renorm_prob(  # noqa: F821
+            probs, top_ps)
+        batch_next_token_ids = flashinfer.sampling.sampling_from_probs(  # noqa: F821
             probs, uniform_samples[0])
     return batch_next_token_ids.view(-1, num_samples)
 
@@ -1299,4 +1295,3 @@ def _get_next_prompt_tokens(seq_group: SequenceGroupToSample) -> List[int]:
     next_prompt_tokens = prompt_tokens[
         next_token_index_start:next_token_index_end]
     return next_prompt_tokens
-

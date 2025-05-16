@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -35,9 +34,9 @@ class MsAttentionState(AttentionState):
     def begin_forward(self, model_input) -> None:
         return
 
-    def get_graph_input_buffers(
-        self, attn_metadata, is_encoder_decoder_model: bool = False
-    ):
+    def get_graph_input_buffers(self,
+                                attn_metadata,
+                                is_encoder_decoder_model: bool = False):
         """Get attention-specific input buffers for CUDA graph capture."""
         ...
 
@@ -47,13 +46,16 @@ class MsAttentionState(AttentionState):
         yield
 
     def graph_capture_get_metadata_for_batch(
-        self, batch_size: int, is_encoder_decoder_model: bool = False
-    ): ...
+            self, batch_size: int, is_encoder_decoder_model: bool = False):
+        ...
 
-    def graph_clone(self, batch_size: int): ...
+    def graph_clone(self, batch_size: int):
+        ...
 
     def prepare_graph_input_buffers(
-        self, input_buffers, attn_metadata, is_encoder_decoder_model: bool = False
-    ) -> None:
+            self,
+            input_buffers,
+            attn_metadata,
+            is_encoder_decoder_model: bool = False) -> None:
         """In-place modify input buffers dict for CUDA graph replay."""
         ...
