@@ -20,7 +20,6 @@ import numpy as np
 
 import mindspore as ms
 from mindspore import Tensor, JitConfig, Model, Parameter, Tensor, mint, nn, jit, ops
-from mindspore.common import dtype as mstype
 
 class LowerTriangularMask:
     r"""
@@ -42,33 +41,6 @@ class LowerTriangularMask:
 
         self.gather = ms.ops.Gather()
 
-    def gen_attention_mask(self, is_prefill, position_ids, query_lens):
-        if is_prefill:
-            attention_mask = self.prefill_mask
-        else:
-            if max(query_lens) > 1:
-                attention_mask = self.gather(self.decode_mask, position_ids, 0)
-            else:
-                attention_mask = self.hard_mask
-        return attention_mask
-
-class LowerMask:
-    r"""
-        Provide Infer model attention mask.
-        Args:
-            model_config (Config): The config of Infer model.
-
-        """
-
-    def __init__(self, vllm_config):
-        seq_length = vllm_config.model_config.max_model_len
-        self.prefill_mask = mint.triu(mint.ones(size=(128, 128), dtype=mstype.bfloat16), 1)
-        self.hard_mask = ops.ones((1, 1), dtype=vllm_config.model_config.dtype)
-
-        self.decode_mask = Tensor(np.triu(np.ones(shape=(seq_length, seq_length), dtype=np.float16), k=1),
-                                  dtype=vllm_config.model_config.dtype)
-
-        self.gather = ms.ops.Gather()
     def gen_attention_mask(self, is_prefill, position_ids, query_lens):
         if is_prefill:
             attention_mask = self.prefill_mask

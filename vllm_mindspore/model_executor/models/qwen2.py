@@ -15,7 +15,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-from typing import TYPE_CHECKING, Dict, Optional, Set, Tuple, Union, Iterable, List
+from typing import TYPE_CHECKING, Dict, List, Optional, Set, Tuple, Union, Iterable
 
 if TYPE_CHECKING:
     from transformers import Qwen2Config
@@ -24,8 +24,9 @@ else:
 
 import numpy as np
 
-from mindspore import Parameter, Tensor, mint, nn, jit, ops
+from mindspore import Parameter, Tensor, mint, nn, jit, ops, mutable
 from mindspore.common import dtype as mstype
+
 
 from vllm_mindspore.attention import Attention
 
@@ -47,6 +48,9 @@ from vllm_mindspore.model_executor.models.utils import (
     maybe_prefix)
 from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
 from vllm_mindspore.model_executor.models.model_base import MsModelBase, Fake_Attention, Fake_Attention_V1
+from vllm_mindspore.model_executor.models.attention_mask import LowerTriangularMask
+from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
+
 
 from vllm.config import CacheConfig, VllmConfig
 import vllm.envs as envs
@@ -57,7 +61,6 @@ from vllm.attention.backends.abstract import AttentionType
 from vllm.distributed import get_pp_group, get_tensor_model_parallel_world_size
 from vllm.forward_context import ForwardContext, get_forward_context
 from vllm_mindspore.v1.attention.backends.flash_attn import FlashAttentionMetadata
-from vllm_mindspore.model_executor.models.mf_models.attention_mask import LowerMask
 import mindspore as ms
 
 class Qwen2MLP(nn.Cell):
@@ -66,7 +69,7 @@ class Qwen2MLP(nn.Cell):
         hidden_size: int,
         intermediate_size: int,
         hidden_act: str,
-        quant_config: Optional[QuantizationConfig] = None,
+        quant_config=None,
         bias: bool = False,
         prefix: str = "",
     ) -> None:
@@ -183,16 +186,16 @@ class Qwen2Attention(nn.Cell):
         value_cache: Tensor,
         is_prefill: bool,
         slot_mapping: Tensor,
-        batch_valid_length: Tuple[int],
+        attn_mask: Tensor,
+        batch_valid_length: Tensor,
         q_seq_lens: Tensor,
         block_tables: Tensor,
-        attention_mask: Tensor,
     ) -> Tensor:
         qkv, _ = self.qkv_proj(hidden_states)
         q, k, v = mint.split(qkv, (self.q_size, self.kv_size, self.kv_size), -1)
-        q, k = self.rotary_emb(positions, q, k, q_seq_lens, is_prefill)
-        attn_output = self.attn(q, k, v, key_cache, value_cache, is_prefill, slot_mapping, batch_valid_length,
-                                q_seq_lens, block_tables, attention_mask)
+        q, k = self.rotary_emb(positions, q, k, batch_valid_length, is_prefill)
+        attn_output = self.attn(q, k, v, key_cache, value_cache, is_prefill, slot_mapping, attn_mask,
+                                batch_valid_length, q_seq_lens, block_tables)
         output, _ = self.o_proj(attn_output)
         return output
 
@@ -256,11 +259,11 @@ class Qwen2DecoderLayer(nn.Cell):
         value_cache: Tensor,
         is_prefill: bool,
         slot_mapping: Tensor,
-        batch_valid_length: Tuple[int],
+        attn_mask: Tensor,
+        batch_valid_length: Tensor,
         q_seq_lens: Tensor,
         block_tables: Tensor,
         residual: Optional[Tensor],
-        attention_mask: Optional[Tensor]
     ) -> Tuple[Tensor, Tensor]:
         # Self Attention
         if residual is None:
@@ -275,10 +278,10 @@ class Qwen2DecoderLayer(nn.Cell):
             value_cache,
             is_prefill,
             slot_mapping,
+            attn_mask,
             batch_valid_length,
             q_seq_lens,
-            block_tables,
-            attention_mask
+            block_tables
         )
 
         # Fully Connected
@@ -342,12 +345,12 @@ class Qwen2Model(nn.Cell):
         value_caches: List[Tensor],
         is_prefill: bool,
         slot_mapping: Tensor,
+        attn_mask: Tensor,
         batch_valid_length: Tensor,
         q_seq_lens: Tensor,
         block_tables: Tensor,
         intermediate_tensors: Optional[IntermediateTensors] = None,
         inputs_embeds: Optional[Tensor] = None,
-        attention_mask: Optional[Tensor] = None,
     ) -> Union[Tensor, IntermediateTensors]:
         if get_pp_group().is_first_rank:
             if inputs_embeds is not None:
@@ -368,11 +371,11 @@ class Qwen2Model(nn.Cell):
                 value_caches[i - self.start_layer],
                 is_prefill,
                 slot_mapping,
+                attn_mask,
                 batch_valid_length,
                 q_seq_lens,
                 block_tables,
-                residual,
-                attention_mask
+                residual
             )
         if not get_pp_group().is_last_rank:
             return IntermediateTensors({
@@ -446,6 +449,16 @@ class Qwen2ForCausalLM(MsModelBase):
         ],
     }
 
+    # LoRA specific attributes
+    supported_lora_modules = [
+        "qkv_proj",
+        "o_proj",
+        "gate_up_proj",
+        "down_proj",
+    ]
+    embedding_modules = {}
+    embedding_padding_modules = []
+
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
         super().__init__(vllm_config=vllm_config, prefix=prefix)
         config = vllm_config.model_config.hf_config
@@ -478,6 +491,9 @@ class Qwen2ForCausalLM(MsModelBase):
         self.set_modules({"model": self.model, "lm_head": self.lm_head})
 
         self.prefill = True
+        self.mstype = STR_DTYPE_TO_MS_DTYPE.get(self.model_config.dtype, self.model_config.dtype)
+        self.casual_mask = LowerTriangularMask(dtype=self.mstype,
+                                               max_model_len=self.model_config.max_model_len)
         self.set_model_inputs(self.prefill)
         if envs.VLLM_USE_V1:
             self.kv_caches = [Fake_Attention_V1() for i in range(config.num_hidden_layers)]
@@ -489,10 +505,48 @@ class Qwen2ForCausalLM(MsModelBase):
             raise ValueError(f"Duplicate layer name: {prefix}")
         for i in range(config.num_hidden_layers):
             compilation_config.static_forward_context[str(i)] = self.kv_caches[i]
-        self.casual_mask = LowerMask(vllm_config)
 
-    def get_input_embeddings(self, input_ids: Tensor) -> Tensor:
-        return self.model.get_input_embeddings(input_ids)
+    def set_model_inputs(self, is_prefill):
+        dyn_input_ids = Tensor(shape=[None, None], dtype=mstype.int64)
+        dyn_position_ids = Tensor(shape=[None], dtype=mstype.int64)
+
+        block_size = self.cache_config.block_size
+        num_kv_heads = self.model_config.get_num_kv_heads(self.parallel_config)
+        head_size = self.model_config.get_head_size()
+        kv_cache_shape = (None, block_size, num_kv_heads, head_size)
+
+        kv_cache_dtype = self.model_config.dtype if self.cache_config.cache_dtype == "auto" \
+            else self.cache_config.cache_dtype
+        kv_cache_dtype = STR_DTYPE_TO_MS_DTYPE[kv_cache_dtype]
+
+        num_layers = self.model_config.get_num_layers(self.parallel_config)
+
+        dyn_key_cache = Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype)
+        dyn_value_cache = Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype)
+        dyn_key_caches = mutable([dyn_key_cache for _ in range(num_layers)])
+        dyn_value_caches = mutable([dyn_value_cache for _ in range(num_layers)])
+
+        dyn_slot_mapping = Tensor(shape=[None, ], dtype=mstype.int32)
+        dynamic_attention_mask = Tensor(shape=[None, None], dtype=self.mstype)
+        dyn_batch_valid_length = Tensor(shape=[None,], dtype=mstype.int32)
+        dyn_q_seq_lens = Tensor(shape=[None, ], dtype=mstype.int32)
+        dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
+        dyn_intermediate_tensors = None
+        dyn_inputs_embeds = None
+        self.model.set_inputs(
+            dyn_input_ids,
+            dyn_position_ids,
+            dyn_key_caches,
+            dyn_value_caches,
+            is_prefill,
+            dyn_slot_mapping,
+            dynamic_attention_mask,
+            dyn_batch_valid_length,
+            dyn_q_seq_lens,
+            dyn_block_tables,
+            dyn_intermediate_tensors,
+            dyn_inputs_embeds
+        )
 
     def forward(
         self,
@@ -527,7 +581,7 @@ class Qwen2ForCausalLM(MsModelBase):
             q_seq_lens = Tensor.from_numpy(np.array(attn_metadata.query_lens, dtype=np.int32))
             block_tables = attn_metadata.block_tables
             position_ids = ms.Tensor(positions, dtype=ms.int32)
-            attention_mask = self.casual_mask.gen_attention_mask(is_prefill, position_ids, query_lens)
+            attn_mask = self.casual_mask.gen_attention_mask(is_prefill, position_ids, query_lens)
         else:
             if attn_metadata.max_context_lens == 0:
                 is_prefill = True
@@ -538,7 +592,7 @@ class Qwen2ForCausalLM(MsModelBase):
             q_seq_lens = attn_metadata.q_seq_lens
             block_tables = attn_metadata.block_tables
             query_lens_np = attn_metadata.q_seq_lens_np
-            attention_mask = self.casual_mask.gen_attention_mask(is_prefill, positions, query_lens_np)
+            attn_mask = self.casual_mask.gen_attention_mask(is_prefill, positions, query_lens_np)
             positions = positions.to(ms.int64)
         if is_prefill:
             input_ids = ops.expand_dims(input_ids, 0)
@@ -556,17 +610,16 @@ class Qwen2ForCausalLM(MsModelBase):
                                   value_cache,
                                   is_prefill,
                                   slot_mapping,
+                                  attn_mask,
                                   batch_valid_length,
                                   q_seq_lens,
                                   block_tables,
                                   intermediate_tensors,
-                                  inputs_embeds,
-                                  attention_mask)
+                                  inputs_embeds)
         if is_prefill:
             model_output = ops.squeeze(model_output, 0)
         else:
             model_output = ops.squeeze(model_output, 1)
-
         return model_output
 
     def _dummy_attention_metadata(self, input_ids: Tensor, positions: Tensor) -> FlashAttentionMetadata:
