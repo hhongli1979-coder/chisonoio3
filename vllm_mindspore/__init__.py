@@ -178,6 +178,13 @@ from vllm_mindspore.distributed.parallel_state import (
 vllm.distributed.parallel_state.init_model_parallel_group = init_model_parallel_group
 vllm.distributed.parallel_state.GroupCoordinator.__init__ = init_group_coordinator
 
+from vllm.distributed.kv_transfer.kv_connector.factory import KVConnectorFactory
+
+KVConnectorFactory.register_connector(
+    "DLLMDsConnector",
+    "dllm.dkvc.v1.dllm_ds_connector",
+    "DLLMDsConnector")
+
 from vllm_mindspore.executor.multiproc_worker_utils import (
     get_mp_context as ms_get_mp_context,
 )

@@ -2,6 +2,7 @@
 """A GPU worker class"""
 
 import gc
+import imoportlib
 import torch
 from vllm.logger import init_logger
 from vllm.distributed.parallel_state import get_pp_group
@@ -31,9 +32,16 @@ def init_device(self):
     self.init_gpu_memory = torch.cuda.mem_get_info()[0]
 
     # Initialize the distributed environment.
-    init_worker_distributed_environment(self.parallel_config, self.rank,
-                                        self.distributed_init_method,
-                                        self.local_rank)
+    if importlib.util.find_spec("vllm.distributed.kv_transfer.kv_transfer_state") is not None:
+        # not None -> Module found: DLLM patch applied
+        init_worker_distributed_environment(config, self.rank,
+                                            self.distributed_init_method,
+                                            self.local_rank)
+    else:   
+        # None -> Module not found: Patch not applied
+        init_worker_distributed_environment(self.parallel_config, self.rank,
+                                            self.distributed_init_method,
+                                            self.local_rank)
 
     # Set random seed.
     set_random_seed(self.model_config.seed)
