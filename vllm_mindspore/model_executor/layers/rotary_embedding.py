@@ -157,7 +157,6 @@ class InferRotaryEmbedding(CustomOp):
         self.freqs_sin = Tensor(freqs_sin, dtype=dtype)
         self.rotary_embedding_op = ops.ApplyRotaryPosEmb(2)
         self.gather = ops.Gather()
-
     def forward_native(
         self,
         positions: Tensor,
