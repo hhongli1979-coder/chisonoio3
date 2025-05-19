@@ -19,8 +19,7 @@ infer attention mask.
 import numpy as np
 
 import mindspore as ms
-from mindspore import Tensor, JitConfig, Model
-
+from mindspore import Tensor, JitConfig, Model, Parameter, Tensor, mint, nn, jit, ops
 
 class LowerTriangularMask:
     r"""
