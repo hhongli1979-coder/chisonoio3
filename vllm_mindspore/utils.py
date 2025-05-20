@@ -147,17 +147,6 @@ STR_DTYPE_TO_TENSOR_DTYPE = {
     "fp8_e5m2": torch.uint8,
 }
 
-STR_DTYPE_TO_MS_DTYPE = {
-    "half": mstype.float16,
-    "float16": mstype.float16,
-    "bfloat16": mstype.bfloat16,
-    "float": mstype.float32,
-    "fp8": mstype.uint8,
-    "fp8_e4m3": mstype.uint8,
-    "fp8_e5m2": mstype.uint8,
-}
-
-
 def get_dtype_size(dtype: torch.dtype) -> int:
     """Get the size of the data type in bytes."""
     if isinstance(dtype, str):

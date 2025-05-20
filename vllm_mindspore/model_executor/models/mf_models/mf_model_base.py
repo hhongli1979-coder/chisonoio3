@@ -112,6 +112,8 @@ class MfModelBase(MsModelBase):
         block_tables = ms.Tensor([[0]], dtype=ms.int32)
         slot_mapping = [-1 for _ in range(input_len)]
         slot_mapping = ms.Tensor(slot_mapping, dtype=ms.int32)
+
+        context_lens=ms.Tensor([0], dtype=ms.int32)
         return FlashAttentionMetadata(
             max_seq_len=max_seq_len,
             seq_lens=seq_lengths,
@@ -120,7 +122,7 @@ class MfModelBase(MsModelBase):
             slot_mapping=slot_mapping,
             q_seq_lens=q_seq_lens,
             q_seq_lens_np=q_seq_lens_np,
-            context_lens=0,
+            context_lens=context_lens,
             # To enforce prefill and decode are both complied in warmup process.
             # So set max_context_lens to 0 for prefill and 1 for decode.
             max_context_lens=0 if not self.set_flags else 1,
@@ -130,16 +132,6 @@ class MfModelBase(MsModelBase):
     def prepare_inputs(self, input_ids, positions, attn_metadata):
         key_cache, value_cache = self.get_kvcache()
         if not envs.VLLM_USE_V1:
-            seq_lens = attn_metadata.seq_lens
-            max_query_len = attn_metadata.max_query_len
-            # When Mutli-Step is enabled with Chunked-Prefill, prefills and
-            # decodes are scheduled together. In the first step, all the
-            # prefills turn into decodes and max_query_len will be 1.
-            if self.is_multi_step_chunked_prefill and max_query_len == 1:
-                query_lens = [1] * len(seq_lens)
-            else:
-                query_lens = attn_metadata.query_lens
-
             seq_lens = attn_metadata.seq_lens
             max_query_len = attn_metadata.max_query_len
             # When Mutli-Step is enabled with Chunked-Prefill, prefills and

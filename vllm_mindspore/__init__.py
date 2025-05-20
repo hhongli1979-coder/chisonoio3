@@ -89,7 +89,6 @@ from vllm_mindspore.model_executor.models.registry import (
     _SUBPROCESS_COMMAND,
 )
 
-
 vllm.config.ModelRegistry = MindSporeModelRegistry
 
 import vllm.model_executor
@@ -202,7 +201,6 @@ import vllm.engine.async_llm_engine
 vllm.engine.llm_engine.initialize_ray_cluster = initialize_ray_cluster
 vllm.engine.async_llm_engine.initialize_ray_cluster = initialize_ray_cluster
 
-
 from .config import _verify_quantization, _verify_args, vllm_config_post_init, model_post_init, \
     _get_and_verify_dtype, stateless_init_dp_group, has_unfinished_dp
 
@@ -282,7 +280,6 @@ from vllm_mindspore.v1.worker.gpu_worker import init_device
 Worker.__init__ = wrapper_worker_init(Worker.__init__)
 Worker.init_device = wrapper_worker_init_device(init_device)
 
-
 import vllm.v1.utils
 from vllm_mindspore.v1.utils import copy_slice
 vllm.v1.utils.copy_slice = copy_slice
@@ -299,7 +296,6 @@ vllm.v1.sample.ops.penalties.apply_penalties = apply_penalties
 
 from vllm_mindspore.v1.sample.ops.topk_topp_sampler import apply_top_k_top_p, random_sample, \
     apply_top_k_only, topk_topp_sampler_forward_native
-
 import vllm.v1.sample.ops.topk_topp_sampler
 from vllm.v1.sample.ops.topk_topp_sampler import TopKTopPSampler
 TopKTopPSampler.forward_native = topk_topp_sampler_forward_native
