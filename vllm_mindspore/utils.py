@@ -20,6 +20,7 @@ import contextlib
 import gc
 import os
 import sys
+from enum import Enum
 from typing import (
     TYPE_CHECKING,
     Callable,
@@ -157,6 +158,11 @@ STR_DTYPE_TO_MS_DTYPE = {
     "fp8_e5m2": mstype.uint8,
 }
 
+class vllmModelBackendEnum(str, Enum):
+    """Define the variable Enum of vLLM_MODEL_BACKEND"""
+    MF = 'MindFormers'
+    MF_MCORE = 'MindFormersMCore'
+
 
 def get_dtype_size(dtype: torch.dtype) -> int:
     """Get the size of the data type in bytes."""
@@ -207,11 +213,25 @@ def ascend_is_initialized():
 
 
 def is_mindformers_model_backend():
-    return (
-        os.getenv("vLLM_MODEL_BACKEND")
-        and os.environ["vLLM_MODEL_BACKEND"] == "MindFormers"
-    )
+    vllm_model_backend = os.getenv("vLLM_MODEL_BACKEND")
+    if vllm_model_backend:
+        try:
+            vllmModelBackendEnum(vllm_model_backend)
+        except ValueError as exc:
+            allowed_values = [member.value for member in vllmModelBackendEnum]
+            raise ValueError(
+                f"Illegal value of vLLM_MODEL_BACKEND '{vllm_model_backend}',"
+                f" allowed_values: {', '.join(allowed_values)}"
+            ) from exc
+        finally:
+            return vllm_model_backend in (
+                vllmModelBackendEnum.MF, vllmModelBackendEnum.MF_MCORE
+                )
+    return False
 
+def is_mcore_model():
+    vllm_model_backend = os.getenv("vLLM_MODEL_BACKEND")
+    return vllm_model_backend == vllmModelBackendEnum.MF_MCORE
 
 def check_ready():
     import vllm.envs as envs
@@ -232,7 +252,9 @@ def check_ready():
 
     if is_mindformers_model_backend():
         logger.info("Run with Mindformers backend!")
-        necessary_envs = ("MINDFORMERS_MODEL_CONFIG", )
+        necessary_envs = ()
+        if os.getenv("vLLM_MODEL_BACKEND") == vllmModelBackendEnum.MF:
+            necessary_envs = ("MINDFORMERS_MODEL_CONFIG", )
         lost_envs = [env_item for env_item in necessary_envs if not os.getenv(env_item)]
 
         if lost_envs:

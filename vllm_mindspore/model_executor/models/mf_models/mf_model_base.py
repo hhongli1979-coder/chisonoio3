@@ -17,31 +17,32 @@
 # ============================================================================
 
 import os
-from typing import Iterable, Optional, Set, Tuple, Union
 from abc import abstractmethod
-import numpy as np
+from typing import Iterable, Optional, Set, Tuple, Union
 
+import mindspore as ms
+import numpy as np
+from mindformers.core.context import build_mf_context
+from mindformers.core.parallel_config import build_parallel_config
+from mindformers.tools.register.config import MindFormerConfig
+from mindformers.tools.utils import is_pynative
+from mindspore import Tensor, ops
+from mindspore.common.api import _pynative_executor
+from vllm import envs
 from vllm.config import VllmConfig
+from vllm.distributed import get_tensor_model_parallel_world_size
+from vllm.forward_context import get_forward_context
+from vllm.logger import init_logger
 from vllm.model_executor.layers.sampler import SamplerOutput
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.sequence import IntermediateTensors
-from vllm.distributed import get_tensor_model_parallel_world_size
-from vllm.logger import init_logger
-from vllm.forward_context import get_forward_context
-import vllm.envs as envs
 
-import mindspore as ms
-from mindspore import Tensor
-from mindspore.common.api import _pynative_executor
-
-from mindformers.tools.register.config import MindFormerConfig
-from mindformers.core.context import build_mf_context
-from mindformers.core.parallel_config import build_parallel_config
-from mindspore.common.api import _pynative_executor
-from mindformers.tools.utils import is_pynative
-from vllm_mindspore.model_executor.models.model_base import MsModelBase
 from vllm_mindspore.model_executor.models.attention_mask import LowerTriangularMask
+from vllm_mindspore.model_executor.models.mf_models.mcore.config import gen_mf_config
+from vllm_mindspore.model_executor.models.model_base import MsModelBase
+from vllm_mindspore.utils import is_mcore_model
 from vllm_mindspore.v1.attention.backends.flash_attn import FlashAttentionMetadata
+
 
 try:
     # Need to apply dllm pd patch on vllm to use pd disagg related functions
@@ -54,23 +55,33 @@ except:
 
 logger = init_logger(__name__)
 
+
 class MfModelBase(MsModelBase):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
         super(MfModelBase, self).__init__(
             vllm_config=vllm_config, prefix=prefix
         )
-
+        self.vllm_config = vllm_config
         self.kv_transfer_config = vllm_config.kv_transfer_config
-        self.mf_config = MindFormerConfig(os.getenv("MINDFORMERS_MODEL_CONFIG"))
+        self.set_flags = False
+
+        if is_mcore_model():
+            mf_config = gen_mf_config(vllm_config)
+            mf_config.load_checkpoint = self.get_model_path()
+            self.mf_config = mf_config
+        else:
+            self.mf_config = MindFormerConfig(os.getenv("MINDFORMERS_MODEL_CONFIG"))
+            self.mf_config.model.model_config.parallel_config = (
+                self.mf_config.parallel_config
+            )
+            self.mf_config.model.model_config.parallel_config.model_parallel = (
+                get_tensor_model_parallel_world_size()
+            )
+            self.mf_config.model.model_config.parallel_config.pipeline_stage = 1
+
         build_mf_context(self.mf_config)
         build_parallel_config(self.mf_config)
-        self.mf_config.model.model_config.parallel_config = (
-            self.mf_config.parallel_config
-        )
-        self.mf_config.model.model_config.parallel_config.model_parallel = (
-            get_tensor_model_parallel_world_size()
-        )
-        self.mf_config.model.model_config.parallel_config.pipeline_stage = 1
+
         self._generate_model_config()
 
         self.casual_mask = LowerTriangularMask(dtype=self.mf_model_config.compute_dtype,
@@ -80,6 +91,7 @@ class MfModelBase(MsModelBase):
         affinity_config = self.mf_config.get('context', {}).get('affinity_cpu_list', {})
         if isinstance(affinity_config, dict):
             ms.runtime.set_cpu_affinity(True, affinity_config)
+        self.cast = ops.Cast()
 
     @abstractmethod
     def _generate_model_config(self):
@@ -121,7 +133,7 @@ class MfModelBase(MsModelBase):
             slot_mapping=slot_mapping,
             q_seq_lens=q_seq_lens,
             q_seq_lens_np=q_seq_lens_np,
-            context_lens=0,
+            context_lens=ms.Tensor([0], dtype=ms.int32),
             # To enforce prefill and decode are both complied in warmup process.
             # So set max_context_lens to 0 for prefill and 1 for decode.
             max_context_lens=0 if not self.set_flags else 1,
@@ -168,11 +180,15 @@ class MfModelBase(MsModelBase):
             model_inputs["batch_valid_length"] = ms.from_numpy(seq_lens_np)
             model_inputs["block_tables"] = attn_metadata.block_tables
             model_inputs["slot_mapping"] = attn_metadata.slot_mapping
-            model_inputs["position_ids"] = position_ids
             model_inputs["q_seq_lens"] = q_seq_lens
             model_inputs["attention_mask"] = attention_mask
             model_inputs["key_cache"] = key_cache
             model_inputs["value_cache"] = value_cache
+            if is_mcore_model():
+                model_inputs["positions"] = position_ids
+                model_inputs["context_lens_tensor"] = ms.from_numpy(kv_cache_lens)  
+            else:
+                model_inputs["position_ids"] = position_ids
         else:
             if attn_metadata.max_context_lens == 0:
                 is_prefill = True
@@ -186,12 +202,16 @@ class MfModelBase(MsModelBase):
             model_inputs["input_ids"] = input_ids.astype(ms.int32)
             model_inputs["batch_valid_length"] = ms.from_numpy(attn_metadata.seq_lens_np)
             model_inputs["block_tables"] = attn_metadata.block_tables
-            model_inputs["slot_mapping"] = attn_metadata.slot_mapping
-            model_inputs["position_ids"] = positions.to(ms.int32)
+            model_inputs["slot_mapping"] = attn_metadata.slot_mapping														 
             model_inputs["q_seq_lens"] = q_seq_lens
             model_inputs["attention_mask"] = attention_mask
             model_inputs["key_cache"] = key_cache
             model_inputs["value_cache"] = value_cache
+            if is_mcore_model():
+                model_inputs["positions"] = positions.to(ms.int32)
+                model_inputs["context_lens_tensor"] = attn_metadata.context_lens 
+            else:
+                model_inputs["position_ids"] = positions.to(ms.int32)
 
         return model_inputs, is_prefill
 
@@ -233,11 +253,17 @@ class MfModelBase(MsModelBase):
         if is_prefill:
             self.network.phase = "prefill"
             if not self.set_flags or is_pynative():
-                self.network.add_flags_custom(is_first_iteration=True)
+                if is_mcore_model():
+                    self.network.add_flags_custom_mcore(is_prefill=True)
+                else:
+                    self.network.add_flags_custom(is_first_iteration=True)
             hidden_states = self.network(**model_inputs)
             self.network.phase = "increment"
             if not self.set_flags or is_pynative():
-                self.network.add_flags_custom(is_first_iteration=False)
+                if is_mcore_model():
+                    self.network.add_flags_custom_mcore(is_prefill=False)
+                else:
+                    self.network.add_flags_custom(is_first_iteration=False)
                 self.set_flags = True
             if kv_transfer_supported:
                 if is_v1_kv_transfer_group():
@@ -265,6 +291,7 @@ class MfModelBase(MsModelBase):
                 logits = ms.mint.zeros((0, self.mf_model_config.vocab_size),
                                         dtype=self.mf_model_config.compute_dtype)
             else:
+                hidden_states = hidden_states.reshape((-1, hidden_states.shape[-1]))
                 hidden_states = hidden_states.index_select(0, selected_token_indices)
                 logits = self.lm_head(hidden_states)
                 logits = logits.view(-1, logits.shape[-1])

@@ -18,12 +18,12 @@
 
 from typing import List, Tuple
 
+import mindspore as ms
+from mindspore import mint
+
 from vllm.sequence import IntermediateTensors
 
 from vllm_mindspore.utils import get_valid_dtype
-
-import mindspore as ms
-from mindspore import mint
 
 
 class PPMissingLayer(ms.nn.Cell):
