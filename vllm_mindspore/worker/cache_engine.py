@@ -18,16 +18,18 @@
 """CacheEngine class for managing the KV cache."""
 
 import mindspore as ms
-from mindspore import mutable, mint
+from mindspore import mutable, mint, ops
 from typing import List
 from vllm.logger import init_logger
-from vllm_mindspore.utils import MsKVCache, get_valid_dtype
+from vllm_mindspore.utils import MsKVCache, get_valid_dtype, is_310p
 
 logger = init_logger(__name__)
 
 
 def create_block(shape, dtype, name=None, device=None):
     blocks = mint.empty(shape, dtype=dtype, device=device)
+    if is_310p():
+        blocks = ops.auto_generate.format_cast(blocks, 29)
     return blocks
 
 
@@ -39,6 +41,9 @@ def ms_allocate_kv_cache(
     """Allocates KV cache on the specified device."""
     kv_cache_shape = self.attn_backend.get_kv_cache_shape(
         num_blocks, self.block_size, self.num_kv_heads, self.head_size)
+    if is_310p():
+        kv_cache_shape = (kv_cache_shape[0], kv_cache_shape[1],
+                          kv_cache_shape[2], kv_cache_shape[3] * kv_cache_shape[4])
     kv_cache: List[MsKVCache] = []
 
     self.dtype = get_valid_dtype(self.dtype)
