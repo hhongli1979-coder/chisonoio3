@@ -32,6 +32,8 @@ env_vars = {
     "ATB_MATMUL_SHUFFLE_K_ENABLE": "0",
     "ATB_LLM_LCOC_ENABLE": "0"
 }
+
+
 # set env
 env_manager.setup_ai_environment(env_vars)
 import vllm_mindspore
