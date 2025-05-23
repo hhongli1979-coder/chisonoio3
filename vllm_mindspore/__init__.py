@@ -126,7 +126,7 @@ vllm.model_executor.model_loader.loader.safetensors_weights_iterator = (
 )
 
 from vllm_mindspore.worker.worker import _warm_up_model
-from vllm_mindspore.worker.profile import (
+from vllm_mindspore.worker.profile_controller import (
     wrapper_worker_init,
     wrapper_worker_init_device,
 )
@@ -232,6 +232,11 @@ MultiModalKwargs.as_kwargs = as_kwargs
 
 from vllm_mindspore.model_executor.layers.rotary_embedding import InferMRotaryEmbedding
 vllm.model_executor.layers.rotary_embedding.MRotaryEmbedding = InferMRotaryEmbedding
+
+
+# init vllm-mindspore profile controller
+from vllm_mindspore.worker.profile_controller import init_vllm_mindspore_profile_controller
+init_vllm_mindspore_profile_controller()
 
 from .utils import check_ready
 
