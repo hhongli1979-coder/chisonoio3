@@ -25,9 +25,9 @@ import mindspore.mint as mint
 from mindspore import ops, nn, Tensor, mutable
 from mindspore.common.api import _pynative_executor
 
-# import from mindway
-from mindway.transformers.models.qwen2_5_vl.modeling_qwen2_5_vl import Qwen2_5_VLForConditionalGeneration as MindWAY_Qwen2_5_VLForConditionalGeneration
-from mindway.transformers.models.qwen2_5_vl.modeling_qwen2_5_vl import Qwen2_5_VisionTransformerPretrainedModel, Qwen2_5_VLPreTrainedModel
+# import from mindone
+from mindone.transformers.models.qwen2_5_vl.modeling_qwen2_5_vl import Qwen2_5_VLForConditionalGeneration as MindONE_Qwen2_5_VLForConditionalGeneration
+from mindone.transformers.models.qwen2_5_vl.modeling_qwen2_5_vl import Qwen2_5_VisionTransformerPretrainedModel, Qwen2_5_VLPreTrainedModel
 
 # import from vllm
 from vllm.config import VllmConfig
@@ -61,20 +61,20 @@ from vllm_mindspore.model_executor.models.utils import maybe_prefix, merge_multi
 from vllm_mindspore.model_executor.layers.sampler import (SamplerOutput,
                                                           get_sampler)
 from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
-from vllm_mindspore.model_executor.models.mindway_models.qwen2 import Qwen2ForCausalLM as vLLM_Qwen2ForCausalLM
-from vllm_mindspore.model_executor.models.mindway_models.qwen2 import vLLMQwen2Model
+from vllm_mindspore.model_executor.models.mindone_models.qwen2 import Qwen2ForCausalLM as vLLM_Qwen2ForCausalLM
+from vllm_mindspore.model_executor.models.mindone_models.qwen2 import vLLMQwen2Model
 from vllm_mindspore.model_executor.models.model_base import Fake_Attention
-from vllm_mindspore.model_executor.models.mindway_models.qwen2 import MindWAYModelBase
-from vllm_mindspore.model_executor.models.mindway_models.utils import enable_dynamic_shape
+from vllm_mindspore.model_executor.models.mindone_models.qwen2 import MindONEModelBase
+from vllm_mindspore.model_executor.models.mindone_models.utils import enable_dynamic_shape
 
 
 class Qwen2ForCausalLM(vLLM_Qwen2ForCausalLM):
     # rewrite __init__
-    def __init__(self, mindway_model: nn.Cell, vllm_config: VllmConfig, prefix: str = ""):
-        MindWAYModelBase.__init__(self, vllm_config=vllm_config, prefix=prefix)
+    def __init__(self, mindone_model: nn.Cell, vllm_config: VllmConfig, prefix: str = ""):
+        MindONEModelBase.__init__(self, vllm_config=vllm_config, prefix=prefix)
 
         # create model
-        self.model, self.lm_head = mindway_model.model, mindway_model.lm_head
+        self.model, self.lm_head = mindone_model.model, mindone_model.lm_head
 
         config = vllm_config.model_config.hf_config
         quant_config = vllm_config.quant_config
@@ -136,7 +136,7 @@ class Qwen2_5_VLMultiModalProcessor(vLLM_Qwen2_5_VLMultiModalProcessor):
         ]
 
 
-class NEW_MindWAY_Qwen2_5_VLForConditionalGeneration(MindWAY_Qwen2_5_VLForConditionalGeneration):
+class NEW_MindONE_Qwen2_5_VLForConditionalGeneration(MindONE_Qwen2_5_VLForConditionalGeneration):
     # === Multi-Model Model === #
     # replace qwen2 model to vLLM (with PA)
     def __init__(self, config):
@@ -156,7 +156,7 @@ class NEW_MindWAY_Qwen2_5_VLForConditionalGeneration(MindWAY_Qwen2_5_VLForCondit
     Qwen2_5_VLMultiModalProcessor,
     info=Qwen2_5_VLProcessingInfo,
     dummy_inputs=Qwen2_5_VLDummyInputsBuilder)
-class Qwen2_5_VLForConditionalGeneration(MindWAYModelBase, SupportsMultiModal):
+class Qwen2_5_VLForConditionalGeneration(MindONEModelBase, SupportsMultiModal):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
         super().__init__(vllm_config=vllm_config, prefix=prefix)
         config: Qwen2_5_VLConfig = vllm_config.model_config.hf_config
@@ -166,12 +166,12 @@ class Qwen2_5_VLForConditionalGeneration(MindWAYModelBase, SupportsMultiModal):
         self.config = config
         self.multimodal_config = multimodal_config
 
-        mindway_model = NEW_MindWAY_Qwen2_5_VLForConditionalGeneration.from_pretrained(
+        mindone_model = NEW_MindONE_Qwen2_5_VLForConditionalGeneration.from_pretrained(
             vllm_config.model_config.model,
             mindspore_dtype=mindspore.bfloat16)
 
-        self.visual = mindway_model.visual
-        self.language_model = Qwen2ForCausalLM(mindway_model, vllm_config, maybe_prefix(prefix, "language_model"))
+        self.visual = mindone_model.visual
+        self.language_model = Qwen2ForCausalLM(mindone_model, vllm_config, maybe_prefix(prefix, "language_model"))
 
         self.set_modules({"visual": self.visual, "language_model": self.language_model})
         self.prefill = True
