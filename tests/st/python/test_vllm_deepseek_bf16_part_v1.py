@@ -44,7 +44,7 @@ class TestDeepSeek:
 
     @pytest.mark.level0
     @pytest.mark.platform_arm_ascend910b_training
-    @pytest.mark.env_single
+    @pytest.mark.allcards
     def test_deepseek_r1_bf16(self):
         """
         test case deepseek r1 bf16

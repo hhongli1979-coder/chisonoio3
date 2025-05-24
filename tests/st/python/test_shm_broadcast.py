@@ -135,6 +135,6 @@ def worker_fn():
 
 @pytest.mark.level0
 @pytest.mark.platform_arm_ascend910b_training
-@pytest.mark.env_single
+@pytest.mark.allcards
 def test_shm_broadcast():
     distributed_run(worker_fn, 4)
