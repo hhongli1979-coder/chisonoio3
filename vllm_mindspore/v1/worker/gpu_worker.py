@@ -22,6 +22,7 @@ def init_device(self):
         self.device = torch.device(f"cuda:{self.local_rank}")
     else:
         self.device = torch.device(f"cuda:{self.local_rank}")
+    logger.debug(f"self.local_rank: {self.local_rank} / self.device: {self.device}")
     torch.cuda.set_device(self.device)
 
     _check_if_gpu_supports_dtype(self.model_config.dtype)
@@ -31,12 +32,13 @@ def init_device(self):
 
     # Initialize the distributed environment.
     try:
-        # not None -> Module found: DLLM patch applied
+        # if relevant dllm patch applied, we expect no error from below (with `config` as first arg)
         init_worker_distributed_environment(config, self.rank,
                                             self.distributed_init_method,
                                             self.local_rank)
-    except:
-        # None -> Module not found: Patch not applied
+    except Exception as e:
+        # if above failed, can be either patch not applied, or some other errors while patch applied.
+        # we expect patch is mostly not applied when using vllm-ms -> not showing redudant error msg here by default
         init_worker_distributed_environment(self.parallel_config, self.rank,
                                             self.distributed_init_method,
                                             self.local_rank)
