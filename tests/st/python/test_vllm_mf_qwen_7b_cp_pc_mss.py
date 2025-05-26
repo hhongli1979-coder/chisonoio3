@@ -32,6 +32,8 @@ env_vars = {
     "ATB_MATMUL_SHUFFLE_K_ENABLE": "0",
     "ATB_LLM_LCOC_ENABLE": "0",
     "VLLM_USE_V1": "0",
+    "HCCL_IF_BASE_PORT": "60000",
+    "LCAL_COMM_ID": "127.0.0.1:10068"
 }
 # set env
 env_manager.setup_ai_environment(env_vars)
