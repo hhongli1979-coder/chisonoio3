@@ -75,7 +75,7 @@ class TestCustomAdvStepFlash:
     """
     @pytest.mark.level0
     @pytest.mark.platform_arm_ascend910b_training
-    @pytest.mark.env_single
+    @pytest.mark.onecard
     def test_advstepflash(self):
         """
         test case
