@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -20,17 +19,10 @@ import contextlib
 import gc
 import os
 import sys
-from typing import (
-    TYPE_CHECKING,
-    Callable,
-    Generator,
-    List,
-    Optional,
-    Tuple,
-    Union,
-)
-import numpy as np
+from typing import (TYPE_CHECKING, Callable, Generator, List, Optional, Tuple,
+                    Union)
 
+import numpy as np
 import torch
 
 if TYPE_CHECKING:
@@ -38,20 +30,18 @@ if TYPE_CHECKING:
 else:
     Library = None
 
-from vllm.logger import init_logger
-from vllm.utils import T, TORCH_DTYPE_TO_NUMPY_DTYPE, make_ndarray_with_pad
-
 import mindspore as ms
-from mindspore.common.initializer import Zero
 from mindspore import dtype as mstype
-from mindspore.common.api import _pynative_executor
+from mindspore.common.initializer import Zero
+from vllm.logger import init_logger
+from vllm.utils import (TORCH_DTYPE_TO_NUMPY_DTYPE, MemoryProfilingResult,
+                        MemorySnapshot, T, make_ndarray_with_pad)
 
 from .scripts import env_setup
 
 MsKVCache = Tuple[ms.Tensor, ms.Tensor]
 
 logger = init_logger(__name__)
-
 
 STR_DTYPE_TO_MS_DTYPE = {
     "half": ms.float16,
@@ -77,13 +67,14 @@ def direct_register_custom_op(
     fake_impl: Optional[Callable] = None,
     target_lib: Optional[Library] = None,
     dispatch_key: str = "CUDA",
-): ...
+):
+    ...
 
 
 def _create_empty_tensor(ms_type):
     init_func = Zero()
     init_func.__enable_zero_dim__ = True
-    init_tensor = ms.Tensor(shape=(0,), dtype=ms_type, init=init_func)
+    init_tensor = ms.Tensor(shape=(0, ), dtype=ms_type, init=init_func)
     init_tensor.init_data()
 
     return init_tensor
@@ -133,7 +124,10 @@ def async_tensor_h2d(
     if not data:
         t = _create_empty_tensor(dtype)
     else:
-        t = torch.tensor(data, dtype=dtype, pin_memory=pin_memory, device="CPU")
+        t = torch.tensor(data,
+                         dtype=dtype,
+                         pin_memory=pin_memory,
+                         device="CPU")
     return t
 
 
@@ -165,17 +159,17 @@ def get_dtype_size(dtype: torch.dtype) -> int:
     return torch.tensor([1], dtype=dtype).itemsize
 
 
-def ascend_device_count_stateless() -> List[str]:
+def ascend_device_count_stateless():
     visible_device_str = os.environ.get("ASCEND_RT_VISIBLE_DEVICES", None)
     if visible_device_str:
         try:
             res = visible_device_str.split(",")
         except Exception as e:
-            logger.error('Cannot parse "ASCEND_RT_VISIBLE_DEVICES" for: %s!' % str(e))
+            logger.error('Cannot parse "ASCEND_RT_VISIBLE_DEVICES" for: %s!',
+                         str(e))
             raise ValueError(
-                'Error argument(%s) of environ "ASCEND_RT_VISIBLE_DEVICES"!'
-                % visible_device_str
-            )
+                'Error argument(%s) of environ "ASCEND_RT_VISIBLE_DEVICES"!',
+                visible_device_str) from e
 
         return len(res)
 
@@ -191,12 +185,13 @@ def ascend_device_count_stateless() -> List[str]:
     avl_devices = []
     for i, stat in enumerate(res):
         if stat != "OK":
-            logger.warning("Device %d is not ok, status is %s!" % (i, stat))
+            logger.warning("Device %d is not ok, status is %s!", (i, stat))
         else:
             avl_devices.append(str(i))
     visible_device_str = ",".join(avl_devices)
     os.environ["ASCEND_RT_VISIBLE_DEVICES"] = visible_device_str
-    logger.info('Set environ "ASCEND_RT_VISIBLE_DEVICES" as %s' % visible_device_str)
+    logger.info('Set environ "ASCEND_RT_VISIBLE_DEVICES" as %s',
+                visible_device_str)
 
     return len(avl_devices)
 
@@ -207,39 +202,39 @@ def ascend_is_initialized():
 
 
 def is_mindformers_model_backend():
-    return (
-        os.getenv("vLLM_MODEL_BACKEND")
-        and os.environ["vLLM_MODEL_BACKEND"] == "MindFormers"
-    )
+    return (os.getenv("vLLM_MODEL_BACKEND") and  # noqa: SIM112
+            os.environ["vLLM_MODEL_BACKEND"] == "MindFormers")  # noqa: SIM112
 
 
 def check_ready():
-    import vllm.envs as envs
+    # import vllm.envs as envs
     from mindspore import set_context
 
     # if envs.VLLM_USE_V1:
     #     raise NotImplementedError("vLLM-MindSpore does not support VLLM V1 now!")
-
     # Common environment variables of predict.
     set_context(jit_config={"jit_level": "O0", "infer_boost": "on"})
     default_env = {
-        "MS_INTERNAL_DISABLE_CUSTOM_KERNEL_LIST": "FlashAttentionScore,PagedAttention",
+        "MS_INTERNAL_DISABLE_CUSTOM_KERNEL_LIST":
+        "FlashAttentionScore,PagedAttention",
     }
     env_setup(default_env)
 
     if os.getenv("MS_MEMPOOL_BLOCK_SIZE"):
-        set_context(mempool_block_size=f"{os.environ['MS_MEMPOOL_BLOCK_SIZE']}GB")
+        set_context(
+            mempool_block_size=f"{os.environ['MS_MEMPOOL_BLOCK_SIZE']}GB")
 
     if is_mindformers_model_backend():
         logger.info("Run with Mindformers backend!")
         necessary_envs = ("MINDFORMERS_MODEL_CONFIG", )
-        lost_envs = [env_item for env_item in necessary_envs if not os.getenv(env_item)]
+        lost_envs = [
+            env_item for env_item in necessary_envs if not os.getenv(env_item)
+        ]
 
         if lost_envs:
             raise RuntimeError(
-                'For "MindFormers" model backend, environments %s should be set!'
-                % str(lost_envs)
-            )
+                'For "MindFormers" model backend, environments %s should be set!',
+                str(lost_envs))
     else:
         logger.info("Run with native model backend!")
 
@@ -260,7 +255,91 @@ def convert_np_to_ms_dtype(value):
         value_dtype = ms.bfloat16
     return value_dtype
 
+
 # Replace the directly loaded module in vllm, such as 'from module import xxx'
 def update_modules(name, module):
-    logger.debug(f"replace module {name} by {module}")
+    logger.debug("replace module %s by %s", name, module)
     sys.modules.update({name: module})
+
+
+@contextlib.contextmanager
+def ms_memory_profiling(
+        baseline_snapshot: MemorySnapshot,
+        weights_memory: int) -> Generator[MemoryProfilingResult, None, None]:
+    """Memory profiling context manager.
+    baseline_snapshot: the memory snapshot before the current vLLM instance.
+    weights_memory: memory used by PyTorch when loading the model weights.
+        Note that, before loading the model weights, we also initialize the device
+        and distributed environment, which may consume some memory. This part is not
+        included in the weights_memory because PyTorch does not control it.
+
+    The memory in one GPU can be classified into 3 categories:
+    1. memory used by anything other than the current vLLM instance.
+    2. memory used by torch in the current vLLM instance.
+    3. memory used in the current vLLM instance, but not by torch.
+
+    A quantitive example:
+
+    Before creating the current vLLM instance:
+        category 1: 1 GiB
+        category 2: 0 GiB
+        category 3: 0 GiB
+
+    After creating the current vLLM instance and loading the model,
+    (i.e. before profiling):
+        category 1: 1 GiB
+        category 2: 2 GiB (model weights take 2 GiB)
+        category 3: 0.5 GiB (memory used by NCCL)
+
+    During profiling (peak):
+        category 1: 1 GiB
+        category 2: 4 GiB (peak activation tensors take 2 GiB)
+        category 3: 1 GiB (memory used by NCCL + buffers for some attention backends)
+
+    After profiling:
+        category 1: 1 GiB
+        category 2: 3 GiB (after garbage-collecting activation tensors)
+        category 3: 1 GiB (memory used by NCCL + buffers for some attention backends)
+
+    In this case, non-kv cache takes 5 GiB in total, including:
+    a. 2 GiB used by the model weights (category 2)
+    b. 2 GiB reserved for the peak activation tensors (category 2)
+    c. 1 GiB used by non-torch components (category 3)
+
+    The memory used for loading weights (a.) is directly given from the argument `weights_memory`.
+
+    The increase of `torch.cuda.memory_stats()["allocated_bytes.all.peak"]` during profiling gives (b.).
+
+    The increase of `non_torch_memory` from creating the current vLLM instance until after profiling to get (c.).
+    """ # noqa
+    gc.collect()
+    torch.cuda.empty_cache()
+    torch.cuda.reset_peak_memory_stats()
+
+    result = MemoryProfilingResult()
+
+    result.before_create = baseline_snapshot
+    # the part of memory used for holding the model weights
+    result.weights_memory = weights_memory
+
+    result.before_profile.measure()
+
+    yield result
+
+    # measure memory before empty cache to get maximum reserved memory
+    result.after_profile.measure()
+
+    gc.collect()
+    torch.cuda.empty_cache()
+
+    diff_profile = result.after_profile - result.before_profile
+    diff_from_create = result.after_profile - result.before_create
+
+    # Since memory fragmentation is much more than expected, the memory
+    # requested by Mindspore is much larger than the actual requirement,
+    # therefore use reserved memory to describe increase of torch memory,
+    # and this patch should be removed after optimization of Mindspore.
+    result.torch_peak_increase = diff_profile.torch_memory
+    result.non_torch_increase = diff_from_create.non_torch_memory
+    result.profile_time = diff_profile.timestamp
+    result.non_kv_cache_memory = result.non_torch_increase + result.torch_peak_increase + result.weights_memory  # noqa
