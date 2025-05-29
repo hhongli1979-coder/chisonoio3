@@ -199,7 +199,7 @@ class MfModelBase(MsModelBase):
         return model_inputs
 
     def connector_send_kvcache(self):
-        #TODO 可优化
+        logger.debug(f"reached connector_send_kvcache")
         _pynative_executor.sync()
         forward_context = get_forward_context()
         for i in range(self.mf_model_config.num_layers):
@@ -210,8 +210,7 @@ class MfModelBase(MsModelBase):
 
 
     def connector_wait_for_kv_layer(self):
-        logger.debug(f"connector_wait_for_kv_layer")
-        #TODO 可优化
+        logger.debug(f"reached connector_wait_for_kv_layer")
         for i in range(self.mf_model_config.num_layers):
             wait_for_kv_layer_from_connector("key." + str(i))
 

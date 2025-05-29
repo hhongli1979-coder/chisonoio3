@@ -325,13 +325,5 @@ from vllm_mindspore.engine.multiprocessing.engine import cleanup
 import vllm.engine.multiprocessing.engine
 vllm.engine.multiprocessing.engine.MQLLMEngine.cleanup = cleanup
 
-try:
-    from vllm.distributed.kv_transfer.kv_connector.factory import KVConnectorFactory
-
-    KVConnectorFactory.register_connector(
-        "DLLMDsConnector",
-        "dllm.dkvc.v1.dllm_ds_connector",
-        "DLLMDsConnector")
-except:
-    pass
+from . import init_pd
 check_ready()
