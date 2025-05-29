@@ -7,6 +7,7 @@ def apply_top_k_top_p_ms(logits, k, p):
     """
     Apply top-k and top-p masks to the logits for high performance.
     which is reference from 'apply_top_k_top_p_tpu' in vllm.
+    refer to: https://github.com/vllm-project/vllm/blob/v0.8.3/vllm/v1/sample/ops/topk_topp_sampler.py
     """
     if k is not None:
         # use `apply_top_k_only` defined in this file.
