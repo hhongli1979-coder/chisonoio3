@@ -13,6 +13,7 @@ exclude = [
 "vllm_mindspore/version.txt" = ["F401"]
 "vllm_mindspore/_version.txt" = ["ALL"]
 "setup.py" = ["ALL"]
+"vllm_mindspore/__init__.py" = ["ALL"]
 
 [tool.ruff.lint]
 select = [
