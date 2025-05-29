@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -22,9 +21,6 @@ from dataclasses import dataclass
 from itertools import accumulate
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Type
 import os
-
-import numpy as np
-
 import torch
 
 from vllm.attention.backends.abstract import (
@@ -54,17 +50,11 @@ from vllm_mindspore.attention.ops.paged_attn import PagedAttentionMetadata
 from vllm_mindspore.utils import MsKVCache
 
 import mindspore as ms
-from mindspore import mutable
 from mindspore._c_expression import swap_cache
 
 
-def advance_step_op(sampled_token_ids,
-                    model_input,
-                    seq_lens_tensor,
-                    num_queries,
-                    block_size,
-                    block_tables,
-                    slot_mapping):
+def advance_step_op(sampled_token_ids, model_input, seq_lens_tensor,
+                    num_queries, block_size, block_tables, slot_mapping):
     # update input_tokens
     sampled_token_ids_list = sampled_token_ids[:
                                                num_queries].squeeze(  # type: ignore
@@ -79,8 +69,7 @@ def advance_step_op(sampled_token_ids,
 
     # update seq_lens and input_positions
     seq_lens_tensor[:num_queries] = next_seq_lens
-    model_input.input_positions[:
-                                num_queries] = next_input_pos  # type: ignore
+    model_input.input_positions[:num_queries] = next_input_pos  # type: ignore
 
     # 计算 block index 和 offset
     block_idx = next_input_pos // block_size
@@ -138,7 +127,6 @@ class MSAttentionMetadata(AttentionMetadata, PagedAttentionMetadata):
 
     use_cuda_graph: bool = False
     enable_kv_scales_calculation: bool
-
 
     @property
     def prefill_metadata(self):
@@ -250,13 +238,14 @@ class MSAttentionMetadata(AttentionMetadata, PagedAttentionMetadata):
             cross_block_tables=self.cross_block_tables)
         return self._cached_decode_metadata
 
-    def advance_step(self,
-                     model_input: "ModelInputForNPUWithSamplingMetadata",
-                     sampled_token_ids: Optional[torch.Tensor],
-                     block_size: int,
-                     num_seqs: int,
-                     num_queries: int,
-                     turn_prefills_into_decodes: bool = False):
+    def advance_step(
+            self,
+            model_input: "ModelInputForNPUWithSamplingMetadata",  # noqa: F821
+            sampled_token_ids: Optional[torch.Tensor],
+            block_size: int,
+            num_seqs: int,
+            num_queries: int,
+            turn_prefills_into_decodes: bool = False):
         """
         Update metadata in-place to advance one decode step.
         """
@@ -313,7 +302,8 @@ class MSAttentionMetadata(AttentionMetadata, PagedAttentionMetadata):
         self.max_decode_seq_len = max(self.seq_lens)
 
         # default use ascendc op
-        if os.getenv("vLLM_USE_NPU_ADV_STEP_FLASH_OP", "on") != "off":
+        if os.getenv("vLLM_USE_NPU_ADV_STEP_FLASH_OP",
+                     "on") != "off":  # noqa: SIM112
             from vllm_mindspore import npu_ops
             npu_ops.adv_step_flash(num_seqs=num_seqs,
                                    num_queries=num_queries,
@@ -325,13 +315,9 @@ class MSAttentionMetadata(AttentionMetadata, PagedAttentionMetadata):
                                    slot_mapping=self.slot_mapping,
                                    block_tables=self.block_tables)
         else:
-            advance_step_op(sampled_token_ids,
-                            model_input,
-                            self.seq_lens_tensor,
-                            num_queries,
-                            block_size,
-                            self.block_tables,
-                            self.slot_mapping)
+            advance_step_op(sampled_token_ids, model_input,
+                            self.seq_lens_tensor, num_queries, block_size,
+                            self.block_tables, self.slot_mapping)
 
     def get_seq_lens(
         self,
@@ -352,10 +338,8 @@ class MSAttentionMetadata(AttentionMetadata, PagedAttentionMetadata):
         * Appropriate sequence lengths tensor for key & value
         """
 
-        if (
-            attn_type == AttentionType.DECODER
-            or attn_type == AttentionType.ENCODER_ONLY
-        ):
+        if (attn_type == AttentionType.DECODER
+                or attn_type == AttentionType.ENCODER_ONLY):
             seq_lens_q = self.seq_lens
             seq_lens_kv = self.seq_lens
         elif attn_type == AttentionType.ENCODER:
@@ -372,13 +356,12 @@ class MSAttentionMetadata(AttentionMetadata, PagedAttentionMetadata):
         self,
         attn_type: str,
     ) -> tuple:
-        if (
-            attn_type == AttentionType.DECODER
-            or attn_type == AttentionType.ENCODER_ONLY
-        ):
+        if (attn_type == AttentionType.DECODER
+                or attn_type == AttentionType.ENCODER_ONLY):
             # Decoder self-attention
             # Choose max_seq_len based on whether we are in prompt_run
-            return (self.seq_lens_tensor, self.max_decode_seq_len, self.block_tables)
+            return (self.seq_lens_tensor, self.max_decode_seq_len,
+                    self.block_tables)
         elif attn_type == AttentionType.ENCODER_DECODER:
             # Enc/dec cross-attention KVs match encoder sequence length;
             # cross-attention utilizes special "cross" block tables
@@ -389,12 +372,14 @@ class MSAttentionMetadata(AttentionMetadata, PagedAttentionMetadata):
             )
         elif attn_type == AttentionType.ENCODER:
             # No block tables associated with encoder attention
-            return (self.encoder_seq_lens_tensor, self.max_encoder_seq_len, None)
+            return (self.encoder_seq_lens_tensor, self.max_encoder_seq_len,
+                    None)
         else:
             raise AttributeError(f"Invalid attention type {str(attn_type)}")
 
 
-class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
+class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]
+                                 ):
 
     def __init__(self, input_builder: "ModelInputForGPUBuilder"):
         self.input_builder = input_builder
@@ -408,14 +393,13 @@ class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
         self.context_lens: List[int] = []
         self.block_tables: List[List[int]] = []
         self.curr_seq_lens: List[int] = []
-        self.multimodal_placeholder_maps: Dict[str, MultiModalPlaceholderMap] = (
-            defaultdict(MultiModalPlaceholderMap)
-        )
+        self.multimodal_placeholder_maps: Dict[
+            str,
+            MultiModalPlaceholderMap] = (defaultdict(MultiModalPlaceholderMap))
         self.num_prefills = 0
         self.num_prefill_tokens = 0
         self.num_decode_tokens = 0
         self.has_prefix_cache_hit = False
-
 
     def _add_seq_group(
         self,
@@ -432,21 +416,21 @@ class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
         block_tables = inter_data.block_tables
 
         for (
-            seq_id,
-            token_len,
-            seq_len,
-            curr_seq_len,
-            query_len,
-            context_len,
-            curr_sliding_window_block,
+                seq_id,
+                token_len,
+                seq_len,
+                curr_seq_len,
+                query_len,
+                context_len,
+                curr_sliding_window_block,
         ) in zip(
-            inter_data.seq_ids,
+                inter_data.seq_ids,
             [len(t) for t in inter_data.input_tokens],
-            inter_data.orig_seq_lens,
-            inter_data.seq_lens,
-            inter_data.query_lens,
-            inter_data.context_lens,
-            inter_data.curr_sliding_window_blocks,
+                inter_data.orig_seq_lens,
+                inter_data.seq_lens,
+                inter_data.query_lens,
+                inter_data.context_lens,
+                inter_data.curr_sliding_window_blocks,
         ):
             self.context_lens.append(context_len)
 
@@ -454,7 +438,8 @@ class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
                 mm_maps = inter_data.multi_modal_placeholder_maps
                 if mm_maps:
                     for modality, placeholders in mm_maps.items():
-                        self.multimodal_placeholder_maps[modality].extend(placeholders)
+                        self.multimodal_placeholder_maps[modality].extend(
+                            placeholders)
 
                 self.num_prefills += 1
                 self.num_prefill_tokens += token_len
@@ -472,20 +457,20 @@ class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
                 # NOTE(woosuk): For flash-attn, the block table should
                 # include the entries for the incoming prefill tokens.
                 block_table = block_tables[seq_id]
-            elif (
-                chunked_prefill_enabled or not is_prompt
-            ) and block_tables is not None:
+            elif (chunked_prefill_enabled
+                  or not is_prompt) and block_tables is not None:
                 if curr_sliding_window_block == 0:
                     block_table = block_tables[seq_id]
                 else:
-                    block_table = block_tables[seq_id][-curr_sliding_window_block:]
+                    block_table = block_tables[seq_id][
+                        -curr_sliding_window_block:]
             self.block_tables.append(block_table)
 
             # Compute slot mapping.
             is_profile_run = is_block_tables_empty(block_tables)
-            start_idx = compute_slot_mapping_start_idx(
-                is_prompt, query_len, context_len, self.sliding_window
-            )
+            start_idx = compute_slot_mapping_start_idx(is_prompt, query_len,
+                                                       context_len,
+                                                       self.sliding_window)
             compute_slot_mapping(
                 is_profile_run,
                 self.slot_mapping,
@@ -513,34 +498,26 @@ class MsAttentionMetadataBuilder(AttentionMetadataBuilder[MSAttentionMetadata]):
                                  -1 if cuda graph is not used.
             batch_size: The maybe padded batch size.
         """
-        prefix_cache_hit = any(
-            [
-                inter_data.prefix_cache_hit
-                for inter_data in self.input_builder.inter_data_list
-            ]
-        )
+        prefix_cache_hit = any([
+            inter_data.prefix_cache_hit
+            for inter_data in self.input_builder.inter_data_list
+        ])
         for inter_data in self.input_builder.inter_data_list:
-            self._add_seq_group(
-                inter_data, self.input_builder.chunked_prefill_enabled, prefix_cache_hit
-            )
+            self._add_seq_group(inter_data,
+                                self.input_builder.chunked_prefill_enabled,
+                                prefix_cache_hit)
 
         device = self.runner.device
         use_captured_graph = cuda_graph_pad_size != -1
 
         max_query_len = max(query_lens)
-        decode_query_lens = query_lens[self.num_prefills:]
-        if len(decode_query_lens) > 0:
-            max_decode_query_len = max(decode_query_lens)
-        else:
-            max_decode_query_len = 1
-        max_prefill_seq_len = max(self.prefill_seq_lens, default=0)
         max_decode_seq_len = max(self.curr_seq_lens, default=0)
         num_decode_tokens = self.num_decode_tokens
         query_start_loc = list(accumulate(query_lens, initial=0))
         seq_start_loc = list(accumulate(seq_lens, initial=0))
 
         if use_captured_graph:
-            raise RuntimeError("Doesnot support captured graph now!")
+            raise RuntimeError("Does not support captured graph now!")
         else:
             block_tables = make_tensor_with_pad(
                 self.block_tables,
@@ -716,6 +693,7 @@ class MsAttentionImpl(AttentionImpl):
 
 
 class MLABackend(AttentionBackend):
+
     @staticmethod
     def get_name() -> str:
         return "MS_MLA"
@@ -755,7 +733,6 @@ class MLABackend(AttentionBackend):
         dst_key_cache = dst_kv_cache[0]
         swap_cache(src_key_cache, dst_key_cache, src_to_dst)
 
-
     @staticmethod
     def copy_blocks(
         kv_caches: List[torch.Tensor],
@@ -770,5 +747,6 @@ class MLABackend(AttentionBackend):
     @staticmethod
     def get_supported_head_sizes() -> List[int]:
         return [576]
+
 
 FlashAttentionMetadata = MSAttentionMetadata

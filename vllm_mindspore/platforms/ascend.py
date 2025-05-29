@@ -40,7 +40,7 @@ class AscendPlatform(Platform):
 
     _enum = PlatformEnum.OOT
     device_name: str = "npu"
-    device_type: str = "cuda" # To use cuda worker, executor...
+    device_type: str = "cuda"  # To use cuda worker, executor...
     simple_compile_backend: str = "npu"
     ray_device_key: str = "NPU"
     device_control_env_var: str = "ASCEND_RT_VISIBLE_DEVICES"
@@ -103,7 +103,8 @@ class AscendPlatform(Platform):
         model_config.disable_cascade_attn = True
 
     @classmethod
-    def get_attn_backend_cls(cls, selected_backend, head_size, dtype, kv_cache_dtype, block_size, use_v1, use_mla):
+    def get_attn_backend_cls(cls, selected_backend, head_size, dtype,
+                             kv_cache_dtype, block_size, use_v1, use_mla):
         """Get the attention backend class of a device."""
         if use_v1:
             if use_mla:
@@ -119,12 +120,14 @@ class AscendPlatform(Platform):
             return "vllm_mindspore.attention.backends.ms_attn.MsAttentionBackend"
 
         raise ValueError(
-            "Invaild attention backend %s for vLLM-MindSpore with head_size: %s, dtype: %s, kv_cache_dtype: %s, block_size: %s."
-            % (str(selected_backend), str(head_size), str(dtype), str(kv_cache_dtype), str(block_size))
-        )
+            "Invalid attention backend %s for vLLM-MindSpore with head_size: %s, dtype: %s, kv_cache_dtype: %s, block_size: %s."
+            % (str(selected_backend), str(head_size), str(dtype),
+               str(kv_cache_dtype), str(block_size)))
 
     @classmethod
-    def get_current_memory_usage(cls, device: Optional[torch.types.Device] = None) -> float:
+    def get_current_memory_usage(cls,
+                                 device: Optional[torch.types.Device] = None
+                                 ) -> float:
         """Return the memory usage in bytes."""
         torch.cuda.reset_peak_memory_stats()
         return torch.cuda.max_memory_allocated(device)

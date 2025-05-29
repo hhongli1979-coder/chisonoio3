@@ -15,7 +15,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-
 """A layer that samples the next tokens from the model's outputs."""
 import itertools
 import warnings
@@ -44,10 +43,9 @@ from vllm_mindspore.model_executor.sampling_metadata import (
 )
 
 if envs.VLLM_USE_FLASHINFER_SAMPLER and find_spec("flashinfer"):
-    raise RuntimeError("Donot support for mindspore now.")
+    raise RuntimeError("Do not support for mindspore now.")
 else:
     flashinfer_top_k_top_p_sampling = None
-
 
 
 def get_sampler() -> torch.nn.Module:
@@ -622,7 +620,7 @@ def _multinomial(
             seq_ids = seq_group.seq_ids
             stride = len(seq_ids) * num_samples
             assert seq_group.generator is not None
-            q[sample_idx : sample_idx +
+            q[sample_idx:sample_idx +
               stride].exponential_(generator=seq_group.generator)
             sample_idx += stride
     return probs.div_(q).argmax(dim=1).view(-1, num_samples)
@@ -1303,4 +1301,3 @@ def _get_next_prompt_tokens(seq_group: SequenceGroupToSample) -> List[int]:
     next_prompt_tokens = prompt_tokens[
         next_token_index_start:next_token_index_end]
     return next_prompt_tokens
-

@@ -34,10 +34,10 @@ def safetensors_weights_iterator(
     from vllm.model_executor.model_loader.weight_utils import _BAR_FORMAT, enable_tqdm
 
     for st_file in tqdm(
-        hf_weights_files,
-        desc="Loading safetensors checkpoint shards",
-        disable=not enable_tqdm(use_tqdm_on_load),
-        bar_format=_BAR_FORMAT,
+            hf_weights_files,
+            desc="Loading safetensors checkpoint shards",
+            disable=not enable_tqdm(use_tqdm_on_load),
+            bar_format=_BAR_FORMAT,
     ):
         with safe_open(st_file, framework="np") as f:
             for name in f.keys():
@@ -45,7 +45,6 @@ def safetensors_weights_iterator(
                 yield name, ms.tensor(param)
 
 
-def default_weight_loader(param: Parameter,
-                          loaded_weight: Tensor) -> None:
+def default_weight_loader(param: Parameter, loaded_weight: Tensor) -> None:
     """Default weight loader."""
     param.set_data(loaded_weight)

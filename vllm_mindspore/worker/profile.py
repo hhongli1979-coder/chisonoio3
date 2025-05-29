@@ -12,19 +12,24 @@ logger = init_logger(__name__)
 
 PROFILE_ENV_NAME = "VLLM_TORCH_PROFILER_DIR"
 
+
 def shell_analyse(path):
-    subprocess.run(
-        [sys.executable, "-c", f'from mindspore import Profiler; Profiler.offline_analyse("{path}")'],
-        shell=False, check=True)
+    subprocess.run([
+        sys.executable, "-c",
+        f'from mindspore import Profiler; Profiler.offline_analyse("{path}")'
+    ],
+                   shell=False,
+                   check=True)
+
 
 class AdapterProfiler:
+
     def __init__(self, path):
         self.profiler = Profiler(
             profiler_level=ProfilerLevel.Level1,
             activities=[ProfilerActivity.CPU, ProfilerActivity.NPU],
             output_path=path,
-            start_profile=False
-        )
+            start_profile=False)
 
     def start(self):
         self.profiler.start()
@@ -34,7 +39,9 @@ class AdapterProfiler:
         path = ProfilerContext().ascend_ms_dir
         shell_analyse(path)
 
+
 def wrapper_worker_init(fun):
+
     def new_fun(*arg, **kwarg):
         # Profiler initialization during worker init triggers device setup,
         # causing init_device to fail due to duplicate configuration.
@@ -48,9 +55,12 @@ def wrapper_worker_init(fun):
 
         if profile_output_path:
             os.environ[PROFILE_ENV_NAME] = profile_output_path
+
     return new_fun
 
+
 def wrapper_worker_init_device(fun):
+
     def new_fun(*arg, **kwarg):
         fun(*arg, **kwarg)
 
@@ -59,10 +69,11 @@ def wrapper_worker_init_device(fun):
         self = arg[0]
         profile_output_path = os.getenv(PROFILE_ENV_NAME, "")
         if profile_output_path:
-            logger.info(f"Profiling enabled. Traces will be saved to: {profile_output_path}")
+            logger.info(
+                f"Profiling enabled. Traces will be saved to: {profile_output_path}"
+            )
             self.profiler = AdapterProfiler(profile_output_path)
         else:
             self.profiler = None
+
     return new_fun
-
-

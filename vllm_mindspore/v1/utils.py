@@ -2,6 +2,7 @@ import numpy as np
 import torch
 import mindspore as ms
 
+
 def _copy_slice_from_np(from_np: np.ndarray, to_tensor: torch.Tensor,
                         length: int) -> None:
     """
@@ -12,8 +13,11 @@ def _copy_slice_from_np(from_np: np.ndarray, to_tensor: torch.Tensor,
     return to_tensor
 
 
-def copy_slice(from_tensor: torch.Tensor, to_tensor: torch.Tensor,
-               length: int, *, return_tensor=True) -> None:
+def copy_slice(from_tensor: torch.Tensor,
+               to_tensor: torch.Tensor,
+               length: int,
+               *,
+               return_tensor=True) -> None:
     """
     Copy the first length elements of a tensor into another tensor in a
     non-blocking manner.

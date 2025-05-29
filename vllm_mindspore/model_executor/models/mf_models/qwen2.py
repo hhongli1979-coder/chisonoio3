@@ -23,14 +23,12 @@ from vllm.config import get_current_vllm_config
 from vllm.logger import init_logger
 import vllm.envs as envs
 
-
 from mindspore import Tensor, JitConfig
 from mindspore.nn.utils import no_init_parameters
 
 from mindformers.models.llama import LlamaConfig as LlamaConfig_MF
 from research.qwen2_5.infer.qwen2_5 import (
-    ParallelQwenForCausalLM as ParallelQwenForCausalLM_MF,
-)
+    ParallelQwenForCausalLM as ParallelQwenForCausalLM_MF, )
 
 from vllm_mindspore.model_executor.layers.sampler import get_sampler
 from vllm_mindspore.model_executor.models.model_base import Fake_Attention, Fake_Attention_V1
@@ -38,33 +36,43 @@ from vllm_mindspore.model_executor.models.mf_models.mf_model_base import MfModel
 
 from vllm_mindspore.model_executor.models.mf_models.qwen2_weight_processor import Qwen2WeightProcessor
 
-
 logger = init_logger(__name__)
 
+
 class Qwen2ForCausalLM(MfModelBase):
+
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
-        super(Qwen2ForCausalLM, self).__init__(vllm_config=vllm_config, prefix=prefix)
+        super(Qwen2ForCausalLM, self).__init__(vllm_config=vllm_config,
+                                               prefix=prefix)
         self.mf_kvcaches_init = False
 
         self.sampler = get_sampler()
         self.set_modules({"model": self.network})
 
         if envs.VLLM_USE_V1:
-            self.kv_caches = [Fake_Attention_V1() for i in range(self.mf_model_config.num_layers)]
+            self.kv_caches = [
+                Fake_Attention_V1()
+                for i in range(self.mf_model_config.num_layers)
+            ]
         else:
-            self.kv_caches = [Fake_Attention() for i in range(self.mf_model_config.num_layers)]
+            self.kv_caches = [
+                Fake_Attention()
+                for i in range(self.mf_model_config.num_layers)
+            ]
         compilation_config = get_current_vllm_config().compilation_config
 
         if prefix in compilation_config.static_forward_context:
             raise ValueError(f"Duplicate layer name: {prefix}")
         for i in range(self.mf_model_config.num_layers):
-            compilation_config.static_forward_context[str(i)] = self.kv_caches[i]
+            compilation_config.static_forward_context[str(
+                i)] = self.kv_caches[i]
 
         self.set_flags = False
 
     def _generate_model_config(self):
         self.mf_config.load_checkpoint = self.get_model_path()
-        self.mf_model_config = LlamaConfig_MF(**self.mf_config.model.model_config)
+        self.mf_model_config = LlamaConfig_MF(
+            **self.mf_config.model.model_config)
         if self.mf_config.moe_config:
             self.mf_model_config.moe_config = self.mf_config.moe_config
         self.mf_model_config.return_hidden_states = True
@@ -81,7 +89,8 @@ class Qwen2ForCausalLM(MfModelBase):
         return network, network.lm_head
 
     def load_weights(self, weights: Iterable[Tuple[str, Tensor]]) -> Set[str]:
-        weight_processor = Qwen2WeightProcessor(self.mf_config, self.network, False)
+        weight_processor = Qwen2WeightProcessor(self.mf_config, self.network,
+                                                False)
         weight_processor.load_safetensors_shard(self.mf_config.load_checkpoint)
 
         return None

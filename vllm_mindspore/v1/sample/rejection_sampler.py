@@ -18,8 +18,6 @@ GREEDY_TEMPERATURE = -1
 MAX_SPEC_LEN = 32
 
 
-
-
 class RejectionSampler(nn.Module):
     """
     The implementation strictly follows the algorithm described in
