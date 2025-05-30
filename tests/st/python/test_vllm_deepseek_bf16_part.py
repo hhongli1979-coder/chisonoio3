@@ -17,25 +17,28 @@
 import pytest
 import os
 from . import set_env
+
 env_manager = set_env.EnvVarManager()
 # def env
 env_vars = {
     "MINDFORMERS_MODEL_CONFIG": "./config/predict_deepseek_r1_671b.yaml",
     "ASCEND_CUSTOM_PATH": os.path.expandvars("$ASCEND_HOME_PATH/../"),
     "vLLM_MODEL_BACKEND": "MindFormers",
-    "MS_ENABLE_LCCL": "off",
+    "MS_ENABLE_LCCL": "on",
     "HCCL_OP_EXPANSION_MODE": "AIV",
     "ASCEND_RT_VISIBLE_DEVICES": "0,1,2,3,4,5,6,7",
     "MS_ALLOC_CONF": "enable_vmm:True",
     "LCCL_DETERMINISTIC": "1",
     "HCCL_DETERMINISTIC": "true",
     "ATB_MATMUL_SHUFFLE_K_ENABLE": "0",
-    "ATB_LLM_LCOC_ENABLE": "0"
+    "ATB_LLM_LCOC_ENABLE": "0",
+    "VLLM_USE_V1": "0",
 }
 # set env
 env_manager.setup_ai_environment(env_vars)
-import vllm_mindspore
-from vllm import LLM, SamplingParams
+import vllm_mindspore  # noqa: F401, E402
+from vllm import LLM, SamplingParams  # noqa: E402
+
 
 class TestDeepSeek:
     """
@@ -56,15 +59,20 @@ class TestDeepSeek:
         ]
 
         # Create a sampling params object.
-        sampling_params = SamplingParams(temperature=0.0, max_tokens=10, top_k=1)
+        sampling_params = SamplingParams(temperature=0.0,
+                                         max_tokens=10,
+                                         top_k=1)
 
         # Create an LLM.
-        llm = LLM(model="/home/workspace/mindspore_dataset/weight/DeepSeek-R1-bf16",
-                  trust_remote_code=True, gpu_memory_utilization=0.9, tensor_parallel_size=8)
+        llm = LLM(
+            model="/home/workspace/mindspore_dataset/weight/DeepSeek-R1-bf16",
+            trust_remote_code=True,
+            gpu_memory_utilization=0.9,
+            tensor_parallel_size=8)
         # Generate texts from the prompts. The output is a list of RequestOutput objects
         # that contain the prompt, generated text, and other information.
         outputs = llm.generate(prompts, sampling_params)
-        except_list=['ugs611ాలు sic辨hara的开璞 SquaresInsp']
+        except_list = ['ugs611ాలు sic辨hara的开璞 SquaresInsp']
         # Print the outputs.
         for i, output in enumerate(outputs):
             prompt = output.prompt

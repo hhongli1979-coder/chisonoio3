@@ -12,7 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-
 """
 infer attention mask.
 """
@@ -20,7 +19,6 @@ import numpy as np
 
 from mindspore import Tensor, mint
 from mindspore import dtype as mstype
-
 r"""
 PA:ASD-V2.1.5
 1.MLA + Q_seqlen =1: no mask.(BF16 mask(0/-10000), FP16 mask(0/-10000)).
@@ -46,12 +44,16 @@ class LowerTriangularMask:
         self.dtype = dtype
         self.max_model_len = max_model_len
 
-        prefill_mask_coeff = 1.0 if self.dtype is mstype.bfloat16 else -10000.0
+        prefill_mask_coeff = 1.0 if self.dtype == mstype.bfloat16 else -10000.0
 
-        self.prefill_mask = Tensor(np.triu(np.ones(shape=(128, 128), dtype=np.float16), k=1) * prefill_mask_coeff,
-                                   dtype=self.dtype)
+        self.prefill_mask = Tensor(
+            np.triu(np.ones(shape=(128, 128), dtype=np.float16), k=1) *
+            prefill_mask_coeff,
+            dtype=self.dtype)
 
-        self.decode_mask = Tensor(np.triu(np.ones(shape=(self.max_model_len, self.max_model_len), dtype=np.int8), k=1),
+        self.decode_mask = Tensor(np.triu(np.ones(
+            shape=(self.max_model_len, self.max_model_len), dtype=np.int8),
+                                          k=1),
                                   dtype=self.dtype) * -10000
 
         self.hard_mask = mint.zeros((1, 1), dtype=dtype)
@@ -61,7 +63,8 @@ class LowerTriangularMask:
             attention_mask = self.prefill_mask
         else:
             if max(query_lens) > 1:
-                attention_mask = mint.index_select(self.decode_mask, 0, position_ids)
+                attention_mask = mint.index_select(self.decode_mask, 0,
+                                                   position_ids)
             else:
                 attention_mask = self.hard_mask
         return attention_mask
@@ -78,6 +81,8 @@ class MLALowerTriangularMask(LowerTriangularMask):
     def __init__(self, dtype, max_model_len):
 
         super().__init__(dtype, max_model_len)
-        decode_mask_coeff = 1.0 if self.dtype is mstype.bfloat16 else -10000.0
-        self.decode_mask = Tensor(np.triu(np.ones(shape=(self.max_model_len, self.max_model_len), dtype=np.int8), k=1),
+        decode_mask_coeff = 1.0 if self.dtype == mstype.bfloat16 else -10000.0
+        self.decode_mask = Tensor(np.triu(np.ones(
+            shape=(self.max_model_len, self.max_model_len), dtype=np.int8),
+                                          k=1),
                                   dtype=self.dtype) * decode_mask_coeff

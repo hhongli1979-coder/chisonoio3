@@ -40,8 +40,8 @@ def load_module_from_path(module_name, path):
 
 
 ROOT_DIR = os.path.dirname(__file__)
+logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
-
 
 if not sys.platform.startswith("linux"):
     logger.warning(
@@ -89,24 +89,36 @@ def get_requirements() -> List[str]:
 
 
 def write_commit_id():
-    ret_code = os.system("git rev-parse --abbrev-ref HEAD > ./vllm_mindspore/.commit_id "
-                         "&& git log --abbrev-commit -1 >> ./vllm_mindspore/.commit_id")
+    ret_code = os.system(
+        "git rev-parse --abbrev-ref HEAD > ./vllm_mindspore/.commit_id "
+        "&& git log --abbrev-commit -1 >> ./vllm_mindspore/.commit_id")
     if ret_code != 0:
-        sys.stdout.write("Warning: Can not get commit id information. Please make sure git is available.")
-        os.system("echo 'git is not available while building.' > ./vllm_mindspore/.commit_id")
+        sys.stdout.write(
+            "Warning: Can not get commit id information. Please make sure git is available."
+        )
+        os.system(
+            "echo 'git is not available while building.' > ./vllm_mindspore/.commit_id"
+        )
 
 
 version = (Path("vllm_mindspore") / "version.txt").read_text()
 
+
 def _get_ascend_home_path():
-    return os.environ.get("ASCEND_HOME_PATH", "/usr/local/Ascend/ascend-toolkit/latest")
+    return os.environ.get("ASCEND_HOME_PATH",
+                          "/usr/local/Ascend/ascend-toolkit/latest")
+
 
 def _get_ascend_env_path():
-    env_script_path = os.path.realpath(os.path.join(_get_ascend_home_path(), "..", "set_env.sh"))
+    env_script_path = os.path.realpath(
+        os.path.join(_get_ascend_home_path(), "..", "set_env.sh"))
     if not os.path.exists(env_script_path):
-        raise ValueError(f"The file '{env_script_path}' is not found, "
-                            "please make sure environment variable 'ASCEND_HOME_PATH' is set correctly.")
+        raise ValueError(
+            f"The file '{env_script_path}' is not found, "
+            "please make sure environment variable 'ASCEND_HOME_PATH' is set correctly."
+        )
     return env_script_path
+
 
 class CustomBuildExt(build_ext):
     ROOT_DIR = os.path.abspath(os.path.dirname(__file__))
@@ -121,14 +133,15 @@ class CustomBuildExt(build_ext):
         # "vllm_mindspore.npu_ops" --> "npu_ops"
         ext_name = ext.name.split('.')[-1]
         so_name = ext_name + ".so"
-        print(f"Building {so_name} ...")
+        logger.info(f"Building {so_name} ...")
         OPS_DIR = os.path.join(ROOT_DIR, "vllm_mindspore", "ops")
         BUILD_OPS_DIR = os.path.join(ROOT_DIR, "build", "ops")
         os.makedirs(BUILD_OPS_DIR, exist_ok=True)
 
         ascend_home_path = _get_ascend_home_path()
         env_script_path = _get_ascend_env_path()
-        build_extension_dir = os.path.join(BUILD_OPS_DIR, "kernel_meta", ext_name)
+        build_extension_dir = os.path.join(BUILD_OPS_DIR, "kernel_meta",
+                                           ext_name)
         # Combine all cmake commands into one string
         cmake_cmd = (
             f"source {env_script_path} && "
@@ -138,18 +151,23 @@ class CustomBuildExt(build_ext):
             f"  -DBUILD_EXTENSION_DIR={build_extension_dir}"
             f"  -DMS_EXTENSION_NAME={ext_name}"
             f"  -DASCEND_CANN_PACKAGE_PATH={ascend_home_path} && "
-            f"cmake --build {BUILD_OPS_DIR} -j --verbose"
-        )
+            f"cmake --build {BUILD_OPS_DIR} -j --verbose")
 
         try:
             # Run the combined cmake command
-            print(f"Running combined CMake commands:\n{cmake_cmd}")
-            result = subprocess.run(cmake_cmd, cwd=self.ROOT_DIR, text=True, shell=True, capture_output=True)
+            logger.info(f"Running combined CMake commands:\n{cmake_cmd}")
+            result = subprocess.run(cmake_cmd,
+                                    cwd=self.ROOT_DIR,
+                                    text=True,
+                                    shell=True,
+                                    capture_output=True)
             if result.returncode != 0:
-                print("CMake commands failed:")
-                print(result.stdout)  # Print standard output
-                print(result.stderr)  # Print error output
-                raise RuntimeError(f"Combined CMake commands failed with exit code {result.returncode}")
+                logger.info("CMake commands failed:")
+                logger.info(result.stdout)  # Print standard output
+                logger.info(result.stderr)  # Print error output
+                raise RuntimeError(
+                    f"Combined CMake commands failed with exit code {result.returncode}"
+                )
         except subprocess.CalledProcessError as e:
             raise RuntimeError(f"Failed to build {so_name}: {e}")
 
@@ -160,18 +178,13 @@ class CustomBuildExt(build_ext):
         if os.path.exists(dst_so_path):
             os.remove(dst_so_path)
         shutil.copy(src_so_path, dst_so_path)
-        print(f"Copied {so_name} to {dst_so_path}")
+        logger.info(f"Copied {so_name} to {dst_so_path}")
 
 
 write_commit_id()
 
-package_data = {
-    "": [
-        "*.so",
-        "lib/*.so",
-        ".commit_id"
-    ]
-}
+package_data = {"": ["*.so", "lib/*.so", ".commit_id"]}
+
 
 def _get_ext_modules():
     ext_modules = []
@@ -180,15 +193,14 @@ def _get_ext_modules():
         ext_modules.append(Extension("vllm_mindspore.npu_ops", sources=[]))
     return ext_modules
 
+
 setup(
     name="vllm-mindspore",
     version=version,
     author="MindSpore Team",
     license="Apache 2.0",
-    description=(
-        "A high-throughput and memory-efficient inference and "
-        "serving engine for LLMs"
-    ),
+    description=("A high-throughput and memory-efficient inference and "
+                 "serving engine for LLMs"),
     long_description=read_readme(),
     long_description_content_type="text/markdown",
     url="https://gitee.com/mindspore/vllm-mindspore",
@@ -214,4 +226,9 @@ setup(
     ext_modules=_get_ext_modules(),
     include_package_data=True,
     package_data=package_data,
+    entry_points={
+        "console_scripts": [
+            "vllm-mindspore=vllm_mindspore.scripts:main",
+        ],
+    },
 )
