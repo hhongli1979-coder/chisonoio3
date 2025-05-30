@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# isort:skip_file
 # encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
@@ -27,6 +28,7 @@ if "vllm" in sys.modules:
 
 # 1. set env before import mindspore.
 from vllm_mindspore.scripts import env_setup
+
 env_setup()
 
 # 2. update the log configuration ahead of other modifications.
@@ -49,14 +51,17 @@ import vllm.utils
 vllm.utils.current_platform = ascend_platform
 
 import vllm.attention.selector
+
 vllm.attention.selector.current_platform = ascend_platform
 
 import vllm.engine.arg_utils
 from vllm_mindspore.engine.arg_utils import _is_v1_supported_oracle
+
 vllm.engine.arg_utils.EngineArgs._is_v1_supported_oracle = _is_v1_supported_oracle
 
 import vllm.v1.engine.core
 from vllm_mindspore.v1.engine.core import shutdown
+
 vllm.v1.engine.core.DPEngineCoreProc.shutdown = shutdown
 
 from vllm_mindspore.utils import (
@@ -66,6 +71,7 @@ from vllm_mindspore.utils import (
     get_dtype_size,
     ascend_device_count_stateless,
     ascend_is_initialized,
+    ms_memory_profiling,
 )
 
 vllm.utils.direct_register_custom_op = direct_register_custom_op
@@ -74,6 +80,7 @@ vllm.utils.async_tensor_h2d = async_tensor_h2d
 vllm.utils.get_dtype_size = get_dtype_size
 vllm.utils.cuda_device_count_stateless = ascend_device_count_stateless
 vllm.utils.cuda_is_initialized = ascend_is_initialized
+vllm.utils.memory_profiling = ms_memory_profiling
 vllm.config.cuda_device_count_stateless = ascend_device_count_stateless
 
 import vllm.executor
@@ -84,7 +91,6 @@ from vllm_mindspore.model_executor.models.registry import (
     MindSporeModelRegistry,
     _SUBPROCESS_COMMAND,
 )
-
 
 vllm.config.ModelRegistry = MindSporeModelRegistry
 
@@ -100,11 +106,9 @@ from vllm.model_executor.model_loader import get_model_architecture
 
 vllm.model_executor.model_loader.get_model_architecture = get_ms_model_architecture
 vllm.model_executor.model_loader.utils.get_model_architecture = (
-    get_ms_model_architecture
-)
+    get_ms_model_architecture)
 vllm.model_executor.model_loader.loader.get_model_architecture = (
-    get_ms_model_architecture
-)
+    get_ms_model_architecture)
 
 from vllm_mindspore.model_executor.sampling_metadata import (
     SequenceGroupToSample,
@@ -131,12 +135,10 @@ vllm.worker.cache_engine.CacheEngine.swap_in = ms_swap_in
 vllm.worker.cache_engine.CacheEngine.swap_out = ms_swap_out
 
 from vllm_mindspore.model_executor.model_loader.weight_utils import (
-    safetensors_weights_iterator,
-)
+    safetensors_weights_iterator)
 
 vllm.model_executor.model_loader.loader.safetensors_weights_iterator = (
-    safetensors_weights_iterator
-)
+    safetensors_weights_iterator)
 
 from vllm_mindspore.worker.worker import _warm_up_model
 from vllm_mindspore.worker.profile import (
@@ -156,15 +158,13 @@ from vllm_mindspore.worker.model_runner import (
 )
 
 vllm.worker.model_runner.ModelInputForGPUBuilder._get_cuda_graph_pad_size = (
-    _get_cuda_graph_pad_size
-)
+    _get_cuda_graph_pad_size)
 vllm.worker.model_runner.GPUModelRunnerBase._dummy_run = _dummy_run
 
 import vllm.worker.multi_step_model_runner
 
 vllm.worker.multi_step_model_runner._get_supported_attention_backends = (
-    _get_supported_attention_backends
-)
+    _get_supported_attention_backends)
 
 from vllm_mindspore.executor.multiproc_worker_utils import (
     get_mp_context as ms_get_mp_context,
@@ -181,8 +181,9 @@ import vllm.executor.multiproc_worker_utils
 vllm.executor.multiproc_worker_utils.ProcessWorkerWrapper.terminate_worker = ms_terminate_worker
 
 import vllm.v1.executor.multiproc_executor
-vllm.v1.executor.multiproc_executor.get_mp_context = ms_get_mp_context
 import vllm.v1.utils
+
+vllm.v1.executor.multiproc_executor.get_mp_context = ms_get_mp_context
 vllm.v1.utils.get_mp_context = ms_get_mp_context
 
 from vllm_mindspore.executor.ray_gpu_executor import (
@@ -217,6 +218,7 @@ vllm.config.ParallelConfig.has_unfinished_dp = has_unfinished_dp
 
 from .utils import update_modules
 from vllm_mindspore.attention.backends import ms_attn
+
 update_modules("vllm.attention.backends.flash_attn", ms_attn)
 
 from vllm_mindspore.worker.spec_decode_worker import (
@@ -227,51 +229,64 @@ from vllm_mindspore.worker.spec_decode_worker import (
     _merge_outputs,
 )
 from vllm.spec_decode.spec_decode_worker import SpecDecodeWorker
+
 SpecDecodeWorker.__init__ = spec_decode_worker_init
 SpecDecodeWorker._verify_tokens = _verify_tokens
 SpecDecodeWorker._run_no_spec = _run_no_spec
 
 from vllm.model_executor.layers.spec_decode_base_sampler import SpecDecodeBaseSampler
+
 SpecDecodeBaseSampler._create_output = _create_output
 
 from vllm.spec_decode.top1_proposer import Top1Proposer
+
 Top1Proposer._merge_outputs = _merge_outputs
 
 from vllm_mindspore.model_executor.layers.rejection_sampler import _smallest_positive_value, _multinomial
 from vllm.model_executor.layers.rejection_sampler import RejectionSampler
+
 RejectionSampler._smallest_positive_value = _smallest_positive_value
-RejectionSampler._smallest_positive_value.__set_name__(RejectionSampler, '_smallest_positive_value')
+RejectionSampler._smallest_positive_value.__set_name__(
+    RejectionSampler, '_smallest_positive_value')
 vllm.model_executor.layers.rejection_sampler._multinomial = _multinomial
 
 from vllm_mindspore.v1.sample import rejection_sampler
+
 update_modules("vllm.v1.sample.rejection_sampler", rejection_sampler)
 
 from vllm_mindspore.v1.spec_decode import eagle
+
 update_modules("vllm.v1.spec_decode.eagle", eagle)
 
 from vllm_mindspore.v1.attention.backends import flash_attn
 import vllm.v1.attention.backends
-sys.modules['vllm.v1.attention.backends.flash_attn'] = flash_attn
-import vllm.v1.attention.backends.flash_attn
 
+sys.modules['vllm.v1.attention.backends.flash_attn'] = flash_attn
+
+import vllm.v1.attention.backends.flash_attn
 import vllm.v1.worker.gpu_model_runner
 
 from vllm_mindspore.v1.worker.gpu_model_runner import _prepare_inputs
+
 vllm.v1.worker.gpu_model_runner.GPUModelRunner._prepare_inputs = _prepare_inputs
 
 from vllm_mindspore.v1.worker.gpu_model_runner import _update_states
+
 vllm.v1.worker.gpu_model_runner.GPUModelRunner._update_states = _update_states
 
 from vllm_mindspore.v1.worker.gpu_model_runner import initialize_kv_cache
+
 vllm.v1.worker.gpu_model_runner.GPUModelRunner.initialize_kv_cache = initialize_kv_cache
 
 import vllm.v1.worker.block_table
 from vllm_mindspore.v1.worker.block_table import BlockTable
+
 vllm.v1.worker.block_table.BlockTable = BlockTable
 vllm.v1.worker.gpu_input_batch.BlockTable = BlockTable
 
 import vllm.v1.worker.gpu_input_batch
 from vllm_mindspore.v1.worker.gpu_input_batch import _make_sampling_metadata, _make_prompt_token_ids_tensor
+
 vllm.v1.worker.gpu_input_batch.InputBatch._make_sampling_metadata = _make_sampling_metadata
 vllm.v1.worker.gpu_model_runner.InputBatch._make_sampling_metadata = _make_sampling_metadata
 vllm.v1.worker.gpu_input_batch.InputBatch._make_prompt_token_ids_tensor = _make_prompt_token_ids_tensor
@@ -283,17 +298,20 @@ from vllm_mindspore.v1.worker.gpu_worker import init_device
 Worker.__init__ = wrapper_worker_init(Worker.__init__)
 Worker.init_device = wrapper_worker_init_device(init_device)
 
-
 import vllm.v1.utils
 from vllm_mindspore.v1.utils import copy_slice
+
 vllm.v1.utils.copy_slice = copy_slice
 vllm.v1.worker.gpu_input_batch.copy_slice = copy_slice
 
 from vllm_mindspore.v1.sample.ops.penalties import _convert_to_tensors
 import vllm.v1.sample.ops.penalties
+
 vllm.v1.sample.ops.penalties._convert_to_tensors = _convert_to_tensors
+
 import vllm.model_executor.layers.utils
 from vllm_mindspore.model_executor.layers.utils import apply_penalties
+
 vllm.model_executor.layers.utils.apply_penalties = apply_penalties
 vllm.v1.sample.ops.penalties.apply_penalties = apply_penalties
 
@@ -303,35 +321,41 @@ from vllm_mindspore.v1.sample.ops.topk_topp_sampler import apply_top_k_top_p, ra
 
 import vllm.v1.sample.ops.topk_topp_sampler
 from vllm.v1.sample.ops.topk_topp_sampler import TopKTopPSampler
+
 TopKTopPSampler.forward_native = topk_topp_sampler_forward_native
+
 vllm.v1.sample.ops.topk_topp_sampler.apply_top_k_top_p = apply_top_k_top_p
 vllm.v1.sample.ops.topk_topp_sampler.random_sample = random_sample
 vllm.v1.sample.ops.topk_topp_sampler.apply_top_k_only = apply_top_k_only
+
 from vllm_mindspore.v1.sample.sampler import apply_temperature
 import vllm.v1.sample.sampler
+
 vllm.v1.sample.sampler.Sampler.apply_temperature = apply_temperature
 
 from vllm_mindspore.distributed.shm_broadcast import initialize_ShmRingBuffer
 from vllm.distributed.device_communicators.shm_broadcast import ShmRingBuffer
+
 ShmRingBuffer.__init__ = initialize_ShmRingBuffer
 
 from vllm_mindspore.v1.worker.gpu_worker import compile_or_warm_up_model
 from vllm.v1.worker.gpu_worker import Worker
+
 Worker.compile_or_warm_up_model = compile_or_warm_up_model
 
 from .utils import check_ready
 
 from vllm_mindspore.engine.multiprocessing.engine import cleanup
 import vllm.engine.multiprocessing.engine
+
 vllm.engine.multiprocessing.engine.MQLLMEngine.cleanup = cleanup
 
 try:
     from vllm.distributed.kv_transfer.kv_connector.factory import KVConnectorFactory
 
-    KVConnectorFactory.register_connector(
-        "DLLMDsConnector",
-        "dllm.dkvc.v1.dllm_ds_connector",
-        "DLLMDsConnector")
+    KVConnectorFactory.register_connector("DLLMDsConnector",
+                                          "dllm.dkvc.v1.dllm_ds_connector",
+                                          "DLLMDsConnector")
 except:
     pass
 check_ready()
