@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -15,32 +14,31 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-from collections import Counter
-from typing import Union
-import sys
-import socket
-import threading
 import pickle
+import socket
+import sys
+import threading
 import time
+from collections import Counter
+from socket import socket as socket_type
+from threading import Thread
+from typing import List, Union
 
 import torch
-
-from transformers import PretrainedConfig
-
-
 import vllm.envs as envs
-
-from vllm.config import VllmConfig, CompilationConfig, CompilationLevel, _STR_DTYPE_TO_TORCH_DTYPE
-from vllm.utils import random_uuid
-from vllm.logger import init_logger
+from transformers import PretrainedConfig
 from vllm.compilation.inductor_pass import CallableInductorPass, InductorPass
+from vllm.config import (_STR_DTYPE_TO_TORCH_DTYPE, CompilationConfig,
+                         CompilationLevel, VllmConfig)
+from vllm.logger import init_logger
 from vllm.platforms import CpuArchEnum
+from vllm.utils import random_uuid
 
 logger = init_logger(__name__)
 
 
 def _verify_quantization(self) -> None:
-    # Donnot verify now.
+    # Do not verify now.
     return
 
 
@@ -58,11 +56,9 @@ def vllm_config_post_init(self):
     if self.lora_config:
         self.lora_config.verify_with_cache_config(self.cache_config)
         self.lora_config.verify_with_model_config(self.model_config)
-        self.lora_config.verify_with_scheduler_config(
-            self.scheduler_config)
+        self.lora_config.verify_with_scheduler_config(self.scheduler_config)
     if self.prompt_adapter_config:
-        self.prompt_adapter_config.verify_with_model_config(
-            self.model_config)
+        self.prompt_adapter_config.verify_with_model_config(self.model_config)
 
     if self.quant_config is None and \
         self.model_config is not None and self.load_config is not None:
@@ -99,7 +95,7 @@ def vllm_config_post_init(self):
         # but it is not for mindspore. So here set to CompilationLevel.DYNAMO_AS_IS.
         self.compilation_config.level = CompilationLevel.DYNAMO_AS_IS
         # Set a small compile_sizes for warmup. '20' is not in 'cudagraph_capture_sizes'.
-        # So the warmup can be runned.
+        # So the warmup can be ran.
         self.compilation_config.compile_sizes = [20]
 
     self._set_cudagraph_sizes()
@@ -107,22 +103,22 @@ def vllm_config_post_init(self):
     if self.cache_config is not None and \
         self.cache_config.cpu_offload_gb > 0 and \
         self.compilation_config.level != CompilationLevel.NO_COMPILATION:
-        logger.warning(
-            "CPU offload is not supported with `torch.compile` yet."
-            " Disabling `torch.compile`.")
+        logger.warning("CPU offload is not supported with `torch.compile` yet."
+                       " Disabling `torch.compile`.")
         self.compilation_config.level = CompilationLevel.NO_COMPILATION
 
     if self.lora_config is not None and self.compilation_config.level !=\
             CompilationLevel.NO_COMPILATION:
         logger.warning("LoRA is not supported with `torch.compile` yet. "
-                        "Disabling `torch.compile`.")
+                       "Disabling `torch.compile`.")
         self.compilation_config.level = CompilationLevel.NO_COMPILATION
 
     current_platform.check_and_update_config(self)
 
     if self.model_config and self.model_config.use_mla:
-        logger.info("For MindSpore, MLA supports chunked prefill and prefix cache, "
-                    "so keep them enable.")
+        logger.info(
+            "For MindSpore, MLA supports chunked prefill and prefix cache, "
+            "so keep them enable.")
 
     if not self.instance_id:
         self.instance_id = random_uuid()[:5]
@@ -132,12 +128,13 @@ def _verify_args(self) -> None:
     if (self.max_num_batched_tokens < self.max_model_len
             and not self.chunked_prefill_enabled):
         logger.warning(
-            f"max_num_batched_tokens ({self.max_num_batched_tokens}) is "
-            f"smaller than max_model_len ({self.max_model_len}). "
+            "max_num_batched_tokens (%s) is "
+            "smaller than max_model_len (%s). "
             "This effectively limits the maximum sequence length to "
             "max_num_batched_tokens and makes vLLM reject longer "
             "sequences. Please increase max_num_batched_tokens or "
-            "decrease max_model_len.")
+            "decrease max_model_len.", self.max_num_batched_tokens,
+            self.max_model_len)
 
     if self.max_num_batched_tokens < self.max_num_seqs:
         raise ValueError(
@@ -172,9 +169,8 @@ def _verify_args(self) -> None:
                 f"({self.long_prefill_token_threshold}) cannot be greater "
                 f"than the max_model_len ({self.max_model_len}).")
 
-    if (self.max_long_partial_prefills
-            < 1) or (self.max_long_partial_prefills
-                     > self.max_num_partial_prefills):
+    if (self.max_long_partial_prefills < 1) or (
+            self.max_long_partial_prefills > self.max_num_partial_prefills):
         raise ValueError(
             f"max_long_partial_prefills ({self.max_long_partial_prefills}) "
             "must be greater than or equal to 1 and less than or equal to "
@@ -299,37 +295,50 @@ def _get_and_verify_dtype(
 
 
 class SocketProcessGroup:
-    def __init__(self, master_ip: str, master_port: int, rank: int, world_size: int):
+
+    def __init__(self, master_ip: str, master_port: int, rank: int,
+                 world_size: int):
         self.master_ip = master_ip
         self.master_port = master_port
         self.rank = rank
         self.world_size = world_size
-        self.sockets = []
+        self.sockets: List[socket_type] = []
         self.max_retries = 100
         self.retry_interval = 2
+        self.conn_thread: Union[Thread, None] = None
 
         if self.rank == 0:
             # Master node: create a server socket
-            self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self.server_socket = socket.socket(socket.AF_INET,
+                                               socket.SOCK_STREAM)
             self.server_socket.bind((self.master_ip, self.master_port))
             self.server_socket.listen(self.world_size - 1)
-            logger.info(f"Master node listening on {self.master_ip}:{self.master_port}")
+            logger.info("Master node listening on %s:%s", self.master_ip,
+                        self.master_port)
         else:
             # Worker node: connect to the master
-            self.client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self.client_socket = socket.socket(socket.AF_INET,
+                                               socket.SOCK_STREAM)
             retries = 0
             while retries < self.max_retries:
                 try:
-                    self.client_socket.connect((self.master_ip, self.master_port))
-                    logger.info(f"Worker {self.rank} connected to master at {self.master_ip}:{self.master_port}")
+                    self.client_socket.connect(
+                        (self.master_ip, self.master_port))
+                    logger.info("Worker %s connected to master at %s:%s",
+                                self.rank, self.master_ip, self.master_port)
                     break
                 except ConnectionRefusedError:
                     retries += 1
-                    logger.warning(f"Worker {self.rank} failed to connect to master. Retrying in {self.retry_interval} seconds... ({retries}/{self.max_retries})")
+                    logger.warning(
+                        "Worker %s failed to connect to master. Retrying in %s seconds... (%s/%s)",
+                        self.rank, self.retry_interval, retries,
+                        self.max_retries)
                     time.sleep(self.retry_interval)
             else:
-                raise ConnectionError(f"Worker {self.rank} could not connect to master at {self.master_ip}:{self.master_port} after {self.max_retries} retries.")
-    
+                raise ConnectionError(
+                    f"Worker {self.rank} could not connect to master at {self.master_ip}:{self.master_port} after {self.max_retries} retries."
+                )
+
     def accept_connections(self):
         for _ in range(self.world_size - 1):
             conn, addr = self.server_socket.accept()
@@ -339,7 +348,8 @@ class SocketProcessGroup:
     def initialize_group(self):
         if self.rank == 0:
             # Master node: accept connections from workers
-            self.conn_thread = threading.Thread(target=self.accept_connections, daemon=True)
+            self.conn_thread = threading.Thread(target=self.accept_connections,
+                                                daemon=True)
             self.conn_thread.start()
         else:
             # Worker node: no additional setup needed
@@ -360,16 +370,16 @@ def stateless_init_dp_group(self) -> SocketProcessGroup:
     """
     Initialize a stateless data parallel process group using sockets.
     """
-    dp_group = SocketProcessGroup(            
-            self.data_parallel_master_ip,
-            self.get_next_dp_init_port(),
-            self.data_parallel_rank,
-            self.data_parallel_size)
+    dp_group = SocketProcessGroup(self.data_parallel_master_ip,
+                                  self.get_next_dp_init_port(),
+                                  self.data_parallel_rank,
+                                  self.data_parallel_size)
     dp_group.initialize_group()
     return dp_group
 
 
-def has_unfinished_dp(dp_group: SocketProcessGroup, has_unfinished: bool) -> bool:
+def has_unfinished_dp(dp_group: SocketProcessGroup,
+                      has_unfinished: bool) -> bool:
     """
     Check if any process in the group has unfinished tasks.
     """
@@ -383,29 +393,32 @@ def has_unfinished_dp(dp_group: SocketProcessGroup, has_unfinished: bool) -> boo
             data = conn.recv(1024)
             worker_result = pickle.loads(data)
             results.append(worker_result)
-        
+
         # Perform OR operation (any True means unfinished)
         aggregated_result = any(results)
-        
+
         # Broadcast the result back to workers
         for conn in dp_group.sockets:
             conn.send(pickle.dumps(aggregated_result))
-        
+
         return aggregated_result
     else:
         # Worker node: send result to master
         dp_group.client_socket.send(pickle.dumps(has_unfinished))
-        
+
         # Receive aggregated result from master
         data = dp_group.client_socket.recv(1024)
         aggregated_result = pickle.loads(data)
         return aggregated_result
 
-def stateless_destroy_socket_process_group(dp_group: "SocketProcessGroup") -> None:
+
+def stateless_destroy_socket_process_group(
+        dp_group: "SocketProcessGroup") -> None:
     """
     Destroy the socket-based data parallel process group.
     This function closes all sockets and cleans up resources.
     """
     if dp_group:
         dp_group.close()
-        logger.info(f"Socket process group for rank {dp_group.rank} destroyed.")
+        logger.info("Socket process group for rank %s destroyed.",
+                    dp_group.rank)
