@@ -21,6 +21,8 @@ import os
 import json
 import sys
 import subprocess
+import tarfile
+import shutil
 from types import SimpleNamespace
 
 import mindspore as ms
@@ -44,7 +46,28 @@ from vllm.entrypoints.openai.api_server import router as vllm_router
 from vllm.entrypoints.openai.api_server import engine_client
 
 from fastapi import Request
-from fastapi.responses import Response, JSONResponse
+from fastapi.responses import Response, JSONResponse, FileResponse
+
+
+VLLM_DEFAULT_PROFILE_ENV_NAME = "VLLM_TORCH_PROFILING_DIR"
+VLLM_MS_PROFILE_CONFIG_PATH_ENV_NAME = "VLLM_MS_PROFILE_CONFIG_PATH"
+
+# default vllm-mindspore profile config is based on the vllm backend start dir
+# the content example is like follow
+# {
+#     "enable_profile": true,
+#     "profile_config": {
+#         "profile_type": "device",
+#         "start_iteration": 50,
+#         "sample_iteration": 10,
+#         "profile_output_path": "./graph",
+#         "online_ananlyse": true,
+#         "profiler_level": "Level1",
+#         "with_stack": true,
+#         "activities": ["CPU", "NPU"]
+#     }
+# }
+DEFAULT_VLLM_MS_CONFIG_FILE_PATH = "./vllm_ms_profile.config"
 
 vllm_logger = init_logger(__name__)
 
@@ -86,7 +109,7 @@ class ProfileControllerConfig:
                 out_dict[key] = value.to_dict()
             elif isinstance(value, ProfilerLevel):
                 out_dict[key] = value.value
-            elif key == "ctivities":
+            elif key == "activities":
                 # ctivities is a list of ProfilerActivity Enum, deal it single case
                 out_list = []
                 for elem in value:
@@ -98,7 +121,9 @@ class ProfileControllerConfig:
 
 
 default_profile_config = ProfileControllerConfig()
-
+# this avariable is because origin vLLM profiler is controlled by the output path
+# in vllm-mindspore, the output path is package files dir
+profile_results_path = os.getenv(VLLM_DEFAULT_PROFILE_ENV_NAME, "./profile_results")
 
 # Control profile class
 class ProfileController:
@@ -244,10 +269,8 @@ default_profile_file_controller_config.profile_config = ProfileControllerConfig(
 
 # the Profiler class for vLLM, it will take the start and stop api from vLLM to control profile
 class AdapterControlProfiler:
-    def __init__(self, output_path: str, config_path: str):
-        self.output_path = output_path
+    def __init__(self, config_path: str):
         self.config_path = config_path
-
     
     def get_config(self):
         if not os.path.exists(self.config_path):
@@ -277,27 +300,16 @@ class AdapterControlProfiler:
     
     def stop(self):
         vllm_mindspore_profile_controller.stop()
-
-    
-VLLM_DEFAULT_PROFILE_ENV_NAME = "VLLM_TORCH_PROFILING_DIR"
-VLLM_MS_PROFILE_CONFIG_PATH_ENV_NAME = "VLLM_MS_PROFILE_CONFIG_PATH"
-
-# default vllm-mindspore profile config is based on the vllm backend start dir
-# the content example is like follow
-# {
-#     "enable_profile": true,
-#     "profile_config": {
-#         "profile_type": "device",
-#         "start_iteration": 50,
-#         "sample_iteration": 10,
-#         "profile_output_path": "./graph",
-#         "online_ananlyse": true,
-#         "profiler_level": "Level1",
-#         "with_stack": true,
-#         "activities": ["CPU", "NPU"]
-#     }
-# }
-DEFAULT_VLLM_MS_CONFIG_FILE_PATH = "./vllm_ms_profile.config"
+        
+        # package the profile result
+        current_profile_output_path = ProfilerContext().ascend_ms_dir
+        vllm_logger.info(f"packaging the profile dir: {current_profile_output_path}")
+        
+        profile_dir_name = os.path.basename(current_profile_output_path)
+        package_profile_file_path = f"{profile_results_path}/{profile_dir_name}.tar.gz"
+        
+        with tarfile.open(package_profile_file_path, "w:gz") as tar:
+            tar.add(current_profile_output_path, arcname=os.path.basename(current_profile_output_path))
 
 
 # the profile controller init function, if the vLLM is not enable profile, this init function will provide the api
@@ -329,6 +341,19 @@ def init_vllm_mindspore_profile_controller() -> None:
                "vllm_ms_profile_config_example": default_profile_file_controller_config.to_dict()}
         return JSONResponse(ret)
     
+    @vllm_router.get("/get_profile_result_files")
+    async def get_profile_result_files(raw_request: Request):
+        profile_result_file_list = os.listdir(profile_results_path)
+        ret = {
+            "vllm_ms_profile_files": profile_result_file_list
+        }
+        return JSONResponse(ret)
+    
+    @vllm_router.get("/get_profile_data/<file_name>")
+    async def get_profile_data(file_name: str):
+        profile_file_path = f"{profile_results_path}/{file_name}"
+        return FileResponse(profile_file_path, filename=file_name)
+    
     return 
 
 # wrapper vLLM worker init functions
@@ -357,9 +382,12 @@ def wrapper_worker_init_device(func) -> None:
         # based on the VLLM_TORCH_PROFILING_DIR environment variable.
         worker = args[0]
         profile_config_path = os.getenv(VLLM_MS_PROFILE_CONFIG_PATH_ENV_NAME, DEFAULT_VLLM_MS_CONFIG_FILE_PATH)
-        # this avariable is because origin vLLM profiler is controlled by the output path
-        # the real worked output path is in profile controller config file
-        profile_output_path = os.getenv(VLLM_DEFAULT_PROFILE_ENV_NAME, "./graph")
-        worker.profiler = AdapterControlProfiler(profile_output_path, profile_config_path)
+
+        # reset profile results dir
+        if os.path.exists(profile_results_path):
+            shutil.rmtree(profile_results_path)
+        os.mkdir(profile_results_path)
+        
+        worker.profiler = AdapterControlProfiler(profile_config_path)
     return new_func
 
