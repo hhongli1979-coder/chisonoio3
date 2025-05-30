@@ -24,7 +24,7 @@ else:
 
 import numpy as np
 
-from mindspore import Parameter, Tensor, mint, nn, jit, ops, mutable
+from mindspore import Parameter, Tensor, mint, nn, ops, mutable
 from mindspore.common import dtype as mstype
 
 
@@ -45,7 +45,7 @@ from vllm_mindspore.model_executor.model_loader.weight_utils import \
     default_weight_loader
 from vllm_mindspore.model_executor.models.utils import (
     PPMissingLayer, make_empty_intermediate_tensors_factory, make_layers,
-    maybe_prefix)
+    maybe_prefix, _jit, set_enforce_eager)
 from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
 from vllm_mindspore.model_executor.models.model_base import MsModelBase, Fake_Attention, Fake_Attention_V1
 from vllm_mindspore.model_executor.models.attention_mask import LowerTriangularMask
@@ -62,6 +62,7 @@ from vllm.distributed import get_pp_group, get_tensor_model_parallel_world_size
 from vllm.forward_context import get_forward_context
 from vllm_mindspore.v1.attention.backends.flash_attn import FlashAttentionMetadata
 import mindspore as ms
+
 
 class Qwen2MLP(nn.Cell):
     def __init__(
@@ -95,7 +96,6 @@ class Qwen2MLP(nn.Cell):
                              "Only silu is supported for now.")
         self.act_fn = SwiGLU()
 
-    @jit
     def construct(self, x):
         x, _ = self.gate_up_proj(x)
         x = self.act_fn(x)
@@ -177,7 +177,6 @@ class Qwen2Attention(nn.Cell):
             attn_type=attn_type
         )
 
-    @jit
     def construct(
         self,
         positions: Tensor,
@@ -250,7 +249,6 @@ class Qwen2DecoderLayer(nn.Cell):
                                                 eps=config.rms_norm_eps,
                                                 params_dtype=mstype.bfloat16,)
 
-    @jit
     def construct(
         self,
         positions: Tensor,
@@ -302,6 +300,7 @@ class Qwen2Model(nn.Cell):
         self.config = config
         self.quant_config = quant_config
         self.vocab_size = config.vocab_size
+        set_enforce_eager(vllm_config.model_config.enforce_eager)
 
         if get_pp_group().is_first_rank or (config.tie_word_embeddings
                                             and get_pp_group().is_last_rank):
@@ -336,7 +335,7 @@ class Qwen2Model(nn.Cell):
     def get_input_embeddings(self, input_ids: Tensor) -> Tensor:
         return self.embed_tokens(input_ids)
 
-    @jit
+    @_jit
     def construct(
         self,
         input_ids: Optional[Tensor],
@@ -492,7 +491,7 @@ class Qwen2ForCausalLM(MsModelBase):
 
         self.prefill = True
         self.mstype = STR_DTYPE_TO_MS_DTYPE.get(self.model_config.dtype, self.model_config.dtype)
-        self.casual_mask = LowerTriangularMask(dtype=self.mstype, 
+        self.casual_mask = LowerTriangularMask(dtype=self.mstype,
                                                max_model_len=self.model_config.max_model_len)
         self.set_model_inputs(self.prefill)
         if envs.VLLM_USE_V1:
@@ -646,7 +645,7 @@ class Qwen2ForCausalLM(MsModelBase):
             # To enforce prefill and decode are both complied in warmup process.
             # So set max_context_lens to 0 for prefill and 1 for decode.
             max_context_lens=0 if self.prefill else 1,
-            query_start_loc = None
+            query_start_loc=None
         )
 
     def load_weights(self, weights: Iterable[Tuple[str, Tensor]]) -> Set[str]:

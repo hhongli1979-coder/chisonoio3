@@ -311,7 +311,6 @@ class VocabParallelEmbedding(nn.Cell):
             added_vocab_end_index,
         )
 
-    @jit
     def construct(self, input_):
         if self.tp_size > 1:
             # Build the mask.

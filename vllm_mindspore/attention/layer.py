@@ -147,7 +147,6 @@ class Attention(nn.Cell):
                                               scale_value=scale,
                                               kv_head_num=num_kv_heads)
 
-    @jit
     def construct(
         self,
         query: Tensor,
