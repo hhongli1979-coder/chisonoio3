@@ -215,6 +215,14 @@ RayDistributedExecutor._init_workers_ray = ms_init_workers_ray
 vllm.executor.ray_distributed_executor.initialize_ray_cluster = initialize_ray_cluster
 vllm.executor.ray_utils.initialize_ray_cluster = initialize_ray_cluster
 
+from vllm_mindspore.executor.executor_base import (
+    wrapper_distributed_executor_base_init,
+    distributed_execute_model,
+)
+from vllm.executor.executor_base import DistributedExecutorBase
+DistributedExecutorBase.__init__ = wrapper_distributed_executor_base_init(DistributedExecutorBase.__init__)
+DistributedExecutorBase.execute_model = distributed_execute_model
+
 import vllm.engine.llm_engine
 import vllm.engine.async_llm_engine
 
