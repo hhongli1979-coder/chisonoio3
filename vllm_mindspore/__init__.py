@@ -178,6 +178,10 @@ import vllm.worker.multi_step_model_runner
 vllm.worker.multi_step_model_runner._get_supported_attention_backends = (
     _get_supported_attention_backends)
 
+from vllm_mindspore.distributed.parallel_state import wrapper_group_coordinator_init
+from vllm.distributed.parallel_state import GroupCoordinator
+GroupCoordinator.__init__ = wrapper_group_coordinator_init(GroupCoordinator.__init__)
+
 from vllm_mindspore.executor.multiproc_worker_utils import (
     get_mp_context as ms_get_mp_context,
     terminate_worker as ms_terminate_worker,
