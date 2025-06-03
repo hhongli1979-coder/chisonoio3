@@ -1,7 +1,8 @@
-#!/usr/bin/env python3
+# type: ignore
+# isort: skip_file
+# !/usr/bin/env python3
 # encoding: utf-8
 # Copyright 2025 Huawei Technologies Co., Ltd
-# Copyright 2024 The vLLM team.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -16,7 +17,6 @@
 # limitations under the License.
 # ============================================================================
 """test cpu communicator and share memory"""
-import pytest
 import multiprocessing
 import random
 import time
@@ -25,11 +25,10 @@ from typing import List
 import numpy as np
 import torch.distributed as dist
 
-import vllm_mindspore
+import vllm_mindspore  # noqa: F401, E402
 
 from vllm.distributed.device_communicators.shm_broadcast import MessageQueue
-from vllm.distributed.utils import StatelessProcessGroup
-from vllm.utils import get_ip, get_open_port, update_environment_variables, get_distributed_init_method
+from vllm.utils import get_ip, get_open_port, get_distributed_init_method
 
 
 def get_arrays(n: int, seed: int = 0) -> List[np.ndarray]:
@@ -48,7 +47,9 @@ def distributed_run(fn, world_size):
     distributed_init_method = get_distributed_init_method("127.0.0.1", port)
 
     for i in range(number_of_processes):
-        p = multiprocessing.Process(target=fn, args=(distributed_init_method, i, world_size))
+        p = multiprocessing.Process(target=fn,
+                                    args=(distributed_init_method, i,
+                                          world_size))
         processes.append(p)
         p.start()
 
@@ -77,7 +78,6 @@ def worker_fn_wrapper(fn):
 
 @worker_fn_wrapper
 def worker_fn():
-
     rank = dist.get_rank()
     if rank == 0:
         port = get_open_port()
@@ -88,7 +88,7 @@ def worker_fn():
         dist.broadcast_object_list(recv, src=0)
         ip, port = recv
 
-    stateless_pg = dist.new_group([0,1,2,3], backend="gloo")
+    stateless_pg = dist.new_group([0, 1, 2, 3], backend="gloo")
 
     for pg in [dist.group.WORLD, stateless_pg]:
 
@@ -133,8 +133,5 @@ def worker_fn():
             print("StatelessProcessGroup passed the test!")
 
 
-@pytest.mark.level0
-@pytest.mark.platform_arm_ascend910b_training
-@pytest.mark.env_single
 def test_shm_broadcast():
     distributed_run(worker_fn, 4)
