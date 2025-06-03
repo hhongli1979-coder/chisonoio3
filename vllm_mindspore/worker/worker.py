@@ -48,6 +48,8 @@ def _prepare_input_for_warmup(model_config, model_runner, cache_engine, is_prefi
     seq_len = model_runner.scheduler_config.max_num_batched_tokens if is_prefill else 1
     dummy_data = model_runner.input_registry.dummy_data_for_profiling(model_config, seq_len, model_runner.mm_registry)
     block_tables = [i for i in range(math.ceil(seq_len / cache_engine.block_size))]
+    # print("seq_len----",seq_len,flush=True)
+    # print("block_tables----",block_tables,flush=True)
     seqs = [
         SequenceGroupMetadata(
             request_id=str(idx),
@@ -61,6 +63,7 @@ def _prepare_input_for_warmup(model_config, model_runner, cache_engine, is_prefi
         )
         for idx in range(bs)
     ]
+    # print("seqs----",seqs,flush=True)
 
     finished_requests_ids = [seq.request_id for seq in seqs]
     model_input = model_runner.prepare_model_input(seqs, finished_requests_ids=finished_requests_ids)

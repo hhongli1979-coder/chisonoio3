@@ -68,7 +68,6 @@ logger = init_logger(__name__)
 
 _ACTIVATION_REGISTRY = {"silu": F.silu}
 
-
 # === Vision Inputs === #
 
 class _Qwen2VLMultiModalProcessor(Qwen2VLMultiModalProcessor):
@@ -221,6 +220,13 @@ class Qwen2_5_VisionAttention(nn.Cell):
 
         q = mint.squeeze(q, 0)
         k = mint.squeeze(k, 0)
+        # print("seq_length------",seq_length,flush=True)
+        # print("q.shape------",q.shape,flush=True)
+        # print("k.shape------",k.shape,flush=True)
+        # print("v.shape------",v.shape,flush=True)
+        # print("self.num_heads // self.tp_size------",self.num_heads // self.tp_size,flush=True)
+        # print("cu_seqlens------",cu_seqlens,flush=True)
+        # print("1 / math.sqrt(q.shape[-1])------",1 / math.sqrt(q.shape[-1]),flush=True)
 
         context_layer = ops.flash_attention_score(
             q,
@@ -901,6 +907,7 @@ class Qwen2_5_VLForConditionalGeneration(MsModelBase, SupportsMultiModal):
         if input_ids is None:
             dyn_input_ids = None
         else:
+            # dyn_input_ids = ms.Tensor(shape=[None] * input_ids.ndim, dtype=input_ids.dtype)
             dyn_input_ids = ms.Tensor(shape=[None] * input_ids.ndim, dtype=input_ids.dtype)
 
         if position_ids is None:
@@ -1037,7 +1044,12 @@ class Qwen2_5_VLForConditionalGeneration(MsModelBase, SupportsMultiModal):
         q_seq_lens = ms.Tensor.from_numpy(np.array(attn_metadata.query_lens, dtype=np.int32))
         block_tables = attn_metadata.block_tables
         attn_mask = self.casual_mask.gen_attention_mask(is_prefill, positions, query_lens)
-
+        # print("positions---2222222--", positions.shape, flush=True)
+        # print("is_prefill---222222--", is_prefill, flush=True)
+        # print("slot_mapping---222222--", slot_mapping, flush=True)
+        # print("attn_mask--222222---", attn_mask, flush=True)
+        # print("batch_valid_length--222222---", batch_valid_length, flush=True)
+        # print("q_seq_lens---222222--", q_seq_lens, flush=True)
         # ms.runtime.synchronize()
         # start = time.time()
         model_output = self.model(input_ids,
