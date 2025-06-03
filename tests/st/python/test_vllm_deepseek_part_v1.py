@@ -33,6 +33,8 @@ env_vars = {
     "HCCL_DETERMINISTIC": "true",
     "ATB_MATMUL_SHUFFLE_K_ENABLE": "0",
     "ATB_LLM_LCOC_ENABLE": "0",
+    "HCCL_IF_BASE_PORT": "60000",
+    "LCAL_COMM_ID": "127.0.0.1:10068"
 }
 # set env
 env_manager.setup_ai_environment(env_vars)
@@ -47,7 +49,6 @@ class TestDeepSeek:
     @pytest.mark.level0
     @pytest.mark.platform_arm_ascend910b_training
     @pytest.mark.env_single
-    @pytest.mark.skip(reason="gs master branch is not suit for the newest mindformers.")
     def test_deepseek_r1(self):
         """
         test case deepseek r1 w8a8
