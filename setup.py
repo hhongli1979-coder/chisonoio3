@@ -28,7 +28,6 @@ from setuptools import find_packages, setup
 from setuptools.command.build_ext import build_ext
 from setuptools import Extension
 import subprocess
-import warnings
 
 
 def load_module_from_path(module_name, path):
@@ -215,9 +214,5 @@ setup(
     ext_modules=_get_ext_modules(),
     include_package_data=True,
     package_data=package_data,
-    entry_points={
-        "console_scripts": [
-            "vllm-mindspore=vllm_mindspore.scripts:main",
-        ],
-    },
+    scripts=["bin/vllm-mindspore"],
 )
