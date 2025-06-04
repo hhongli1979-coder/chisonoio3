@@ -28,6 +28,12 @@ By using the `vllm-mindspore`, popular open-source models, can run seamlessly fo
 
 Install from source code. [Wiki Installation.](https://gitee.com/mindspore/vllm-mindspore/wikis/Getting%20Started/Installation)
 
+#### Installation from script
+
+```shell
+bash install.sh clean
+```
+
 #### Set up using Docker
 
 ##### Pre-built images
