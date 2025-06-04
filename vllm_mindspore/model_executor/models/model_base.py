@@ -35,6 +35,7 @@ import vllm.envs as envs
 
 from vllm_mindspore.v1.attention.backends.flash_attn import FlashAttentionMetadata
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
+from vllm_mindspore.model_executor.models.attention_mask import LowerTriangularMask
 
 class MsModelBase():
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
@@ -56,6 +57,10 @@ class MsModelBase():
         self.enable_prefix_caching = vllm_config.cache_config.enable_prefix_caching
         self.is_multi_step = vllm_config.scheduler_config.is_multi_step
         self.is_multi_step_chunked_prefill = self.is_multi_step and self.enable_chunked_prefill
+
+        self.mstype = STR_DTYPE_TO_MS_DTYPE.get(self.model_config.dtype, self.model_config.dtype)
+        self.casual_mask = LowerTriangularMask(dtype=self.mstype,
+                                               max_model_len=self.model_config.max_model_len)
 
     def get_model_path(self):
         model_name_or_path = self.model_config.model

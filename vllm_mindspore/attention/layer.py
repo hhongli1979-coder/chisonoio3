@@ -160,6 +160,9 @@ class Attention(nn.Cell):
         self.flatten = True
         self.block_size = block_size
         self.sliding_window = sliding_window
+        self.dtype = torch.get_default_dtype()
+        self.kv_cache_dtype = self.dtype if kv_cache_dtype == "auto" \
+            else kv_cache_dtype
 
         input_layout = "TH"
         scale = float(scale)
@@ -186,14 +189,14 @@ class Attention(nn.Cell):
         self.kv_shape = [num_block, block_size, num_kv_heads, head_size]
         if self.use_mla:
             self.kv_cache = [
-                (torch.zeros(self.kv_shape, dtype=torch.bfloat16, device="Ascend"),)
+                (torch.zeros(self.kv_shape, dtype=self.kv_cache_dtype, device="Ascend"),)
                 for _ in range(get_current_vllm_config().parallel_config.pipeline_parallel_size)
             ]
         else:
             self.kv_cache = [
                 (
-                    torch.zeros(self.kv_shape, dtype=torch.bfloat16, device="Ascend"),
-                    torch.zeros(self.kv_shape, dtype=torch.bfloat16, device="Ascend"),
+                    torch.zeros(self.kv_shape, dtype=self.kv_cache_dtype, device="Ascend"),
+                    torch.zeros(self.kv_shape, dtype=self.kv_cache_dtype, device="Ascend"),
                 )
                 for _ in range(get_current_vllm_config().parallel_config.pipeline_parallel_size)
             ]
