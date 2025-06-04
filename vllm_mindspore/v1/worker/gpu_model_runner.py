@@ -21,7 +21,9 @@ from vllm.logger import init_logger
 from vllm.v1.worker.gpu_input_batch import CachedRequestState
 from vllm.model_executor.layers.rotary_embedding import MRotaryEmbedding
 from vllm.sampling_params import SamplingType
-
+from vllm.attention import AttentionType
+from vllm.v1.kv_cache_interface import KVCacheSpec, SlidingWindowSpec
+from vllm.model_executor.layers.fused_moe import FusedMoE
 
 logger = init_logger(__name__)
 def _prepare_inputs(
@@ -419,7 +421,6 @@ def _update_states(self, scheduler_output: "SchedulerOutput") -> None:
     if batch_changed:
         self.input_batch.refresh_sampling_metadata()
 
-
 def wrapper_gpu_model_runner_execute_model(func):
 
     def new_func(*args, **kwargs):
@@ -441,3 +442,50 @@ def wrapper_gpu_model_runner_execute_model(func):
             )
 
     return new_func
+
+def get_kv_cache_spec(self) -> dict[str, KVCacheSpec]:
+    """
+    Generates the KVCacheSpec by parsing the kv cache format from each
+    Attention module in the static forward context.
+    Returns:
+        KVCacheSpec: A dictionary mapping layer names to their KV cache
+        format. Layers that do not need KV cache are not included.
+    """
+
+    forward_ctx = self.vllm_config.compilation_config.static_forward_context
+    block_size = self.vllm_config.cache_config.block_size
+    use_mla = self.vllm_config.model_config.use_mla
+    kv_cache_spec: dict[str, KVCacheSpec] = {}
+    for layer_name, attn_module in forward_ctx.items():
+        if isinstance(attn_module, FusedMoE):
+            continue
+
+        # TODO: Support other attention modules, e.g., sliding window,
+        # cross-attention
+        if attn_module.attn_type == AttentionType.DECODER:
+            if attn_module.sliding_window is not None:
+                kv_cache_spec[layer_name] = SlidingWindowSpec(
+                    block_size=block_size,
+                    num_kv_heads=attn_module.num_kv_heads,
+                    head_size=attn_module.head_size,
+                    dtype=self.kv_cache_dtype,
+                    sliding_window=attn_module.sliding_window,
+                    use_mla=use_mla)
+            else:
+                kv_cache_spec[layer_name] = FullAttentionSpec(
+                    block_size=block_size,
+                    num_kv_heads=attn_module.num_kv_heads,
+                    head_size=attn_module.head_size,
+                    dtype=self.kv_cache_dtype,
+                    use_mla=use_mla)
+        elif attn_module.attn_type in (AttentionType.ENCODER,
+                                        AttentionType.ENCODER_ONLY):
+            # encoder-only attention does not need KV cache.
+            continue
+        elif attn_module.attn_type == AttentionType.ENCODER_DECODER:
+            raise NotImplementedError
+        else:
+            raise ValueError(
+                f"Unknown attention type: {attn_module.attn_type}")
+
+    return kv_cache_spec

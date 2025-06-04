@@ -339,14 +339,17 @@ class LlamaModel(nn.Cell):
         layer_type: Type[LlamaDecoderLayer] = LlamaDecoderLayer,
     ):
         super().__init__()
-        config = vllm_config
+        config = vllm_config.model_config.hf_config
+
         self.config = config
         self.padding_idx = config.pad_token_id
         self.vocab_size = config.vocab_size
         self.org_vocab_size = config.vocab_size
         # TODO: Support quant_config cache_config
-        quant_config = None
-        cache_config = None
+        quant_config = vllm_config.quant_config
+        self.quant_config = quant_config
+        cache_config = vllm_config.cache_config
+        lora_config = vllm_config.lora_config
 
         if get_pp_group().is_first_rank or (
             config.tie_word_embeddings and get_pp_group().is_last_rank
@@ -479,7 +482,7 @@ class LlamaForCausalLM(MsModelBase, SupportsPP):
         super().__init__(vllm_config=vllm_config, prefix=prefix)
 
         quant_config = vllm_config.quant_config
-        self.model = LlamaModel(vllm_config=self.config)
+        self.model = LlamaModel(vllm_config=vllm_config)
 
         if get_pp_group().is_last_rank:
             self.unpadded_vocab_size = self.config.vocab_size
