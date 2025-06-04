@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# encoding: utf-8
+# isort: skip_file
 # Copyright 2025 Huawei Technologies Co., Ltd
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -15,13 +15,15 @@
 # limitations under the License.
 # ============================================================================
 """test mf deepseek r1 smoothquant."""
-import pytest
 import os
+import pytest
 from . import set_env
+
 env_manager = set_env.EnvVarManager()
 # def env
 env_vars = {
-    "MINDFORMERS_MODEL_CONFIG": "./config/predict_deepseek_r1_671b_w8a8_smoothquant.yaml",
+    "MINDFORMERS_MODEL_CONFIG":
+    "./config/predict_deepseek_r1_671b_w8a8_smoothquant.yaml",
     "ASCEND_CUSTOM_PATH": os.path.expandvars("$ASCEND_HOME_PATH/../"),
     "vLLM_MODEL_BACKEND": "MindFormers",
     "MS_ENABLE_LCCL": "off",
@@ -35,15 +37,16 @@ env_vars = {
 }
 # set env
 env_manager.setup_ai_environment(env_vars)
-import vllm_mindspore
-from vllm import LLM, SamplingParams
+import vllm_mindspore  # noqa: F401, E402
+from vllm import LLM, SamplingParams  # noqa: E402
+
 
 class TestDeepSeek:
     """
     Test Deepseek.
     """
 
-    @pytest.mark.level0
+    @pytest.mark.level1
     @pytest.mark.platform_arm_ascend910b_training
     @pytest.mark.env_single
     def test_deepseek_r1(self):
@@ -57,11 +60,17 @@ class TestDeepSeek:
         ]
 
         # Create a sampling params object.
-        sampling_params = SamplingParams(temperature=0.0, max_tokens=10, top_k=1)
+        sampling_params = SamplingParams(temperature=0.0,
+                                         max_tokens=10,
+                                         top_k=1)
 
         # Create an LLM.
-        llm = LLM(model="/home/workspace/mindspore_dataset/weight/DeepSeek-R1-W8A8-smoothquant-newconfig",
-                  trust_remote_code=True, gpu_memory_utilization=0.9, tensor_parallel_size=8)
+        llm = LLM(
+            model=
+            "/home/workspace/mindspore_dataset/weight/DeepSeek-R1-W8A8-smoothquant-newconfig",
+            trust_remote_code=True,
+            gpu_memory_utilization=0.9,
+            tensor_parallel_size=8)
         # Generate texts from the prompts. The output is a list of RequestOutput objects
         # that contain the prompt, generated text, and other information.
         outputs = llm.generate(prompts, sampling_params)
