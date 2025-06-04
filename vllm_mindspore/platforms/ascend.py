@@ -127,3 +127,7 @@ class AscendPlatform(Platform):
         """Get the total memory of a device in bytes."""
         device_props = torch.cuda.get_device_properties(device_id)
         return device_props.total_memory
+
+    @classmethod
+    def get_punica_wrapper(cls) -> str:
+        return "vllm_mindspore.lora.punica_wrapper.punica_npu.PunicaWrapperNPU"

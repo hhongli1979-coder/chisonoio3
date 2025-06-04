@@ -141,8 +141,17 @@ class MsModelBase():
                     module_name = name + "." + module_name
                 yield module_name, sub_module
 
-    def get_submodule(self):
-        raise RuntimeError("Cannot get submodule for mindspore model now!")
+    def get_submodule(self, target: str):
+        parts = target.split(".")
+        if target == "":
+            return self
+        for part in parts:
+            if not part:
+                raise ValueError(f"Invalid submodule path: empty part in '{target}'")
+        current = self
+        for part in parts:
+            current = getattr(current, part)
+        return current
 
     def eval(self):
         self._check_modules_valid()

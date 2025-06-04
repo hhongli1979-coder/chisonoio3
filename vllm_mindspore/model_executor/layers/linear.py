@@ -21,7 +21,7 @@ from abc import abstractmethod
 
 import numpy as np
 import mindspore as ms
-from mindspore import mint, ops, Tensor
+from mindspore import mint, ops, Tensor, jit
 from mindspore import Parameter
 
 from vllm.distributed import (
