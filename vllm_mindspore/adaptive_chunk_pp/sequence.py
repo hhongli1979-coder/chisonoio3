@@ -35,16 +35,17 @@ def patched_init(
     trace_headers: Optional[Mapping[str, str]] = None,
     prompt_adapter_request: Optional[PromptAdapterRequest] = None,
     priority: int = 0,
+    draft_size: int = 1,
 ) -> None:
     original_init(
         self, request_id, seqs, arrival_time, sampling_params,
         lora_request, pooling_params, pooled_data, encoder_seq,
-        trace_headers, prompt_adapter_request, priority
+        trace_headers, prompt_adapter_request, priority, draft_size
     )
     self.chunk_sizes = get_optimize_chunks(len(self.first_seq.prompt_token_ids))
     self.chunk_index = 0
-logger.info(f'Prompt length:{len(self.first_seq.prompt_token_ids)}')
-logger.info(f'Optimized chunk sizes:{self.chunk_sizes}')
+    logger.info(f'Prompt length:{len(self.first_seq.prompt_token_ids)}')
+    logger.info(f'Optimized chunk sizes:{self.chunk_sizes}')
 
 def calculate_layer_time(params, q, pre_kv_len):
     k1, k2, k3, k4 = params
