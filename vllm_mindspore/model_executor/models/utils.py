@@ -155,10 +155,11 @@ def make_empty_intermediate_tensors_factory(keys: List[str], hidden_size: int):
         batch_size: int,
         dtype,
         device,
+        seq_lens: Optional[int] = 1,
     ) -> IntermediateTensors:
         dtype = get_valid_dtype(dtype)
         return IntermediateTensors(
-            {key: mint.zeros((batch_size, hidden_size), dtype=dtype) for key in keys}
+            {key: mint.zeros((batch_size, seq_lens, hidden_size), dtype=dtype) for key in keys}
         )
 
     return make_empty_intermediate_tensors
@@ -229,7 +230,7 @@ def merge_multimodal_embeddings(
     Merge ``multimodal_embeddings`` into ``inputs_embeds`` by overwriting the
     positions in ``inputs_embeds`` corresponding to placeholder tokens in
     ``input_ids``.
-    
+
     ``placeholder_token_id`` can be a list of token ids (e.g, token ids 
     of img_start, img_break, and img_end tokens) when needed: This means 
     the order of these tokens in the ``input_ids`` MUST MATCH the order of 
@@ -242,7 +243,7 @@ def merge_multimodal_embeddings(
     - I is image embedding token
     - B is image break token
     - E is image end token.
-    
+
     Then the image embeddings (that correspond to I's) from vision encoder 
     must be padded with embeddings of S, B, and E in the same order of 
     input_ids for a correct embedding merge.
@@ -252,7 +253,7 @@ def merge_multimodal_embeddings(
     """
     if isinstance(placeholder_token_id, list):
         placeholder_token_id = ms.Tensor(placeholder_token_id,
-                                            device=input_ids.device)
+                                         device=input_ids.device)
         return _merge_multimodal_embeddings(
             inputs_embeds,
             ms.numpy.isin(input_ids, placeholder_token_id),
