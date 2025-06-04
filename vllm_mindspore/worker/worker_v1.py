@@ -30,28 +30,6 @@ logger = init_logger(__name__)
 
 @torch.inference_mode()
 def determine_available_memory(self) -> int:
-    # kv_caches: Dict[str, torch.Tensor] = {}
-    # kv_cache_spec = self.model_runner.get_kv_cache_spec()
-    # for layer_name, layer_spec in kv_cache_spec.items():
-    #     if isinstance(layer_spec, FullAttentionSpec):
-    #         # Use an empty tensor instead of `None`` to force Dynamo to pass
-    #         # it by reference, rather by specializing on the value ``None``.
-    #         npu_k_cache = torch.zeros([0, 0, 0, 0],
-    #                                     dtype=layer_spec.dtype,
-    #                                     device=self.device)
-    #         npu_v_cache = torch.zeros([0, 0, 0, 0],
-    #                                     dtype=layer_spec.dtype,
-    #                                     device=self.device)
-    #         kv_caches[layer_name] = (npu_k_cache, npu_v_cache)
-    #     else:
-    #         raise NotImplementedError
-
-    # runner_kv_caches: List[torch.Tensor] = []
-    # bind_kv_cache(
-    #     kv_caches,
-    #     self.vllm_config.compilation_config.static_forward_context,
-    #     runner_kv_caches)
-
     # Profile the memory usage of the model and get the maximum number of
     # cache blocks that can be allocated with the remaining free memory.
     NPUPlatform.empty_cache()

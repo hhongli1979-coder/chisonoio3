@@ -211,7 +211,32 @@ from vllm.v1.worker.gpu_worker import Worker
 Worker.compile_or_warm_up_model = compile_or_warm_up_model
 
 # ================ For vllm-ascend ================
+# ============ For 0.8.5 start ===========
+import importlib
 import types
+memory_mod = importlib.import_module("torch.cuda.memory")
+if not hasattr(memory_mod, "NPUPluggableAllocator"):
+    memory_mod.NPUPluggableAllocator = memory_mod.CUDAPluggableAllocator
+sys.modules["torch_npu.op_plugin"] = types.ModuleType("torch_npu.op_plugin")
+sys.modules["torch_npu.op_plugin.atb"] = types.ModuleType("torch_npu.op_plugin.atb")
+fake_mod = types.ModuleType("torch_npu.op_plugin.atb._atb_ops")
+fake_mod._register_atb_extensions = lambda *a, **kw: None
+sys.modules["torch_npu.op_plugin.atb._atb_ops"] = fake_mod
+fake_mod = types.ModuleType("torchair._contrib")
+sys.modules["torchair._contrib"] = fake_mod
+fake_mod = types.ModuleType("torchair._contrib.custom_torch_ops")
+sys.modules["torchair._contrib.custom_torch_ops"] = fake_mod
+import torch
+if not hasattr(torch, "Tag"):
+    class _FakeTag:
+        needs_fixed_stride_order = "needs_fixed_stride_order"
+    torch.Tag = _FakeTag
+fake_fused_moe = types.ModuleType("vllm.model_executor.layers.fused_moe.fused_moe")
+fake_fused_moe.direct_register_custom_op = lambda *a, **kw: None
+sys.modules["vllm.model_executor.layers.fused_moe.fused_moe"] = fake_fused_moe
+import vllm_ascend.ops
+vllm_ascend.ops.register_dummy_fusion_op = lambda *a, **kw: None
+# ============ For 0.8.5 end ===========
 fake_mod = types.ModuleType("vllm_ascend.vllm_ascend_C")
 fake_mod.init_module = fake_mod.python_create_and_map = fake_mod.python_unmap_and_release = lambda *a, **kw: None
 sys.modules.update({"vllm_ascend.vllm_ascend_C": fake_mod})
