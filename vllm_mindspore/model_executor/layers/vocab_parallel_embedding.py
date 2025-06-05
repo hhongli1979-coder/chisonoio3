@@ -27,11 +27,14 @@ from vllm.distributed import (divide, get_tensor_model_parallel_rank,
                               tensor_model_parallel_all_reduce,)
 from vllm.model_executor.layers.quantization.base_config import (
     QuantizationConfig)
+from vllm.config import get_current_vllm_config
 
 from vllm_mindspore.model_executor.layers.quantization.base_config import (
     QuantizeMethodBase, method_has_implemented_embedding)
 from vllm_mindspore.model_executor.utils import set_weight_attrs
 from vllm_mindspore.distributed.communication_op import ReduceFromModelParallelRegion
+from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
+
 from mindspore import jit
 
 DEFAULT_VOCAB_PADDING_SIZE = 64
@@ -244,7 +247,9 @@ class VocabParallelEmbedding(nn.Cell):
         self.quant_method: QuantizeMethodBase = quant_method
 
         if params_dtype is None:
-            params_dtype = mstype.float16
+            model_config = get_current_vllm_config().model_config
+            params_dtype = STR_DTYPE_TO_MS_DTYPE.get(
+                model_config.dtype, model_config.dtype)
         # Divide the weight matrix along the vocaburaly dimension.
         self.num_added_embeddings = self.num_embeddings - self.org_vocab_size
         self.num_embeddings_per_partition = divide(

@@ -51,7 +51,6 @@ from vllm_mindspore.model_executor.layers.rotary_embedding import get_rope
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 
 from vllm_mindspore.model_executor.models.model_base import MsModelBase
-from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
 from vllm.sequence import IntermediateTensors
 from vllm.attention import AttentionMetadata
@@ -206,7 +205,6 @@ class LlamaAttention(nn.Cell):
             per_layer_sliding_window=sliding_window,
             prefix=f"{prefix}.attn",
         )
-        self.attn_mask = mint.triu(mint.ones(size=(128, 128), dtype=mstype.float16), 1) * -10000.0
 
     @jit
     def construct(

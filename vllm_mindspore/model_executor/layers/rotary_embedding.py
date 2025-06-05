@@ -25,8 +25,10 @@ from mindspore.common import dtype as mstype
 
 from transformers import PretrainedConfig
 
-from vllm_mindspore.model_executor.custom_op import CustomOp
+from vllm.config import get_current_vllm_config
 
+from vllm_mindspore.model_executor.custom_op import CustomOp
+from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
 def _apply_rotary_emb(
     x: Tensor,
@@ -677,11 +679,16 @@ def get_rope(
     base: int,
     is_neox_style: bool = True,
     rope_scaling: Optional[Dict[str, Any]] = None,
-    dtype: Optional[Any] = mstype.float16,
+    dtype: Optional[Any] = None,
     partial_rotary_factor: float = 1.0,
-) -> InferRotaryEmbedding:
+) -> RotaryEmbedding:
     if not is_neox_style:
         raise NotImplementedError("is_neox_style of rope is not supported yet.")
+
+    if dtype is None:
+        model_config = get_current_vllm_config().model_config
+        dtype = STR_DTYPE_TO_MS_DTYPE.get(
+            model_config.dtype, model_config.dtype)
 
     if rope_scaling is not None:
         # Transforms every value that is a list into a tuple for caching calls
@@ -718,12 +725,12 @@ def get_rope(
             high_freq_factor = rope_scaling["high_freq_factor"]
             original_max_position = rope_scaling[
                 "original_max_position_embeddings"]
-            rotary_emb = Llama3RotaryEmbedding(head_size, rotary_dim,
-                                               max_position, base,
-                                               is_neox_style, dtype,
-                                               scaling_factor, low_freq_factor,
-                                               high_freq_factor,
-                                               original_max_position)  
+            rotary_emb = InferLlama3RotaryEmbedding(head_size, rotary_dim,
+                                                    max_position, base,
+                                                    is_neox_style, dtype,
+                                                    scaling_factor, low_freq_factor,
+                                                    high_freq_factor,
+                                                    original_max_position)  
 
         elif scaling_type == "default":
             if "mrope_section" in rope_scaling:
