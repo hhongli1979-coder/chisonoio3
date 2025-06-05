@@ -16,4 +16,7 @@ for i in range(8):
 init_semaphore(name="/lock_decode_launch", initial_value=1)
 for i in range(8):
     init_semaphore(name=f"/lock_decode_launch{i}", initial_value=1)
+init_semaphore(name="/lock_logits_launch", initial_value=1)
+for i in range(8):
+    init_semaphore(name=f"/lock_logits_launch{i}", initial_value=1)
 print()

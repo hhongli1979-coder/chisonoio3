@@ -14,4 +14,7 @@ for i in range(8):
 clean_semaphore(name="/lock_decode_launch")
 for i in range(8):
     clean_semaphore(name=f"/lock_decode_launch{i}")
+clean_semaphore(name="/lock_logits_launch")
+for i in range(8):
+    clean_semaphore(name=f"/lock_logits_launch{i}")
 print()
