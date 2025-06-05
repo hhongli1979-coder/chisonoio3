@@ -38,6 +38,8 @@ if TYPE_CHECKING:
 else:
     Library = None
 
+from packaging.version import Version
+
 from vllm.logger import init_logger
 from vllm.utils import T, TORCH_DTYPE_TO_NUMPY_DTYPE, make_ndarray_with_pad
 
@@ -217,9 +219,6 @@ def check_ready():
     import vllm.envs as envs
     from mindspore import set_context
 
-    # if envs.VLLM_USE_V1:
-    #     raise NotImplementedError("vLLM-MindSpore does not support VLLM V1 now!")
-
     # Common environment variables of predict.
     set_context(jit_config={"jit_level": "O0", "infer_boost": "on"})
     default_env = {
@@ -264,3 +263,10 @@ def convert_np_to_ms_dtype(value):
 def update_modules(name, module):
     logger.debug(f"replace module {name} by {module}")
     sys.modules.update({name: module})
+
+
+def vllm_version_is(version: str):
+    import vllm
+    if vllm.__version__ == '0.8.3': # since vllm-ascend support from 0.8.4, 0.8.3 should be supported too.
+        return True
+    return Version(vllm.__version__) == Version(version)
