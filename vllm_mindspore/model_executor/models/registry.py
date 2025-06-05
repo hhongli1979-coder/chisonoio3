@@ -29,7 +29,7 @@ from vllm.model_executor.models.registry import _ModelRegistry, _LazyRegisteredM
 
 from vllm_mindspore.utils import is_mindformers_model_backend
 
-_MINDSPORE_MODELS = {
+_NATIVE_MODELS = {
     "LlamaForCausalLM": ("llama", "LlamaForCausalLM"),
     "Qwen2ForCausalLM": ("qwen2", "Qwen2ForCausalLM"),
 }
@@ -46,7 +46,7 @@ MindSporeModelRegistry = _ModelRegistry(
             module_name=f"vllm_mindspore.model_executor.models.{mod_relname}",
             class_name=cls_name,
         )
-        for model_arch, (mod_relname, cls_name) in _MINDSPORE_MODELS.items()
+        for model_arch, (mod_relname, cls_name) in _NATIVE_MODELS.items()
     }
     if not is_mindformers_model_backend()
     else {
