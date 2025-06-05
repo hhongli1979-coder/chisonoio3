@@ -240,7 +240,7 @@ class ColumnParallelLinear(LinearBase):
         )
         if bias:
             self.bias = Parameter(
-                mint.zeros(self.output_size_per_partition, dtype=params_dtype)
+                mint.zeros(self.output_size_per_partition, dtype=self.params_dtype)
             )
             set_weight_attrs(
                 self.bias,

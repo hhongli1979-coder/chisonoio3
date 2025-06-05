@@ -146,7 +146,6 @@ class Qwen2Attention(nn.Cell):
             bias=True,
             quant_config=quant_config,
             prefix=f"{prefix}.qkv_proj",
-            params_dtype=mstype.bfloat16,
         )
         self.o_proj = RowParallelLinear(
             input_size=self.total_num_heads * self.head_dim,
@@ -154,7 +153,6 @@ class Qwen2Attention(nn.Cell):
             bias=False,
             quant_config=quant_config,
             prefix=f"{prefix}.o_proj",
-            params_dtype=mstype.bfloat16,
         )
 
         self.rotary_emb = get_rope(
@@ -307,7 +305,6 @@ class Qwen2Model(nn.Cell):
             self.embed_tokens = VocabParallelEmbedding(
                 self.vocab_size,
                 config.hidden_size,
-                params_dtype=mstype.bfloat16,
                 quant_config=quant_config,
                 prefix=f"{prefix}.embed_tokens",
             )
@@ -477,7 +474,6 @@ class Qwen2ForCausalLM(MsModelBase):
             else:
                 self.lm_head = ParallelLMHead(config.vocab_size,
                                               config.hidden_size,
-                                              params_dtype=mstype.bfloat16,
                                               quant_config=quant_config,
                                               prefix=maybe_prefix(prefix, "lm_head"))
             self.logits_processor = LogitsProcessor(config.vocab_size)
