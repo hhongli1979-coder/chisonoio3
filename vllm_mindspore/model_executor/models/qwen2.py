@@ -485,11 +485,9 @@ class Qwen2ForCausalLM(MsModelBase):
             self.model.make_empty_intermediate_tensors)
         self.set_modules({"model": self.model, "lm_head": self.lm_head})
 
-        self.prefill = True
         self.mstype = STR_DTYPE_TO_MS_DTYPE.get(self.model_config.dtype, self.model_config.dtype)
         self.casual_mask = LowerTriangularMask(dtype=self.mstype, 
                                                max_model_len=self.model_config.max_model_len)
-        self.set_model_inputs(self.prefill)
         self.kv_caches = [self.model.layers[i].self_attn.attn for i in range(self.model.start_layer, self.model.end_layer)]
 
     def forward(
@@ -506,13 +504,15 @@ class Qwen2ForCausalLM(MsModelBase):
         input_ids = input_ids.to(ms.int64)
         positions = positions.to(ms.int64)
         if is_prefill:
-            if not self.prefill:
-                self.prefill = True
-                self.set_model_inputs(self.prefill)
+            if not self.has_compile_prefill:
+                self.has_compile_prefill = True
+            if not self.in_prefill:
+                self.in_prefill = True
+                self.set_model_inputs(True)
         else:
-            if self.prefill:
-                self.prefill = False
-                self.set_model_inputs(self.prefill)
+            if self.in_prefill:
+                self.in_prefill = False
+                self.set_model_inputs(False)
         model_output = self.model(input_ids,
                                   positions,
                                   key_cache,

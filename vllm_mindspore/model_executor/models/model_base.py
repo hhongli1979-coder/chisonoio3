@@ -61,6 +61,8 @@ class MsModelBase():
         self.mstype = STR_DTYPE_TO_MS_DTYPE.get(self.model_config.dtype, self.model_config.dtype)
         self.casual_mask = LowerTriangularMask(dtype=self.mstype,
                                                max_model_len=self.model_config.max_model_len)
+        self.in_prefill = False
+        self.has_compile_prefill = False
 
     def get_model_path(self):
         model_name_or_path = self.model_config.model
@@ -254,7 +256,7 @@ class MsModelBase():
             context_lens=0,
             # To enforce prefill and decode are both complied in warmup process.
             # So set max_context_lens to 0 for prefill and 1 for decode.
-            max_context_lens=0 if self.prefill else 1,
+            max_context_lens=0 if not self.has_compile_prefill else 1,
             query_start_loc = None
         )
 

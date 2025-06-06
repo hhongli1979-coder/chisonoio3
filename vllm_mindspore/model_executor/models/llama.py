@@ -32,7 +32,7 @@ from vllm_mindspore.model_executor.layers.linear import (
 )
 from vllm_mindspore.model_executor.layers.logits_processor import LogitsProcessor
 from vllm_mindspore.attention import Attention
-from vllm_mindspore.model_executor.layers.activation import SiluAndMul
+from vllm_mindspore.model_executor.layers.activation import SwiGLU
 from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import (
     DEFAULT_VOCAB_PADDING_SIZE,
     ParallelLMHead,
@@ -96,7 +96,7 @@ class LlamaMLP(nn.Cell):
                 f"Unsupported activation: {hidden_act}. "
                 "Only silu is supported for now."
             )
-        self.act_fn = SiluAndMul()
+        self.act_fn = SwiGLU()
 
     @jit
     def construct(self, x):
@@ -519,9 +519,6 @@ class LlamaForCausalLM(MsModelBase, SupportsPP):
 
         self.set_modules({"model": self.model, "lm_head": self.lm_head})
 
-        self.prefill = True
-        self.set_model_inputs(self.prefill)
-
         self.kv_caches = [self.model.layers[i].self_attn.attn for i in range(self.model.start_layer, self.model.end_layer)]
 
     def tie_lmhead_weights(self):
@@ -542,14 +539,16 @@ class LlamaForCausalLM(MsModelBase, SupportsPP):
         positions = positions.to(mstype.int64)   
         if is_prefill:
             input_ids = ops.expand_dims(input_ids, 0)
-            if not self.prefill:
-                self.prefill = True
-                self.set_model_inputs(self.prefill)
+            if not self.has_compile_prefill:
+                self.has_compile_prefill = True
+            if not self.in_prefill:
+                self.in_prefill = True
+                self.set_model_inputs(True)
         else:
             input_ids = ops.expand_dims(input_ids, 1)
-            if self.prefill:
-                self.prefill = False
-                self.set_model_inputs(self.prefill)
+            if self.in_prefill:
+                self.in_prefill = False
+                self.set_model_inputs(False)
         model_output = self.model(input_ids,
                                   positions,
                                   key_cache,
