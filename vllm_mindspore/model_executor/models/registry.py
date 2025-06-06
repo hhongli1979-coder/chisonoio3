@@ -18,16 +18,12 @@
 
 import os
 import pickle
-import subprocess
 import sys
-import tempfile
-from typing import Callable, TypeVar
+from typing import TypeVar
 
-import cloudpickle
+from vllm.model_executor.models.registry import _LazyRegisteredModel, _ModelRegistry
 
-from vllm.model_executor.models.registry import _ModelRegistry, _LazyRegisteredModel
-
-from vllm_mindspore.utils import is_mindformers_model_backend
+from vllm_mindspore.utils import is_mindformers_model_backend, vllmModelBackendEnum
 
 _MINDSPORE_MODELS = {
     "LlamaForCausalLM": ("llama", "LlamaForCausalLM"),
@@ -36,9 +32,16 @@ _MINDSPORE_MODELS = {
 
 _MINDFORMERS_MODELS = {
     "Qwen2ForCausalLM": ("qwen2", "Qwen2ForCausalLM"),
+    "Qwen3ForCausalLM": ("qwen3", "Qwen3ForCausalLM"),
     "DeepseekV3ForCausalLM": ("deepseek_v3", "DeepseekV3ForCausalLM"),
     "DeepSeekMTPModel": ("deepseek_mtp", "DeepseekV3MTPForCausalLM"),
 }
+
+_MF_MODELS = "vllm_mindspore.model_executor.models.mf_models"
+_MF_MODULE_PATH = (
+    _MF_MODELS if os.getenv("vLLM_MODEL_BACKEND") == vllmModelBackendEnum.MF 
+    else f"{_MF_MODELS}.mcore"
+)
 
 MindSporeModelRegistry = _ModelRegistry(
     {
@@ -51,7 +54,7 @@ MindSporeModelRegistry = _ModelRegistry(
     if not is_mindformers_model_backend()
     else {
         model_arch: _LazyRegisteredModel(
-            module_name=f"vllm_mindspore.model_executor.models.mf_models.{mod_relname}",
+            module_name=f"{_MF_MODULE_PATH}.{mod_relname}",
             class_name=cls_name,
         )
         for model_arch, (mod_relname, cls_name) in _MINDFORMERS_MODELS.items()
