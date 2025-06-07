@@ -112,6 +112,9 @@ class MsModelBase():
         self.parallel_config = vllm_config.parallel_config
         self.load_config = vllm_config.load_config
         self.scheduler_config = vllm_config.scheduler_config
+        self.enable_micro_batch = False if vllm_config.additional_config is None or \
+                      vllm_config.additional_config.enable_micro_batch is None else \
+                      vllm_config.additional_config.enable_micro_batch
 
         self.modules_dict = None
 
