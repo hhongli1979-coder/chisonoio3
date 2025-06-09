@@ -32,7 +32,7 @@ from vllm_mindspore.model_executor.layers.linear import (
 )
 from vllm_mindspore.model_executor.layers.logits_processor import LogitsProcessor
 from vllm_mindspore.attention import Attention
-from vllm_mindspore.model_executor.layers.activation import SwiGLU
+from vllm_mindspore.model_executor.layers.activation import SiluAndMul
 from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import (
     DEFAULT_VOCAB_PADDING_SIZE,
     ParallelLMHead,
@@ -96,7 +96,7 @@ class LlamaMLP(nn.Cell):
                 f"Unsupported activation: {hidden_act}. "
                 "Only silu is supported for now."
             )
-        self.act_fn = SwiGLU()
+        self.act_fn = SiluAndMul()
 
     @jit
     def construct(self, x):
