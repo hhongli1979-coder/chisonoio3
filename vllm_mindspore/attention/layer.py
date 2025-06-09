@@ -229,6 +229,8 @@ class Attention(nn.Cell):
             batch_valid_length: shape = [batch_size, ]
             block_tables: shape = [block_size, num_block]
         """
+        key = key.contiguous()
+        value = value.contiguous()
         cache_out = self.reshape_and_cache(key, value, key_cache, value_cache, slot_mapping)
         query = ops.depend(query, cache_out)
         if is_prefill:
@@ -257,6 +259,9 @@ class Attention(nn.Cell):
             actual_seq_kvlen: shape = [batch_size, ]
         NOTE: Currently `PyNative` mode does not support operations in "TH" form, so it will be converted to "BSH" form.
         """
+        query = query.contiguous()
+        key = key.contiguous()
+        value = value.contiguous()
         _, _, _, output = self.flash_attention(
             query,
             key,
@@ -290,6 +295,7 @@ class Attention(nn.Cell):
             block_tables: shape = [block_size, num_block]
             context_lens: shape = [batch_size, ]
         """
+        query = query.contiguous()
         output = self.paged_attention(
             query,
             key_cache,
