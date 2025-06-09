@@ -22,8 +22,10 @@ from mindspore import Parameter, Tensor, mint, ops
 from mindspore.common import dtype as mstype
 from mindspore.common.dtype import typing
 
-from vllm_mindspore.model_executor.custom_op import CustomOp
+from vllm.config import get_current_vllm_config
 
+from vllm_mindspore.model_executor.custom_op import CustomOp
+from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
 class RMSNorm(CustomOp):
     def __init__(
@@ -31,9 +33,13 @@ class RMSNorm(CustomOp):
         hidden_size: int,
         eps: float = 1e-6,
         var_hidden_size: Optional[int] = None,
-        params_dtype: Optional[Any] = mstype.float16,
+        params_dtype: Optional[Any] = None,
     ) -> None:
         super().__init__()
+        if params_dtype is None:
+            model_config = get_current_vllm_config().model_config
+            params_dtype = STR_DTYPE_TO_MS_DTYPE.get(
+                model_config.dtype, model_config.dtype)
         self.weight = Parameter(mint.ones(hidden_size, dtype=params_dtype))
         self.rms_norm = ops.RmsNorm(eps)
 
