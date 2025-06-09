@@ -149,7 +149,6 @@ class InferRotaryEmbedding(CustomOp):
     ) -> None:
         super().__init__()
         self.rotary_embedding_op = ops.ApplyRotaryPosEmb(2)
-        self.gather = ops.Gather()
         self.head_size = head_size
         self.rotary_dim = rotary_dim
         self.max_position_embeddings = max_position_embeddings
@@ -191,8 +190,8 @@ class InferRotaryEmbedding(CustomOp):
         if is_prefill:
             return self.rotary_embedding_op(query, key, self.freqs_cos, self.freqs_sin, batch_valid_length)
 
-        freqs_cos = self.gather(self.freqs_cos, positions, 0)
-        freqs_sin = self.gather(self.freqs_sin, positions, 0)
+        freqs_cos = self.freqs_cos.index_select(0, positions)
+        freqs_sin = self.freqs_cos.index_select(0, positions)
         return self.rotary_embedding_op(query, key, freqs_cos, freqs_sin, batch_valid_length)
 
 
