@@ -25,8 +25,11 @@ from mindspore.common import dtype as mstype
 
 from transformers import PretrainedConfig
 
-from vllm_mindspore.model_executor.custom_op import CustomOp
+from vllm.config import get_current_vllm_config
 
+from vllm_mindspore.model_executor.custom_op import CustomOp
+from vllm_mindspore.model_executor.custom_op import CustomOp
+from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
 def _apply_rotary_emb(
     x: Tensor,
@@ -523,9 +526,14 @@ def get_rope(
     base: int,
     is_neox_style: bool = True,
     rope_scaling: Optional[Dict[str, Any]] = None,
-    dtype: Optional[Any] = mstype.float16,
+    dtype: Optional[Any] = None,
     partial_rotary_factor: float = 1.0,
 ) -> InferRotaryEmbedding:
+    if dtype is None:
+        model_config = get_current_vllm_config().model_config
+        dtype = STR_DTYPE_TO_MS_DTYPE.get(
+            model_config.dtype, model_config.dtype)
+
     if rope_scaling is not None:
         # Transforms every value that is a list into a tuple for caching calls
         rope_scaling_tuple = {
