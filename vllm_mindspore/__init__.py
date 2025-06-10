@@ -266,6 +266,9 @@ from vllm.v1.worker.gpu_model_runner import GPUModelRunner
 vllm.v1.worker.gpu_model_runner.GPUModelRunner.execute_model = \
     wrapper_gpu_model_runner_execute_model(GPUModelRunner.execute_model)
 
+from vllm_mindspore.v1.worker.gpu_model_runner import get_kv_cache_spec
+vllm.v1.worker.gpu_model_runner.GPUModelRunner.get_kv_cache_spec = get_kv_cache_spec
+
 import vllm.v1.worker.block_table
 from vllm_mindspore.v1.worker.block_table import BlockTable
 vllm.v1.worker.block_table.BlockTable = BlockTable

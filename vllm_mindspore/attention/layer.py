@@ -18,12 +18,14 @@
 """Common layer for LLM."""
 from typing import Any, Dict, List, Optional, Tuple
 
+import torch
+
 from mindspore import Tensor, mint, nn, ops, jit
 from mindspore.common import dtype as mstype
 from mindspore.ops.auto_generate import PagedAttention, ReshapeAndCache
 from mindspore.ops.operations.nn_ops import FlashAttentionScore
 
-from vllm.config import CacheConfig
+from vllm.config import CacheConfig, get_current_vllm_config
 from vllm.attention.backends.abstract import AttentionType
 from vllm.model_executor.layers.quantization.base_config import (
     QuantizationConfig)
@@ -119,17 +121,48 @@ class Attention(nn.Cell):
         attn_type: str = AttentionType.DECODER,
         **extra_impl_args,
     ) -> None:
-        super().__init__()
         if attn_type != AttentionType.DECODER:
             raise NotImplementedError("Only support DECODER now.")
+
+        super().__init__()
+
+        if per_layer_sliding_window is not None:
+            # per-layer sliding window
+            sliding_window = per_layer_sliding_window
+        elif cache_config is not None:
+            # model-level sliding window
+            sliding_window = cache_config.sliding_window
+        else:
+            sliding_window = None
+
+        if cache_config is not None:
+            kv_cache_dtype = cache_config.cache_dtype
+            block_size = cache_config.block_size
+            is_attention_free = cache_config.is_attention_free
+            calculate_kv_scales = cache_config.calculate_kv_scales
+        else:
+            kv_cache_dtype = "auto"
+            block_size = 16
+            is_attention_free = False
+            calculate_kv_scales = False
+
         if not num_kv_heads:
             num_kv_heads = num_heads
+
+        self.use_mla = use_mla
         self.attn_type = attn_type
         self.num_heads = num_heads
         self.num_kv_heads = num_kv_heads
         self.head_size = head_size
         self.hidden_size_per_partition = num_heads*head_size
         self.kv_hidden_size_per_partition = num_kv_heads*head_size
+
+        self.flatten = True
+        self.block_size = block_size
+        self.sliding_window = sliding_window
+        self.dtype = torch.get_default_dtype()
+        self.kv_cache_dtype = self.dtype if kv_cache_dtype == "auto" \
+            else kv_cache_dtype
 
         input_layout = "TH"
         scale = float(scale)
@@ -146,7 +179,31 @@ class Attention(nn.Cell):
                                               scale_value=scale,
                                               kv_head_num=num_kv_heads)
 
-    @jit
+        compilation_config = get_current_vllm_config().compilation_config
+
+        if prefix in compilation_config.static_forward_context:
+            raise ValueError(f"Duplicate layer name: {prefix}")
+        compilation_config.static_forward_context[prefix] = self
+
+        num_block = 0
+        self.kv_shape = [num_block, block_size, num_kv_heads, head_size]
+        if self.use_mla:
+            self.kv_cache = [
+                (torch.zeros(self.kv_shape, dtype=self.kv_cache_dtype, device="Ascend"),)
+                for _ in range(get_current_vllm_config().parallel_config.pipeline_parallel_size)
+            ]
+        else:
+            self.kv_cache = [
+                (
+                    torch.zeros(self.kv_shape, dtype=self.kv_cache_dtype, device="Ascend"),
+                    torch.zeros(self.kv_shape, dtype=self.kv_cache_dtype, device="Ascend"),
+                )
+                for _ in range(get_current_vllm_config().parallel_config.pipeline_parallel_size)
+            ]
+
+        self.impl = None
+
+    # @jit
     def construct(
         self,
         query: Tensor,
@@ -172,6 +229,8 @@ class Attention(nn.Cell):
             batch_valid_length: shape = [batch_size, ]
             block_tables: shape = [block_size, num_block]
         """
+        key = key.contiguous()
+        value = value.contiguous()
         cache_out = self.reshape_and_cache(key, value, key_cache, value_cache, slot_mapping)
         query = ops.depend(query, cache_out)
         if is_prefill:
@@ -200,6 +259,9 @@ class Attention(nn.Cell):
             actual_seq_kvlen: shape = [batch_size, ]
         NOTE: Currently `PyNative` mode does not support operations in "TH" form, so it will be converted to "BSH" form.
         """
+        query = query.contiguous()
+        key = key.contiguous()
+        value = value.contiguous()
         _, _, _, output = self.flash_attention(
             query,
             key,
@@ -233,6 +295,7 @@ class Attention(nn.Cell):
             block_tables: shape = [block_size, num_block]
             context_lens: shape = [batch_size, ]
         """
+        query = query.contiguous()
         output = self.paged_attention(
             query,
             key_cache,

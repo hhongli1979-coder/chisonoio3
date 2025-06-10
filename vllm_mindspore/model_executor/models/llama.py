@@ -56,8 +56,9 @@ from vllm.sequence import IntermediateTensors
 from vllm.attention import AttentionMetadata
 from vllm.model_executor.models.interfaces import SupportsPP
 from vllm.model_executor.model_loader.weight_utils import maybe_remap_kv_scale_name
+from vllm.config import CacheConfig, VllmConfig
 
-from mindspore import Tensor, mint, jit, nn
+from mindspore import Tensor, mint, jit, nn, ops
 from mindspore import dtype as mstype
 
 
@@ -97,7 +98,7 @@ class LlamaMLP(nn.Cell):
             )
         self.act_fn = SiluAndMul()
 
-    @jit
+    # @jit
     def construct(self, x):
         x, _ = self.gate_up_proj(x)
         x = self.act_fn(x)
@@ -204,27 +205,26 @@ class LlamaAttention(nn.Cell):
             per_layer_sliding_window=sliding_window,
             prefix=f"{prefix}.attn",
         )
-        self.attn_mask = mint.triu(mint.ones(size=(128, 128), dtype=mstype.float16), 1) * -10000.0
 
-    @jit
+    # @jit
     def construct(
         self,
         positions: Tensor,
         hidden_states: Tensor,
-        kv_cache: Tuple[Tensor, Tensor],
-        # attn_metadata: AttentionMetadata,
-        num_prefill_tokens: int,
-        num_decode_tokens: int,
+        key_cache: Tensor,
+        value_cache: Tensor,
+        is_prefill: bool,
         slot_mapping: Tensor,
-        batch_valid_length: Tuple[int],
-        context_lens: Tensor,
+        attn_mask: Tensor,
+        batch_valid_length: Tensor,
+        q_seq_lens: Tensor,
         block_tables: Tensor,
     ) -> Tensor:
         qkv, _ = self.qkv_proj(hidden_states)
         q, k, v = mint.split(qkv, (self.q_size, self.kv_size, self.kv_size), -1)
-        q, k = self.rotary_emb(positions, q, k, context_lens, num_prefill_tokens)
-        attn_output = self.attn(q, k, v, kv_cache, num_prefill_tokens, num_decode_tokens,
-                                slot_mapping, batch_valid_length, context_lens, block_tables, self.attn_mask)
+        q, k = self.rotary_emb(positions, q, k, batch_valid_length, is_prefill)
+        attn_output = self.attn(q, k, v, key_cache, value_cache, is_prefill, slot_mapping, attn_mask,
+                                batch_valid_length, q_seq_lens, block_tables)
         output, _ = self.o_proj(attn_output)
         return output
 
@@ -287,18 +287,18 @@ class LlamaDecoderLayer(nn.Cell):
             config.hidden_size, eps=config.rms_norm_eps
         )
 
-    @jit
+    # @jit
     def construct(
         self,
         positions: Tensor,
         hidden_states: Tensor,
-        kv_cache: Tuple[Tensor, Tensor],
-        # attn_metadata: AttentionMetadata,
-        num_prefill_tokens: int,
-        num_decode_tokens: int,
+        key_cache: Tensor,
+        value_cache: Tensor,
+        is_prefill: bool,
         slot_mapping: Tensor,
-        batch_valid_length: Tuple[int],
-        context_lens: Tensor,
+        attn_mask: Tensor,
+        batch_valid_length: Tensor,
+        q_seq_lens: Tensor,
         block_tables: Tensor,
         residual: Optional[Tensor],
     ) -> Tuple[Tensor, Tensor]:
@@ -312,12 +312,13 @@ class LlamaDecoderLayer(nn.Cell):
         hidden_states = self.self_attn(
             positions,
             hidden_states,
-            kv_cache,
-            num_prefill_tokens,
-            num_decode_tokens,
+            key_cache,
+            value_cache,
+            is_prefill,
             slot_mapping,
+            attn_mask,
             batch_valid_length,
-            context_lens,
+            q_seq_lens,
             block_tables
         )
 
@@ -331,22 +332,20 @@ class LlamaModel(nn.Cell):
     SUPPORT_LORA = False
     SUPPORT_PP = False
 
-    def __init__(
-        self,
-        *,
-        vllm_config,
-        prefix: str = "",
-        layer_type: Type[LlamaDecoderLayer] = LlamaDecoderLayer,
-    ):
+    def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
+
         super().__init__()
-        config = vllm_config
+        config = vllm_config.model_config.hf_config
+
         self.config = config
         self.padding_idx = config.pad_token_id
         self.vocab_size = config.vocab_size
         self.org_vocab_size = config.vocab_size
         # TODO: Support quant_config cache_config
-        quant_config = None
-        cache_config = None
+        quant_config = vllm_config.quant_config
+        self.quant_config = quant_config
+        cache_config = vllm_config.cache_config
+        lora_config = vllm_config.lora_config
 
         if get_pp_group().is_first_rank or (
             config.tie_word_embeddings and get_pp_group().is_last_rank
@@ -362,7 +361,7 @@ class LlamaModel(nn.Cell):
 
         self.start_layer, self.end_layer, self.layers = make_layers(
             config.num_hidden_layers,
-            lambda prefix: layer_type(
+            lambda prefix: LlamaDecoderLayer(
                 config=config,
                 cache_config=cache_config,
                 quant_config=quant_config,
@@ -388,13 +387,13 @@ class LlamaModel(nn.Cell):
         self,
         input_ids: Optional[Tensor],
         positions: Tensor,
-        kv_caches: List[Tuple[Tensor, Tensor]],
-        # attn_metadata: AttentionMetadata,
-        num_prefill_tokens: int,
-        num_decode_tokens: int,
+        key_caches: List[Tensor],
+        value_caches: List[Tensor],
+        is_prefill: bool,
         slot_mapping: Tensor,
-        batch_valid_length: Tuple[int],
-        context_lens: Tensor,
+        attn_mask: Tensor,
+        batch_valid_length: Tensor,
+        q_seq_lens: Tensor,
         block_tables: Tensor,
         intermediate_tensors: Optional[IntermediateTensors] = None,
         inputs_embeds: Optional[Tensor] = None,
@@ -415,12 +414,13 @@ class LlamaModel(nn.Cell):
             hidden_states, residual = layer(
                 positions,
                 hidden_states,
-                kv_caches[i - self.start_layer],
-                num_prefill_tokens,
-                num_decode_tokens,
+                key_caches[i - self.start_layer],
+                value_caches[i - self.start_layer],
+                is_prefill,
                 slot_mapping,
+                attn_mask,
                 batch_valid_length,
-                context_lens,
+                q_seq_lens,
                 block_tables,
                 residual
             )
@@ -479,7 +479,7 @@ class LlamaForCausalLM(MsModelBase, SupportsPP):
         super().__init__(vllm_config=vllm_config, prefix=prefix)
 
         quant_config = vllm_config.quant_config
-        self.model = LlamaModel(vllm_config=self.config)
+        self.model = LlamaModel(vllm_config=vllm_config)
 
         if get_pp_group().is_last_rank:
             self.unpadded_vocab_size = self.config.vocab_size
@@ -519,7 +519,7 @@ class LlamaForCausalLM(MsModelBase, SupportsPP):
 
         self.set_modules({"model": self.model, "lm_head": self.lm_head})
 
-        self.set_model_inputs()
+        self.kv_caches = [self.model.layers[i].self_attn.attn for i in range(self.model.start_layer, self.model.end_layer)]
 
     def tie_lmhead_weights(self):
         self.lm_head = self.lm_head.tie_weights(self.model.embed_tokens)
@@ -528,26 +528,37 @@ class LlamaForCausalLM(MsModelBase, SupportsPP):
         self,
         input_ids,
         positions,
-        kv_caches,
-        attn_metadata,
         intermediate_tensors=None,
         inputs_embeds=None,
         **kwargs
     ):
-        if attn_metadata.num_prefill_tokens > 0:
-            input_ids = input_ids.expand_dims(0)
-        if attn_metadata.num_decode_tokens > 0:
-            input_ids = input_ids.expand_dims(1)
+        key_cache, value_cache = self.get_kvcache()
+        is_prefill, block_tables, slot_mapping, seq_lens, q_seq_lens, attn_mask = \
+            self._get_attn_inputs(input_ids, positions) 
+        input_ids = input_ids.to(mstype.int64)
+        positions = positions.to(mstype.int64)   
+        if is_prefill:
+            if not self.has_compile_prefill:
+                self.has_compile_prefill = True
+            if not self.in_prefill:
+                self.in_prefill = True
+                self.set_model_inputs(True)
+        else:
+            if self.in_prefill:
+                self.in_prefill = False
+                self.set_model_inputs(False)
         model_output = self.model(input_ids,
                                   positions,
-                                  kv_caches,
-                                  **dict(attn_metadata),
-                                  intermediate_tensors=intermediate_tensors,
-                                  inputs_embeds=inputs_embeds)
-        if attn_metadata.num_prefill_tokens > 0:
-            model_output = model_output.squeeze(0)
-        if attn_metadata.num_decode_tokens > 0:
-            model_output = model_output.squeeze(1)
+                                  key_cache,
+                                  value_cache,
+                                  is_prefill,
+                                  slot_mapping,
+                                  attn_mask,
+                                  seq_lens,
+                                  q_seq_lens,
+                                  block_tables,
+                                  intermediate_tensors,
+                                  inputs_embeds)
         return model_output
 
     def load_weights(self, weights: Iterable[Tuple[str, Tensor]]) -> Set[str]:

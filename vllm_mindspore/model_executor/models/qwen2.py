@@ -46,21 +46,20 @@ from vllm_mindspore.model_executor.model_loader.weight_utils import \
 from vllm_mindspore.model_executor.models.utils import (
     PPMissingLayer, make_empty_intermediate_tensors_factory, make_layers,
     maybe_prefix)
+
 from vllm.model_executor.sampling_metadata import SamplingMetadata
-from vllm_mindspore.model_executor.models.model_base import MsModelBase, Fake_Attention, Fake_Attention_V1
+from vllm_mindspore.model_executor.models.model_base import MsModelBase
 from vllm_mindspore.model_executor.models.attention_mask import LowerTriangularMask
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
 
 from vllm.config import CacheConfig, VllmConfig
-import vllm.envs as envs
 from vllm.model_executor.layers.quantization import \
     QuantizationConfig
 from vllm.sequence import IntermediateTensors
 from vllm.attention.backends.abstract import AttentionType
 from vllm.distributed import get_pp_group, get_tensor_model_parallel_world_size
 from vllm.forward_context import get_forward_context
-from vllm_mindspore.v1.attention.backends.flash_attn import FlashAttentionMetadata
 import mindspore as ms
 
 class Qwen2MLP(nn.Cell):
@@ -95,7 +94,7 @@ class Qwen2MLP(nn.Cell):
                              "Only silu is supported for now.")
         self.act_fn = SwiGLU()
 
-    @jit
+    # @jit
     def construct(self, x):
         x, _ = self.gate_up_proj(x)
         x = self.act_fn(x)
@@ -147,7 +146,6 @@ class Qwen2Attention(nn.Cell):
             bias=True,
             quant_config=quant_config,
             prefix=f"{prefix}.qkv_proj",
-            params_dtype=mstype.bfloat16,
         )
         self.o_proj = RowParallelLinear(
             input_size=self.total_num_heads * self.head_dim,
@@ -155,7 +153,6 @@ class Qwen2Attention(nn.Cell):
             bias=False,
             quant_config=quant_config,
             prefix=f"{prefix}.o_proj",
-            params_dtype=mstype.bfloat16,
         )
 
         self.rotary_emb = get_rope(
@@ -177,7 +174,7 @@ class Qwen2Attention(nn.Cell):
             attn_type=attn_type
         )
 
-    @jit
+    # @jit
     def construct(
         self,
         positions: Tensor,
@@ -250,7 +247,7 @@ class Qwen2DecoderLayer(nn.Cell):
                                                 eps=config.rms_norm_eps,
                                                 params_dtype=mstype.bfloat16,)
 
-    @jit
+    # @jit
     def construct(
         self,
         positions: Tensor,
@@ -292,7 +289,11 @@ class Qwen2DecoderLayer(nn.Cell):
 
 class Qwen2Model(nn.Cell):
 
-    def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
+    def __init__(self,
+                 *,
+                 vllm_config: VllmConfig,
+                 prefix: str = "", 
+                 decoder_layer_type: type[nn.Cell] = Qwen2DecoderLayer):
         super().__init__()
 
         config = vllm_config.model_config.hf_config
@@ -308,19 +309,19 @@ class Qwen2Model(nn.Cell):
             self.embed_tokens = VocabParallelEmbedding(
                 self.vocab_size,
                 config.hidden_size,
-                params_dtype=mstype.bfloat16,
                 quant_config=quant_config,
                 prefix=f"{prefix}.embed_tokens",
             )
         else:
             self.embed_tokens = PPMissingLayer()
 
+        decoder_layer_type = decoder_layer_type or Qwen2DecoderLayer
         self.start_layer, self.end_layer, self.layers = make_layers(
             config.num_hidden_layers,
-            lambda prefix: Qwen2DecoderLayer(config=config,
-                                             cache_config=cache_config,
-                                             quant_config=quant_config,
-                                             prefix=prefix),
+            lambda prefix: decoder_layer_type(config=config,
+                                              cache_config=cache_config,
+                                              quant_config=quant_config,
+                                              prefix=prefix),
             prefix=f"{prefix}.layers",
         )
 
@@ -478,7 +479,6 @@ class Qwen2ForCausalLM(MsModelBase):
             else:
                 self.lm_head = ParallelLMHead(config.vocab_size,
                                               config.hidden_size,
-                                              params_dtype=mstype.bfloat16,
                                               quant_config=quant_config,
                                               prefix=maybe_prefix(prefix, "lm_head"))
             self.logits_processor = LogitsProcessor(config.vocab_size)
@@ -490,64 +490,10 @@ class Qwen2ForCausalLM(MsModelBase):
             self.model.make_empty_intermediate_tensors)
         self.set_modules({"model": self.model, "lm_head": self.lm_head})
 
-        self.prefill = True
         self.mstype = STR_DTYPE_TO_MS_DTYPE.get(self.model_config.dtype, self.model_config.dtype)
         self.casual_mask = LowerTriangularMask(dtype=self.mstype, 
                                                max_model_len=self.model_config.max_model_len)
-        self.set_model_inputs(self.prefill)
-        if envs.VLLM_USE_V1:
-            self.kv_caches = [Fake_Attention_V1() for i in range(config.num_hidden_layers)]
-        else:
-            self.kv_caches = [Fake_Attention() for i in range(config.num_hidden_layers)]
-        compilation_config = vllm_config.compilation_config
-
-        if prefix in compilation_config.static_forward_context:
-            raise ValueError(f"Duplicate layer name: {prefix}")
-        for i in range(config.num_hidden_layers):
-            compilation_config.static_forward_context[str(i)] = self.kv_caches[i]
-
-    def set_model_inputs(self, is_prefill):
-        dyn_input_ids = Tensor(shape=[None], dtype=mstype.int64)
-        dyn_position_ids = Tensor(shape=[None], dtype=mstype.int64)
-
-        block_size = self.cache_config.block_size
-        num_kv_heads = self.model_config.get_num_kv_heads(self.parallel_config)
-        head_size = self.model_config.get_head_size()
-        kv_cache_shape = (None, block_size, num_kv_heads, head_size)
-
-        kv_cache_dtype = self.model_config.dtype if self.cache_config.cache_dtype == "auto" \
-            else self.cache_config.cache_dtype
-        if kv_cache_dtype in STR_DTYPE_TO_MS_DTYPE:
-            kv_cache_dtype = STR_DTYPE_TO_MS_DTYPE[kv_cache_dtype]
-
-        num_layers = self.model_config.get_num_layers(self.parallel_config)
-
-        dyn_key_cache = Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype)
-        dyn_value_cache = Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype)
-        dyn_key_caches = mutable([dyn_key_cache for _ in range(num_layers)])
-        dyn_value_caches = mutable([dyn_value_cache for _ in range(num_layers)])
-
-        dyn_slot_mapping = Tensor(shape=[None, ], dtype=mstype.int32)
-        dynamic_attention_mask = Tensor(shape=[None, None], dtype=self.mstype)
-        dyn_batch_valid_length = Tensor(shape=[None,], dtype=mstype.int32)
-        dyn_q_seq_lens = Tensor(shape=[None, ], dtype=mstype.int32)
-        dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
-        dyn_intermediate_tensors = None
-        dyn_inputs_embeds = None
-        self.model.set_inputs(
-            dyn_input_ids,
-            dyn_position_ids,
-            dyn_key_caches,
-            dyn_value_caches,
-            is_prefill,
-            dyn_slot_mapping,
-            dynamic_attention_mask,
-            dyn_batch_valid_length,
-            dyn_q_seq_lens,
-            dyn_block_tables,
-            dyn_intermediate_tensors,
-            dyn_inputs_embeds
-        )
+        self.kv_caches = [self.model.layers[i].self_attn.attn for i in range(self.model.start_layer, self.model.end_layer)]
 
     def forward(
         self,
@@ -558,51 +504,20 @@ class Qwen2ForCausalLM(MsModelBase):
         **kwargs
     ) -> Union[Tensor, IntermediateTensors]:
         key_cache, value_cache = self.get_kvcache()
-        attn_metadata = get_forward_context().attn_metadata
+        is_prefill, block_tables, slot_mapping, seq_lens, q_seq_lens, attn_mask = \
+            self._get_attn_inputs(input_ids, positions)
         input_ids = input_ids.to(ms.int64)
-        if attn_metadata is None:
-            attn_metadata = self._dummy_attention_metadata(input_ids, positions)
-        if not envs.VLLM_USE_V1:
-            seq_lens = attn_metadata.seq_lens
-            max_query_len = attn_metadata.max_query_len
-            # When Mutli-Step is enabled with Chunked-Prefill, prefills and
-            # decodes are scheduled together. In the first step, all the
-            # prefills turn into decodes and max_query_len will be 1.
-            if self.is_multi_step_chunked_prefill and max_query_len == 1:
-                query_lens = [1] * len(seq_lens)
-            else:
-                query_lens = attn_metadata.query_lens
-
-            seq_lens_np = np.array(seq_lens, dtype=np.int32)
-            query_lens_np = np.array(query_lens, dtype=np.int32)
-            kv_cache_lens = seq_lens_np - query_lens_np
-            is_prefill = attn_metadata.num_decode_tokens == 0 and kv_cache_lens.max() == 0
-            slot_mapping = attn_metadata.slot_mapping
-            batch_valid_length = Tensor.from_numpy(np.array(attn_metadata.seq_lens, dtype=np.int32))
-            q_seq_lens = ms.Tensor(query_lens_np, dtype=ms.int32)
-            block_tables = attn_metadata.block_tables
-            position_ids = ms.Tensor(positions, dtype=ms.int32)
-            attn_mask = self.casual_mask.gen_attention_mask(is_prefill, position_ids, query_lens)
-        else:
-            if attn_metadata.max_context_lens == 0:
-                is_prefill = True
-            else:
-                is_prefill = False
-            slot_mapping = attn_metadata.slot_mapping
-            batch_valid_length = Tensor.from_numpy(attn_metadata.seq_lens_np)
-            q_seq_lens = attn_metadata.q_seq_lens
-            block_tables = attn_metadata.block_tables
-            query_lens_np = attn_metadata.q_seq_lens_np
-            attn_mask = self.casual_mask.gen_attention_mask(is_prefill, positions, query_lens_np)
-            positions = positions.to(ms.int64)
+        positions = positions.to(ms.int64)
         if is_prefill:
-            if not self.prefill:
-                self.prefill = True
-                self.set_model_inputs(self.prefill)
+            if not self.has_compile_prefill:
+                self.has_compile_prefill = True
+            if not self.in_prefill:
+                self.in_prefill = True
+                self.set_model_inputs(True)
         else:
-            if self.prefill:
-                self.prefill = False
-                self.set_model_inputs(self.prefill)
+            if self.in_prefill:
+                self.in_prefill = False
+                self.set_model_inputs(False)
         model_output = self.model(input_ids,
                                   positions,
                                   key_cache,
@@ -610,38 +525,12 @@ class Qwen2ForCausalLM(MsModelBase):
                                   is_prefill,
                                   slot_mapping,
                                   attn_mask,
-                                  batch_valid_length,
+                                  seq_lens,
                                   q_seq_lens,
                                   block_tables,
                                   intermediate_tensors,
                                   inputs_embeds)
         return model_output
-
-    def _dummy_attention_metadata(self, input_ids: Tensor, positions: Tensor) -> FlashAttentionMetadata:
-        input_len = input_ids.shape[0]
-        max_seq_len = ms.Tensor(input_len, dtype=ms.int32)
-        seq_lengths = ms.Tensor([input_len], dtype=ms.int32)
-        q_seq_lens = ms.Tensor([input_len], dtype=ms.int32)
-        q_seq_lens_np = np.array([input_len], dtype=np.int32)
-        seq_lens_np = np.array([input_len], dtype=np.int32)
-
-        block_tables = ms.Tensor([[0]], dtype=ms.int32)
-        slot_mapping = [-1 for _ in range(input_len)]
-        slot_mapping = ms.Tensor(slot_mapping, dtype=ms.int32)
-        return FlashAttentionMetadata(
-            max_seq_len=max_seq_len,
-            seq_lens=seq_lengths,
-            seq_lens_np=seq_lens_np,
-            block_tables=block_tables,
-            slot_mapping=slot_mapping,
-            q_seq_lens=q_seq_lens,
-            q_seq_lens_np=q_seq_lens_np,
-            context_lens=0,
-            # To enforce prefill and decode are both complied in warmup process.
-            # So set max_context_lens to 0 for prefill and 1 for decode.
-            max_context_lens=0 if self.prefill else 1,
-            query_start_loc = None
-        )
 
     def load_weights(self, weights: Iterable[Tuple[str, Tensor]]) -> Set[str]:
         params_dict = self.get_params_dict()
