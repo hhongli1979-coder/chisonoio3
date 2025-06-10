@@ -59,6 +59,19 @@ import vllm.v1.engine.core
 from vllm_mindspore.v1.engine.core import shutdown
 vllm.v1.engine.core.DPEngineCoreProc.shutdown = shutdown
 
+import vllm.lora.utils
+from vllm_mindspore.lora.utils import get_supported_lora_modules_ms
+vllm.lora.utils.get_supported_lora_modules = get_supported_lora_modules_ms
+
+from vllm_mindspore.lora.models import LoRAModel_ms, LoRAModelManager_ms
+from vllm_mindspore.lora.worker_manager import _load_adapter_ms    
+import LoRAModelManager
+from vllm.lora.worker_manager import WorkerLoRAManager
+LoRAModelManager._create_lora_modules = LoRAModelManager_ms._create_lora_modules
+LoRAModelManager._set_adapter_mapping = LoRAModelManager_ms._set_adapter_mapping
+WorkerLoRAManager._load_adapter = _load_adapter_ms
+vllm.lora.models.LoRAModel = LoRAModel_ms
+
 from vllm_mindspore.utils import (
     direct_register_custom_op,
     make_tensor_with_pad,
