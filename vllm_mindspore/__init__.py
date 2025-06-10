@@ -37,7 +37,7 @@ if importlib.util.find_spec("vllm_ascend") is not None:
     import vllm_mindspore.patch.patch_vllm_ascend
 else:
     warnings.warn(
-        f"vllm-ascend is not imported because: {e}"
+        f"vllm-ascend is not imported because vllm_ascend is not installed"
     )
 
     from vllm_mindspore.platforms.ascend import AscendPlatform
@@ -96,11 +96,6 @@ else:
 
     vllm.model_executor.sampling_metadata.async_tensor_h2d = async_tensor_h2d
     vllm.model_executor.sampling_metadata.SamplingTensors.from_lists = SamplingTensors.from_lists
-    # from vllm_mindspore.worker.cache_engine import (
-    #     ms_allocate_kv_cache,
-    #     ms_swap_in,
-    #     ms_swap_out,
-    # )
 
     from vllm_mindspore.worker.cache_engine import (
         ms_allocate_kv_cache,

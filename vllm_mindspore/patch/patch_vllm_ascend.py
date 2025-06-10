@@ -3,32 +3,26 @@ import sys
 
 import vllm.utils
 
+import vllm.engine.arg_utils
+from vllm_mindspore.engine.arg_utils import _is_v1_supported_oracle
+vllm.engine.arg_utils.EngineArgs._is_v1_supported_oracle = _is_v1_supported_oracle
+
 from vllm_mindspore.utils import (
-    direct_register_custom_op,
     make_tensor_with_pad,
     async_tensor_h2d,
-    get_dtype_size,
-    ascend_device_count_stateless,
     ascend_is_initialized,
+    ms_memory_profiling,
 )
 
-vllm.utils.direct_register_custom_op = direct_register_custom_op
 vllm.utils.make_tensor_with_pad = make_tensor_with_pad
 vllm.utils.async_tensor_h2d = async_tensor_h2d
-vllm.utils.get_dtype_size = get_dtype_size
-vllm.utils.cuda_device_count_stateless = ascend_device_count_stateless
 vllm.utils.cuda_is_initialized = ascend_is_initialized
-vllm.config.cuda_device_count_stateless = ascend_device_count_stateless
-
-import vllm.executor
-
-vllm.executor.cuda_device_count_stateless = ascend_device_count_stateless
+vllm.utils.memory_profiling = ms_memory_profiling
 
 from vllm_mindspore.model_executor.models.registry import (
     MindSporeModelRegistry,
     _SUBPROCESS_COMMAND,
 )
-
 
 vllm.config.ModelRegistry = MindSporeModelRegistry
 
@@ -42,25 +36,10 @@ from vllm_mindspore.model_executor.model_loader.utils import get_ms_model_archit
 # To patching the get_model_architecture, should import it first.
 from vllm.model_executor.model_loader import get_model_architecture
 
-vllm.model_executor.model_loader.get_model_architecture = get_ms_model_architecture
-vllm.model_executor.model_loader.utils.get_model_architecture = (
-    get_ms_model_architecture
-)
-vllm.model_executor.model_loader.loader.get_model_architecture = (
-    get_ms_model_architecture
-)
+from vllm_mindspore.model_executor.sampling_metadata import SamplingTensors
 
-from vllm_mindspore.model_executor.sampling_metadata import (
-    SequenceGroupToSample,
-    SamplingMetadataCache,
-    SamplingMetadata,
-)
-
-vllm.model_executor.SamplingMetadataCache = SamplingMetadataCache
-vllm.model_executor.SamplingMetadata = SamplingMetadata
-vllm.model_executor.sampling_metadata.SequenceGroupToSample = SequenceGroupToSample
-vllm.model_executor.sampling_metadata.SamplingMetadataCache = SamplingMetadataCache
-vllm.model_executor.sampling_metadata.SamplingMetadata = SamplingMetadata
+vllm.model_executor.sampling_metadata.async_tensor_h2d = async_tensor_h2d
+vllm.model_executor.sampling_metadata.SamplingTensors.from_lists = SamplingTensors.from_lists
 
 from vllm_mindspore.model_executor.model_loader.weight_utils import (
     safetensors_weights_iterator,
