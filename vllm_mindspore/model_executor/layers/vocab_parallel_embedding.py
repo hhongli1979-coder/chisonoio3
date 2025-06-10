@@ -33,7 +33,6 @@ from vllm_mindspore.model_executor.layers.quantization.base_config import (
     QuantizeMethodBase, method_has_implemented_embedding)
 from vllm_mindspore.model_executor.utils import set_weight_attrs
 from vllm_mindspore.distributed.communication_op import ReduceFromModelParallelRegion
-from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
 from mindspore import jit
 
@@ -247,9 +246,7 @@ class VocabParallelEmbedding(nn.Cell):
         self.quant_method: QuantizeMethodBase = quant_method
 
         if params_dtype is None:
-            model_config = get_current_vllm_config().model_config
-            params_dtype = STR_DTYPE_TO_MS_DTYPE.get(
-                model_config.dtype, model_config.dtype)
+            params_dtype = get_current_vllm_config().model_config.dtype
         # Divide the weight matrix along the vocaburaly dimension.
         self.num_added_embeddings = self.num_embeddings - self.org_vocab_size
         self.num_embeddings_per_partition = divide(

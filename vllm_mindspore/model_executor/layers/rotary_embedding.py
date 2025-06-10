@@ -28,7 +28,6 @@ from transformers import PretrainedConfig
 from vllm.config import get_current_vllm_config
 
 from vllm_mindspore.model_executor.custom_op import CustomOp
-from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
 def _apply_rotary_emb(
     x: Tensor,
@@ -687,9 +686,7 @@ def get_rope(
         raise NotImplementedError("is_neox_style of rope is not supported yet.")
 
     if dtype is None:
-        model_config = get_current_vllm_config().model_config
-        dtype = STR_DTYPE_TO_MS_DTYPE.get(
-            model_config.dtype, model_config.dtype)
+        dtype = get_current_vllm_config().model_config.dtype
 
     if rope_scaling is not None:
         # Transforms every value that is a list into a tuple for caching calls

@@ -173,9 +173,7 @@ class LinearBase(ms.nn.Cell):
         self.output_size = output_size
         self.skip_bias_add = skip_bias_add
         if params_dtype is None:
-            model_config = get_current_vllm_config().model_config
-            params_dtype = STR_DTYPE_TO_MS_DTYPE.get(
-                model_config.dtype, model_config.dtype)
+            params_dtype = get_current_vllm_config().model_config.dtype
         self.params_dtype = params_dtype
         if quant_config is None:
             self.quant_method: Optional[QuantizeMethodBase] = UnquantizedLinearMethod()
