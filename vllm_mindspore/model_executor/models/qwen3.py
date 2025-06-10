@@ -37,6 +37,9 @@ from vllm.model_executor.layers.quantization import QuantizationConfig
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.sequence import IntermediateTensors
 
+from vllm_mindspore.model_executor.models.model_base import MsModelBase
+from vllm_mindspore.model_executor.layers.sampler import (SamplerOutput,
+                                                          get_sampler)
 from vllm_mindspore.attention import Attention
 from vllm_mindspore.model_executor.layers.layernorm import RMSNorm
 from vllm_mindspore.model_executor.layers.linear import (QKVParallelLinear,
@@ -257,9 +260,9 @@ class Qwen3Model(Qwen2Model):
                          decoder_layer_type=Qwen3DecoderLayer)
 
 
-class Qwen3ForCausalLM(nn.Cell):
+class Qwen3ForCausalLM(MsModelBase):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
-        super().__init__()
+        super().__init__(vllm_config, prefix=prefix)
         config = vllm_config.model_config.hf_config
         quant_config = vllm_config.quant_config
         lora_config = vllm_config.lora_config
@@ -280,6 +283,7 @@ class Qwen3ForCausalLM(nn.Cell):
                                               quant_config=quant_config,
                                               prefix=maybe_prefix(
                                                   prefix, "lm_head"))
+                self.sampler = get_sampler()
         else:
             self.lm_head = PPMissingLayer()
 
@@ -287,6 +291,9 @@ class Qwen3ForCausalLM(nn.Cell):
 
         self.make_empty_intermediate_tensors = (
             self.model.make_empty_intermediate_tensors)
+
+        self.set_modules({"model": self.model, "lm_head": self.lm_head})
+        self.kv_caches = [self.model.layers[i].self_attn.attn for i in range(self.model.start_layer, self.model.end_layer)]
 
     def get_input_embeddings(self, input_ids: Tensor) -> Tensor:
         return self.model.get_input_embeddings(input_ids)
@@ -327,13 +334,18 @@ class Qwen3ForCausalLM(nn.Cell):
                                   inputs_embeds)
         return model_output
 
+    def sample(
+        self, logits: Tensor, sampling_metadata: SamplingMetadata
+    ) -> Optional[SamplerOutput]:
+        next_tokens = self.sampler(logits, sampling_metadata)
+        return next_tokens
+
     def compute_logits(
         self,
         hidden_states: Tensor,
         sampling_metadata: SamplingMetadata,
     ) -> Optional[Tensor]:
-        logits = self.logits_processor(self.lm_head, hidden_states,
-                                       sampling_metadata)
+        logits = self.logits_processor(self.lm_head, hidden_states, sampling_metadata)
         return logits
 
     def load_weights(self, weights: Iterable[tuple[str,
