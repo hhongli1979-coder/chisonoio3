@@ -189,8 +189,8 @@ class InferRotaryEmbedding(CustomOp):
         if is_prefill:
             return self.rotary_embedding_op(query, key, self.freqs_cos, self.freqs_sin, batch_valid_length)
 
-        freqs_cos = self.freqs_cos.index_select(0, positions)
-        freqs_sin = self.freqs_cos.index_select(0, positions)
+        freqs_cos = mint.index_select(self.freqs_cos, 0, positions)
+        freqs_sin = mint.index_select(self.freqs_sin, 0, positions)
         return self.rotary_embedding_op(query, key, freqs_cos, freqs_sin, batch_valid_length)
 
 
