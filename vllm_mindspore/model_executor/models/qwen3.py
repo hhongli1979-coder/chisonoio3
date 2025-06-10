@@ -129,7 +129,7 @@ class Qwen3Attention(nn.Cell):
         self.q_norm = RMSNorm(self.head_dim, eps=rms_norm_eps)
         self.k_norm = RMSNorm(self.head_dim, eps=rms_norm_eps)
 
-    def forward(
+    def construct(
         self,
         positions: Tensor,
         hidden_states: Tensor,
@@ -262,7 +262,7 @@ class Qwen3Model(Qwen2Model):
 
 class Qwen3ForCausalLM(MsModelBase):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
-        super().__init__(vllm_config, prefix=prefix)
+        super().__init__(vllm_config=vllm_config, prefix=prefix)
         config = vllm_config.model_config.hf_config
         quant_config = vllm_config.quant_config
         lora_config = vllm_config.lora_config
@@ -304,6 +304,7 @@ class Qwen3ForCausalLM(MsModelBase):
         positions: Tensor,
         intermediate_tensors: Optional[IntermediateTensors] = None,
         inputs_embeds: Optional[Tensor] = None,
+        **kwargs
     ) -> Union[Tensor, IntermediateTensors]:
         key_cache, value_cache = self.get_kvcache()
         is_prefill, block_tables, slot_mapping, seq_lens, q_seq_lens, attn_mask = \
