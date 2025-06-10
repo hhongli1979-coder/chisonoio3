@@ -4,12 +4,12 @@ import gc
 import numpy as np
 import torch
 
-from mindspore import mutable
+from mindspore import mutable, ops
 import mindspore as ms
 from vllm_mindspore.v1.attention.backends.flash_attn import (FlashAttentionMetadata,
                                                              FlashAttentionBackend,
                                                              MLABackend)
-from vllm_mindspore.utils import get_valid_dtype
+from vllm_mindspore.utils import get_valid_dtype, is_310p
 
 from vllm.v1.kv_cache_interface import FullAttentionSpec
 from vllm.v1.utils import bind_kv_cache
@@ -171,6 +171,8 @@ def _prepare_inputs(
 def create_block(shape, dtype, name=None, device=None):
     from mindspore import mint
     blocks = mint.empty(shape, dtype=dtype, device=device)
+    if is_310p():
+        blocks = ops.auto_generate.format_cast(blocks, 29)
     return blocks
 
 def initialize_kv_cache(self, kv_cache_config) -> None:
@@ -205,6 +207,9 @@ def initialize_kv_cache(self, kv_cache_config) -> None:
                 kv_cache_shape = self.attn_backend.get_kv_cache_shape(
                     num_blocks, kv_cache_spec.block_size, kv_cache_spec.num_kv_heads,
                     kv_cache_spec.head_size)
+                if is_310p():
+                    kv_cache_shape = (kv_cache_shape[0], kv_cache_shape[1],
+                                    kv_cache_shape[2], kv_cache_shape[3] * kv_cache_shape[4])
                 dtype = kv_cache_spec.dtype
                 dtype = get_valid_dtype(dtype)
                 current_cache = []
