@@ -538,14 +538,12 @@ class LlamaForCausalLM(MsModelBase, SupportsPP):
         input_ids = input_ids.to(mstype.int64)
         positions = positions.to(mstype.int64)   
         if is_prefill:
-            input_ids = ops.expand_dims(input_ids, 0)
             if not self.has_compile_prefill:
                 self.has_compile_prefill = True
             if not self.in_prefill:
                 self.in_prefill = True
                 self.set_model_inputs(True)
         else:
-            input_ids = ops.expand_dims(input_ids, 1)
             if self.in_prefill:
                 self.in_prefill = False
                 self.set_model_inputs(False)
@@ -561,10 +559,6 @@ class LlamaForCausalLM(MsModelBase, SupportsPP):
                                   block_tables,
                                   intermediate_tensors,
                                   inputs_embeds)
-        if is_prefill:
-            model_output = ops.squeeze(model_output, 0)
-        else:
-            model_output = ops.squeeze(model_output, 1)
         return model_output
 
     def load_weights(self, weights: Iterable[Tuple[str, Tensor]]) -> Set[str]:
