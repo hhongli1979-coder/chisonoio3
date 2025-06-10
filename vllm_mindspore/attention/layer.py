@@ -203,7 +203,7 @@ class Attention(nn.Cell):
 
         self.impl = None
 
-    @jit
+    # @jit
     def construct(
         self,
         query: Tensor,

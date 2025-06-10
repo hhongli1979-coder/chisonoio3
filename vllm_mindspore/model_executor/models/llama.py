@@ -98,7 +98,7 @@ class LlamaMLP(nn.Cell):
             )
         self.act_fn = SiluAndMul()
 
-    @jit
+    # @jit
     def construct(self, x):
         x, _ = self.gate_up_proj(x)
         x = self.act_fn(x)
@@ -206,7 +206,7 @@ class LlamaAttention(nn.Cell):
             prefix=f"{prefix}.attn",
         )
 
-    @jit
+    # @jit
     def construct(
         self,
         positions: Tensor,
@@ -287,7 +287,7 @@ class LlamaDecoderLayer(nn.Cell):
             config.hidden_size, eps=config.rms_norm_eps
         )
 
-    @jit
+    # @jit
     def construct(
         self,
         positions: Tensor,

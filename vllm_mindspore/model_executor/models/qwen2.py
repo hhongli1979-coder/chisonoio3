@@ -94,7 +94,7 @@ class Qwen2MLP(nn.Cell):
                              "Only silu is supported for now.")
         self.act_fn = SwiGLU()
 
-    @jit
+    # @jit
     def construct(self, x):
         x, _ = self.gate_up_proj(x)
         x = self.act_fn(x)
@@ -174,7 +174,7 @@ class Qwen2Attention(nn.Cell):
             attn_type=attn_type
         )
 
-    @jit
+    # @jit
     def construct(
         self,
         positions: Tensor,
@@ -247,7 +247,7 @@ class Qwen2DecoderLayer(nn.Cell):
                                                 eps=config.rms_norm_eps,
                                                 params_dtype=mstype.bfloat16,)
 
-    @jit
+    # @jit
     def construct(
         self,
         positions: Tensor,
