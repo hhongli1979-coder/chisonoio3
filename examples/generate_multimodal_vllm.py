@@ -22,11 +22,13 @@ from vllm import LLM, SamplingParams  # noqa: E402
 
 
 # Qwen2.5-VL
-def get_llm(model_path: str, question: str, modality: str):
+def get_llm(question, modality, args):
     llm = LLM(
-        model=model_path,
+        model=args.model_path,
         max_model_len=4096,
         max_num_seqs=5,
+        max_num_batched_tokens=args.max_num_batched_tokens,
+        gpu_memory_utilization=args.gpu_memory_utilization,
         mm_processor_kwargs={
             "min_pixels": 28 * 28,
             "max_pixels": 1280 * 28 * 28,
@@ -55,10 +57,7 @@ def main(args):
     # Prepare args and inputs.
     img_question = "What is the content of this image?"
     img = Image.open("./imgs/1.jpg").convert("RGB")
-    llm, prompt, stop_token_ids = get_llm(
-        args.model_path, img_question, "image"
-    )
-
+    llm, prompt, stop_token_ids = get_llm(img_question, "image", args)
     inputs = [
         {
             "prompt": prompt,
@@ -92,6 +91,8 @@ if __name__ == "__main__":
     parser.add_argument(
         "--model_path", type=str, default="Qwen/Qwen2.5-VL-3B-Instruct"
     )
+    parser.add_argument("--max_num_batched_tokens", type=int, default=2048)
+    parser.add_argument("--gpu_memory_utilization", type=float, default=0.8)
     args, _ = parser.parse_known_args()
 
     main(args)
