@@ -21,12 +21,14 @@ from typing import Dict, List, Optional, Union
 import safetensors.torch
 import torch
 from vllm.lora.lora import LoRALayerWeights
+from vllm.lora.models import LoRAModel, LoRAModelManager
 from vllm.lora.peft_helper import PEFTHelper
 from vllm.lora.utils import is_regex_target_modules, parse_fine_tuned_lora_name
 from vllm.model_executor.models.utils import WeightsMapper
 from vllm.utils import is_pin_memory_available
 
 from vllm_mindspore.lora.layers import BaseLayerWithLoRA
+from vllm_mindspore.utils import is_mindformers_model_backend
 
 _GLOBAL_LORA_ID = 0
 
@@ -225,3 +227,19 @@ def from_local_checkpoint(
         embedding_modules=embedding_modules,
         embedding_padding_modules=embedding_padding_modules,
         weights_mapper=weights_mapper)
+
+
+if is_mindformers_model_backend():
+    from mindformers.pet.loramodels import LoRAModel as MFLoRAModel
+    from mindformers.pet.models.vllm_multilora import VLLMLoRAModelManager
+    LoRAModel.from_lora_tensors = MFLoRAModel.from_lora_tensors
+    LoRAModel.from_local_checkpoint = MFLoRAModel.from_local_checkpoint
+    LoRAModelManager._create_lora_modules = VLLMLoRAModelManager._create_lora_modules
+    LoRAModelManager._set_adapter_mapping = VLLMLoRAModelManager._set_adapter_mapping
+else:
+    LoRAModel.from_lora_tensors = from_lora_tensors
+    LoRAModel.from_local_checkpoint = from_local_checkpoint
+    LoRAModelManager.register_module = register_module
+
+LoraModelMs = LoRAModel
+LoraModelManagerMs = LoRAModelManager

@@ -33,6 +33,7 @@ from vllm.config import VllmConfig, get_current_vllm_config
 from vllm.forward_context import get_forward_context
 from vllm.logger import init_logger
 from vllm.model_executor.layers.sampler import SamplerOutput
+from vllm.model_executor.models.interfaces import SupportsLoRA
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.sequence import IntermediateTensors
 
@@ -47,7 +48,18 @@ from vllm_mindspore.model_executor.models.model_base import (AttentionWrapper,
 logger = init_logger(__name__)
 
 
-class Qwen3ForCausalLM(MsModelBase):
+class Qwen3ForCausalLM(MsModelBase, SupportsLoRA):
+    packed_modules_mapping = {
+        "linear_qkv": [
+            "linear_q",
+            "linear_k",
+            "linear_v",
+        ],
+        "linear_fc1": [
+            "gating",
+            "linear_fc1",
+        ]
+    }
 
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
         super().__init__(vllm_config=vllm_config, prefix=prefix)
@@ -220,5 +232,4 @@ class Qwen3ForCausalLM(MsModelBase):
 
     def load_weights(self, weights: Iterable[Tuple[str, Tensor]]):
         self.network.load_weights(self.mf_config.load_checkpoint)
-        self.network.set_dynamic_inputs()
         return None

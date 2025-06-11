@@ -141,7 +141,7 @@ STR_DTYPE_TO_MS_DTYPE = {
 }
 
 
-class vllmModelBackendEnum(str, Enum):
+class VllmModelBackendEnum(str, Enum):
     """Define the variable Enum of vLLM_MODEL_BACKEND"""
     MF = 'MindFormers'
     MIND_ONE = 'MindONE'
@@ -156,10 +156,10 @@ def is_mindformers_model_backend():
     vllm_model_backend = os.getenv("vLLM_MODEL_BACKEND")  # noqa: SIM112
     if vllm_model_backend:
         try:
-            vllmModelBackendEnum(vllm_model_backend)
-            return vllm_model_backend == vllmModelBackendEnum.MF
+            VllmModelBackendEnum(vllm_model_backend)
+            return vllm_model_backend == VllmModelBackendEnum.MF
         except ValueError as exc:
-            allowed_values = [member.value for member in vllmModelBackendEnum]
+            allowed_values = [member.value for member in VllmModelBackendEnum]
             raise ValueError(
                 f"Illegal value of vLLM_MODEL_BACKEND '{vllm_model_backend}',"
                 f" allowed_values: {', '.join(allowed_values)}") from exc
@@ -170,7 +170,7 @@ def is_mindformers_model_backend():
 def is_mindone_model_backend():
     return (os.getenv("vLLM_MODEL_BACKEND")  # noqa: SIM112
             and os.environ["vLLM_MODEL_BACKEND"]  # noqa: SIM112
-            == vllmModelBackendEnum.MIND_ONE)
+            == VllmModelBackendEnum.MIND_ONE)
 
 
 def check_ready():
