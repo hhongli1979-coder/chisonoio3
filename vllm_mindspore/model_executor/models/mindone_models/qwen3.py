@@ -22,10 +22,14 @@ if TYPE_CHECKING:
 import numpy as np
 from mindone.transformers.models.qwen3.modeling_qwen3 import (
     Qwen3Attention, Qwen3MLP, Qwen3PreTrainedModel, Qwen3RMSNorm)
+import mindspore as ms
 from mindspore import Tensor, jit, mint, mutable, nn, ops
 from mindspore.common import dtype as mstype
-from vllm.attention.backends.abstract import AttentionMetadata, AttentionType
+from vllm.attention.backends.abstract import AttentionType
 from vllm.config import VllmConfig
+import vllm.envs as envs
+from vllm.forward_context import get_forward_context
+from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.sequence import IntermediateTensors
 
 from vllm_mindspore.attention import Attention
@@ -37,10 +41,11 @@ from vllm_mindspore.model_executor.models.attention_mask import (
 from vllm_mindspore.model_executor.models.mindone_models.base import (
     MindONEModelBase)
 from vllm_mindspore.model_executor.models.mindone_models.utils import (
-    enable_dynamic_shape)
-from vllm_mindspore.model_executor.models.model_base import Fake_Attention
-from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
+    enable_dynamic_shape, dummy_attention_metadata)
+from vllm_mindspore.model_executor.models.model_base import AttentionWrapper
+from vllm_mindspore.model_executor.models.utils import _jit
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
+from vllm_mindspore.v1.attention.backends.ms_attn import MsAttentionMetadata
 
 
 class vLLMQwen3Attention(Qwen3Attention):
@@ -69,7 +74,6 @@ class vLLMQwen3Attention(Qwen3Attention):
         self.q_norm = Qwen3RMSNorm(self.head_dim, eps=self.config.rms_norm_eps)
         self.k_norm = Qwen3RMSNorm(self.head_dim, eps=self.config.rms_norm_eps)
 
-    @jit
     def construct(
         self,
         positions: Tensor,
@@ -116,7 +120,6 @@ class vLLMQwen3DecoderLayer(nn.Cell):
 
         self.self_attn = vLLMQwen3Attention(config, layer_idx)
 
-    @jit
     def construct(
         self,
         positions: Tensor,
@@ -174,7 +177,7 @@ class vLLMQwen3Model(Qwen3PreTrainedModel):
     def get_input_embeddings(self):
         return self.embed_tokens
 
-    @jit
+    @_jit
     def construct(
         self,
         input_ids: Optional[Tensor],
@@ -249,9 +252,7 @@ class Qwen3ForCausalLM(MindONEModelBase):
                                                 self.model_config.dtype)
         self.casual_mask = LowerTriangularMask(
             dtype=self.mstype, max_model_len=self.model_config.max_model_len)
-        self.kv_caches = [
-            Fake_Attention() for i in range(config.num_hidden_layers)
-        ]
+        self.kv_caches = [AttentionWrapper() for i in range(config.num_hidden_layers)]
         compilation_config = vllm_config.compilation_config
 
         if prefix in compilation_config.static_forward_context:
@@ -266,41 +267,48 @@ class Qwen3ForCausalLM(MindONEModelBase):
     def forward(self,
                 input_ids: Tensor,
                 positions: Tensor,
-                kv_caches: List[Tuple[Tensor, Tensor]],
-                attn_metadata: AttentionMetadata,
                 intermediate_tensors: IntermediateTensors = None,
                 inputs_embeds: Tensor = None,
                 **kwargs) -> Union[Tensor, IntermediateTensors]:
         key_cache, value_cache = self.get_kvcache()
 
-        seq_lens = attn_metadata.seq_lens
-        max_query_len = attn_metadata.max_query_len
-        # When Mutli-Step is enabled with Chunked-Prefill, prefills and
-        # decodes are scheduled together. In the first step, all the
-        # prefills turn into decodes and max_query_len will be 1.
-        if self.is_multi_step_chunked_prefill and max_query_len == 1:
-            query_lens = [1] * len(seq_lens)
-        else:
-            query_lens = attn_metadata.query_lens
+        attn_metadata = get_forward_context().attn_metadata
+        input_ids = input_ids.to(ms.int64)
+        if attn_metadata is None:
+            attn_metadata = dummy_attention_metadata(input_ids, positions, self.prefill)
+        if not envs.VLLM_USE_V1:
+            seq_lens = attn_metadata.seq_lens
+            max_query_len = attn_metadata.max_query_len
+            # When Mutli-Step is enabled with Chunked-Prefill, prefills and
+            # decodes are scheduled together. In the first step, all the
+            # prefills turn into decodes and max_query_len will be 1.
+            if self.is_multi_step_chunked_prefill and max_query_len == 1:
+                query_lens = [1] * len(seq_lens)
+            else:
+                query_lens = attn_metadata.query_lens
 
-        seq_lens_np = np.array(seq_lens, dtype=np.int32)
-        query_lens_np = np.array(query_lens, dtype=np.int32)
-        kv_cache_lens = seq_lens_np - query_lens_np
-        is_prefill = bool(attn_metadata.num_decode_tokens == 0
-                          and kv_cache_lens.max() == 0)
-        if is_prefill:
-            input_ids = ops.expand_dims(input_ids, 0)
+            seq_lens_np = np.array(seq_lens, dtype=np.int32)
+            query_lens_np = np.array(query_lens, dtype=np.int32)
+            kv_cache_lens = seq_lens_np - query_lens_np
+            is_prefill = bool(attn_metadata.num_decode_tokens == 0 and kv_cache_lens.max() == 0)
+            slot_mapping = attn_metadata.slot_mapping
+            batch_valid_length = Tensor.from_numpy(np.array(attn_metadata.seq_lens, dtype=np.int32))
+            q_seq_lens = ms.Tensor(query_lens_np, dtype=ms.int32)
+            block_tables = attn_metadata.block_tables
+            position_ids = ms.Tensor(positions, dtype=ms.int32)
+            attn_mask = self.casual_mask.gen_attention_mask(is_prefill, position_ids, query_lens)
         else:
-            input_ids = ops.expand_dims(input_ids, 1)
-
-        slot_mapping = attn_metadata.slot_mapping
-        attn_mask = self.casual_mask.gen_attention_mask(
-            is_prefill, positions, query_lens)
-        seq_lens_np = np.array(attn_metadata.seq_lens, dtype=np.int32)
-        batch_valid_length = Tensor.from_numpy(seq_lens_np)
-        q_seq_lens = Tensor.from_numpy(
-            np.array(attn_metadata.query_lens, dtype=np.int32))
-        block_tables = attn_metadata.block_tables
+            if attn_metadata.max_context_lens == 0:
+                is_prefill = True
+            else:
+                is_prefill = False
+            slot_mapping = attn_metadata.slot_mapping
+            batch_valid_length = Tensor.from_numpy(attn_metadata.seq_lens_np)
+            block_tables = attn_metadata.block_tables
+            query_lens_np = attn_metadata.q_seq_lens_np
+            attn_mask = self.casual_mask.gen_attention_mask(is_prefill, positions, query_lens_np)
+            q_seq_lens = ms.Tensor(query_lens_np, dtype=ms.int32)
+            positions = positions.to(ms.int64)
 
         model_inputs = (\
             input_ids,
@@ -332,11 +340,6 @@ class Qwen3ForCausalLM(MindONEModelBase):
 
         model_output = self.model(*model_inputs)
 
-        if is_prefill:
-            model_output = ops.squeeze(model_output, 0)
-        else:
-            model_output = ops.squeeze(model_output, 1)
-
         return model_output
 
     def load_weights(self, *args, **kwargs):
@@ -354,9 +357,10 @@ class Qwen3ForCausalLM(MindONEModelBase):
         hidden_states: Tensor,
         sampling_metadata: SamplingMetadata,
     ) -> Optional[Tensor]:
-        if sampling_metadata.selected_token_indices is not None:
-            hidden_states = ops.gather(
-                hidden_states, sampling_metadata.selected_token_indices, 0)
+        if sampling_metadata is not None:
+            if sampling_metadata.selected_token_indices is not None:
+                hidden_states = ops.gather(
+                    hidden_states, sampling_metadata.selected_token_indices, 0)
 
         logits = self.lm_head(hidden_states).float()
 
