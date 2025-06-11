@@ -21,28 +21,22 @@ if TYPE_CHECKING:
 else:
     Qwen2Config = None
 
-import numpy as np
+import mindspore as ms
 from mindone.transformers.models.qwen2.modeling_qwen2 import (
     Qwen2Attention, Qwen2MLP, Qwen2PreTrainedModel, Qwen2RMSNorm)
-from mindspore import Tensor, jit, mutable, nn, ops
+from mindspore import Tensor, mutable, nn
 from mindspore.common import dtype as mstype
-from vllm.attention.backends.abstract import AttentionMetadata, AttentionType
+from vllm.attention.backends.abstract import AttentionType
 from vllm.config import VllmConfig
 from vllm.sequence import IntermediateTensors
 
 from vllm_mindspore.attention import Attention
 from vllm_mindspore.model_executor.layers.rotary_embedding import get_rope
-from vllm_mindspore.model_executor.layers.sampler import (SamplerOutput,
-                                                          get_sampler)
-from vllm_mindspore.model_executor.models.attention_mask import (
-    LowerTriangularMask)
+from vllm_mindspore.model_executor.layers.sampler import get_sampler
 from vllm_mindspore.model_executor.models.mindone_models.base import (
     MindONEModelBase)
 from vllm_mindspore.model_executor.models.mindone_models.utils import (
     enable_dynamic_shape)
-from vllm_mindspore.model_executor.models.model_base import Fake_Attention
-from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
-from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
 
 class vLLMQwen2Attention(Qwen2Attention):
@@ -67,7 +61,6 @@ class vLLMQwen2Attention(Qwen2Attention):
             prefix=f"model.layers.{self.layer_idx}.self_attn.attn",
             attn_type=AttentionType.DECODER)
 
-    @jit
     def construct(
         self,
         positions: Tensor,
@@ -105,7 +98,6 @@ class vLLMQwen2DecoderLayer(nn.Cell):
 
         self.self_attn = vLLMQwen2Attention(config, layer_idx)
 
-    @jit
     def construct(
         self,
         positions: Tensor,
@@ -163,7 +155,6 @@ class vLLMQwen2Model(Qwen2PreTrainedModel):
     def get_input_embeddings(self):
         return self.embed_tokens
 
-    @jit
     def construct(
         self,
         input_ids: Optional[Tensor],
@@ -230,24 +221,10 @@ class Qwen2ForCausalLM(MindONEModelBase):
         self.lora_config = lora_config
         self.quant_config = quant_config
         self.sampler = get_sampler()
-
-        self.set_modules({"model": self.model, "lm_head": self.lm_head})
-
-        self.prefill = True
-        self.mstype = STR_DTYPE_TO_MS_DTYPE.get(self.model_config.dtype,
-                                                self.model_config.dtype)
-        self.casual_mask = LowerTriangularMask(
-            dtype=self.mstype, max_model_len=self.model_config.max_model_len)
-        self.kv_caches = [
-            Fake_Attention() for i in range(config.num_hidden_layers)
-        ]
-        compilation_config = vllm_config.compilation_config
-
-        if prefix in compilation_config.static_forward_context:
-            raise ValueError(f"Duplicate layer name: {prefix}")
-        for i in range(config.num_hidden_layers):
-            compilation_config.static_forward_context[str(
-                i)] = self.kv_caches[i]
+        self.common_preprocess(vllm_config, prefix)
+        self.prev_prefill = False
+        self.is_graph_mode = not vllm_config.model_config.enforce_eager
+        self.run_model = None
 
     def get_input_embeddings(self, input_ids: Tensor) -> Tensor:
         return self.model.get_input_embeddings(input_ids)
@@ -255,98 +232,40 @@ class Qwen2ForCausalLM(MindONEModelBase):
     def forward(self,
                 input_ids: Tensor,
                 positions: Tensor,
-                kv_caches: List[Tuple[Tensor, Tensor]],
-                attn_metadata: AttentionMetadata,
                 intermediate_tensors: IntermediateTensors = None,
                 inputs_embeds: Tensor = None,
                 **kwargs) -> Union[Tensor, IntermediateTensors]:
-        key_cache, value_cache = self.get_kvcache()
-
-        seq_lens = attn_metadata.seq_lens
-        max_query_len = attn_metadata.max_query_len
-        # When Mutli-Step is enabled with Chunked-Prefill, prefills and
-        # decodes are scheduled together. In the first step, all the
-        # prefills turn into decodes and max_query_len will be 1.
-        if self.is_multi_step_chunked_prefill and max_query_len == 1:
-            query_lens = [1] * len(seq_lens)
-        else:
-            query_lens = attn_metadata.query_lens
-
-        seq_lens_np = np.array(seq_lens, dtype=np.int32)
-        query_lens_np = np.array(query_lens, dtype=np.int32)
-        kv_cache_lens = seq_lens_np - query_lens_np
-        is_prefill = bool(attn_metadata.num_decode_tokens == 0
-                          and kv_cache_lens.max() == 0)
-        if is_prefill:
-            input_ids = ops.expand_dims(input_ids, 0)
-        else:
-            input_ids = ops.expand_dims(input_ids, 1)
-
-        slot_mapping = attn_metadata.slot_mapping
-        attn_mask = self.casual_mask.gen_attention_mask(
-            is_prefill, positions, query_lens)
-        seq_lens_np = np.array(attn_metadata.seq_lens, dtype=np.int32)
-        batch_valid_length = Tensor.from_numpy(seq_lens_np)
-        q_seq_lens = Tensor.from_numpy(
-            np.array(attn_metadata.query_lens, dtype=np.int32))
-        block_tables = attn_metadata.block_tables
+        ori_model_inputs, is_prefill = self.prepare_base_inputs(
+            input_ids, positions)
+        is_prefill = bool(is_prefill)
 
         model_inputs = (\
-            input_ids,
-            positions,
-            key_cache,
-            value_cache,
+            ori_model_inputs["input_ids"],
+            ori_model_inputs["position_ids"],
+            ori_model_inputs["key_cache"],
+            ori_model_inputs["value_cache"],
             mutable(is_prefill),
-            slot_mapping,
-            attn_mask,
-            batch_valid_length,
-            q_seq_lens,
-            block_tables,
+            ori_model_inputs["slot_mapping"],
+            ori_model_inputs["attention_mask"],
+            ori_model_inputs["batch_valid_length"],
+            ori_model_inputs["q_seq_lens"],
+            ori_model_inputs["block_tables"],
             intermediate_tensors,
-            inputs_embeds
+            inputs_embeds,
         )
 
-        if is_prefill:
-            if not self.prefill:
-                self.prefill = True
-            enable_dynamic_shape(
-                self.model, *model_inputs
-            )  # enable dynamic shape once on first prefill step
-        else:
-            if self.prefill:
-                self.prefill = False
-                enable_dynamic_shape(
-                    self.model, *model_inputs
-                )  # enable dynamic shape once on first decode step
+        if self.prev_prefill != is_prefill and self.is_graph_mode:
+            enable_dynamic_shape(self.model, *model_inputs)
+        self.prev_prefill = is_prefill
 
-        model_output = self.model(*model_inputs)
+        # for dummy_attention_metadata
+        if is_prefill and not self.set_flags:  # type: ignore
+            self.set_flags = True
 
-        if is_prefill:
-            model_output = ops.squeeze(model_output, 0)
-        else:
-            model_output = ops.squeeze(model_output, 1)
+        if self.run_model is None:
+            self.run_model = ms.jit(
+                function=self.model,
+                jit_level='O0') if self.is_graph_mode else self.model
+        model_output = self.run_model(*model_inputs)  # type: ignore
 
         return model_output
-
-    def sample(self, logits: Tensor,
-               sampling_metadata: SamplingMetadata) -> Optional[SamplerOutput]:
-        next_tokens = self.sampler(logits, sampling_metadata)
-        return next_tokens
-
-    def load_weights(self, *args, **kwargs):
-        if self.config.tie_word_embeddings:
-            self.lm_head.weight.set_data(
-                self.model.embed_tokens.embedding_table.data)
-
-    def compute_logits(
-        self,
-        hidden_states: Tensor,
-        sampling_metadata: SamplingMetadata,
-    ) -> Optional[Tensor]:
-        if sampling_metadata.selected_token_indices is not None:
-            hidden_states = ops.gather(
-                hidden_states, sampling_metadata.selected_token_indices, 0)
-
-        logits = self.lm_head(hidden_states).float()
-
-        return logits

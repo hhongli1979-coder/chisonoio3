@@ -1,18 +1,17 @@
-import vllm_mindspore # Add this line on the top of script.
+import vllm_mindspore  # noqa: F401, E402 # isort: skip
 
 from PIL import Image
-from dataclasses import asdict
-
 from vllm import LLM, SamplingParams
 
 
 # Qwen2.5-VL
-def get_llm(model_path: str, question: str, modality: str):
-
+def get_llm(question, modality, args):
     llm = LLM(
-        model=model_path,
+        model=args.model_path,
         max_model_len=4096,
         max_num_seqs=5,
+        max_num_batched_tokens=args.max_num_batched_tokens,
+        gpu_memory_utilization=args.gpu_memory_utilization,
         mm_processor_kwargs={
             "min_pixels": 28 * 28,
             "max_pixels": 1280 * 28 * 28,
@@ -31,16 +30,15 @@ def get_llm(model_path: str, question: str, modality: str):
               f"{question}<|im_end|>\n"
               "<|im_start|>assistant\n")
     stop_token_ids = None
-    
+
     return llm, prompt, stop_token_ids
 
 
 def main(args):
-    
     # Prepare args and inputs.
     img_question = "What is the content of this image?"
     img = Image.open("./imgs/1.jpg").convert("RGB")
-    llm, prompt, stop_token_ids = get_llm(args.model_path, img_question, "image")
+    llm, prompt, stop_token_ids = get_llm(img_question, "image", args)
     inputs = [{
         "prompt": prompt,
         "multi_modal_data": {
@@ -49,11 +47,14 @@ def main(args):
     } for _ in range(2)]
 
     # Create a sampling params object.
-    sampling_params = SamplingParams(temperature=0.0, top_p=0.95, max_tokens=1024, stop_token_ids=stop_token_ids)
-    
+    sampling_params = SamplingParams(temperature=0.0,
+                                     top_p=0.95,
+                                     max_tokens=1024,
+                                     stop_token_ids=stop_token_ids)
+
     # Run generate
     outputs = llm.generate(inputs, sampling_params)
-    
+
     # Print the outputs.
     for output in outputs:
         prompt = output.prompt
@@ -63,8 +64,13 @@ def main(args):
 
 if __name__ == "__main__":
     import argparse
+
     parser = argparse.ArgumentParser(description="test")
-    parser.add_argument("--model_path", type=str, default="Qwen/Qwen2.5-VL-3B-Instruct")
+    parser.add_argument("--model_path",
+                        type=str,
+                        default="Qwen/Qwen2.5-VL-3B-Instruct")
+    parser.add_argument("--max_num_batched_tokens", type=int, default=2048)
+    parser.add_argument("--gpu_memory_utilization", type=float, default=0.8)
     args, _ = parser.parse_known_args()
 
     main(args)
