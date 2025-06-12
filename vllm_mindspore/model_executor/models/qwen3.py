@@ -283,7 +283,7 @@ class Qwen3ForCausalLM(MsModelBase):
                                               quant_config=quant_config,
                                               prefix=maybe_prefix(
                                                   prefix, "lm_head"))
-                self.sampler = get_sampler()
+            self.sampler = get_sampler()
         else:
             self.lm_head = PPMissingLayer()
 
@@ -352,4 +352,7 @@ class Qwen3ForCausalLM(MsModelBase):
     def load_weights(self, weights: Iterable[tuple[str,
                                                    Tensor]]) -> set[str]:
         params_dict = self.get_params_dict()
-        self.model.load_weights(weights, params_dict)
+        load_params = self.model.load_weights(weights, params_dict)
+        if self.config.tie_word_embeddings:
+            load_params.add("lm_head.weight")
+        return load_params
