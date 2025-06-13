@@ -95,7 +95,6 @@ def patched_init(
     self.chunk_sizes = get_optimize_chunks(len(self.first_seq.prompt_token_ids), self.params)
     self.chunk_index = 0
     logger.info(f'Prompt length:{len(self.first_seq.prompt_token_ids)}')
-    logger.info(f'Optimized chunk sizes:{self.chunk_sizes}')
     # vllm-mindspore end.
 
 def calculate_layer_time(params, q, pre_kv_len):
@@ -143,6 +142,7 @@ def optimize_chunks(params, seq_len, chunk_num):
         new_chunks[min_idx] += delta
         if sum(new_chunks) == seq_len and all(q > 0 for q in new_chunks):
             chunks = new_chunks
+    logger.info(f'Optimized chunk sizes:{chunks}')
     return chunks
 
 def solve_for_q( params, target_time, pre_kv_len):
@@ -162,6 +162,9 @@ def get_optimize_chunks(length, params):
     step_size = int(os.environ.get('CHUNK_STEP_SIZE', '2048'))
     # get chunk num from chunk step
     chunk_num = (length-1) // step_size + 1
+    prefill_use_pa = bool(os.environ.get('PREFILL_BACKEND_PA', False))
+    if prefill_use_pa:
+        return [1, length-1]
     return [length] if chunk_num == 1 else optimize_chunks(params, length, chunk_num)
 
 def get_next_chunk_size(self) -> Optional[int]:
