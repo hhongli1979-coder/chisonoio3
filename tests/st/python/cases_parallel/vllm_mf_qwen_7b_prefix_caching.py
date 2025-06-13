@@ -57,7 +57,7 @@ def test_mf_qwen_7b_prefix_caching():
     # Create an LLM.
     llm = LLM(model="/home/workspace/mindspore_dataset/weight/Qwen2.5-7B-Instruct",
               max_model_len=8192, block_size=16, enable_prefix_caching=True,
-              gpu_memory_utilization=0.9, tensor_parallel_size=2)
+              gpu_memory_utilization=0.9, tensor_parallel_size=1)
     # Generate texts from the prompts. The output is a list of RequestOutput objects
     # that contain the prompt, generated text, and other information.
     outputs = llm.generate(prompts, sampling_params)

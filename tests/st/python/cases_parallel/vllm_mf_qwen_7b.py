@@ -55,7 +55,7 @@ def test_mf_qwen():
 
     # Create an LLM.
     llm = LLM(model="/home/workspace/mindspore_dataset/weight/Qwen2.5-7B-Instruct",
-              gpu_memory_utilization=0.9, tensor_parallel_size=2)
+              gpu_memory_utilization=0.9, tensor_parallel_size=1)
     # Generate texts from the prompts. The output is a list of RequestOutput objects
     # that contain the prompt, generated text, and other information.
     outputs = llm.generate(prompts, sampling_params)

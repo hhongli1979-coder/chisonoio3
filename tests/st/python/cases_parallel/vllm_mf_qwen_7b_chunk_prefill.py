@@ -64,7 +64,7 @@ def test_mf_qwen_7b_chunk_prefill():
     # Create an LLM.
     llm = LLM(model="/home/workspace/mindspore_dataset/weight/Qwen2.5-7B-Instruct",
               max_model_len=8192, max_num_seqs=16, max_num_batched_tokens=32,
-              block_size=32, gpu_memory_utilization=0.9, tensor_parallel_size=2,
+              block_size=32, gpu_memory_utilization=0.9, tensor_parallel_size=1,
               enable_chunked_prefill=True)
     # Generate texts from the prompts. The output is a list of RequestOutput objects
     # that contain the prompt, generated text, and other information.

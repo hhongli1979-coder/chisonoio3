@@ -65,7 +65,7 @@ def test_deepseek_r1():
         "/home/workspace/mindspore_dataset/weight/DeepSeek-R1-W8A8-osl",
         trust_remote_code=True,
         gpu_memory_utilization=0.9,
-        tensor_parallel_size=2,
+        tensor_parallel_size=1,
         max_model_len=4096)
     # Generate texts from the prompts. The output is a list of RequestOutput objects
     # that contain the prompt, generated text, and other information.
