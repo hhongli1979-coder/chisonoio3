@@ -17,9 +17,9 @@
 
 import contextlib
 import gc
-import logging
 import os
 import sys
+from enum import Enum
 from typing import (TYPE_CHECKING, Callable, Generator, List, Optional, Tuple,
                     Union)
 
@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 else:
     Library = None
 
+from vllm.logger import init_logger
+
 import mindspore as ms
 from mindspore import dtype as mstype
 from mindspore.common.initializer import Zero
@@ -41,7 +43,7 @@ from .scripts import env_setup
 
 MsKVCache = Tuple[ms.Tensor, ms.Tensor]
 
-logger = logging.getLogger(__name__)
+logger = init_logger(__name__)
 
 STR_DTYPE_TO_MS_DTYPE = {
     "half": ms.float16,
@@ -151,6 +153,11 @@ STR_DTYPE_TO_MS_DTYPE = {
     "fp8_e5m2": mstype.uint8,
 }
 
+class vllmModelBackendEnum(str, Enum):
+    """Define the variable Enum of vLLM_MODEL_BACKEND"""
+    MF = 'MindFormers'
+    MIND_ONE = 'MindONE'
+
 
 def get_dtype_size(dtype: torch.dtype) -> int:
     """Get the size of the data type in bytes."""
@@ -202,15 +209,24 @@ def ascend_is_initialized():
 
 
 def is_mindformers_model_backend():
-    return (os.getenv("vLLM_MODEL_BACKEND")  # noqa: SIM112
-            and
-            os.environ["vLLM_MODEL_BACKEND"] == "MindFormers"  # noqa: SIM112
-            )
+    vllm_model_backend = os.getenv("vLLM_MODEL_BACKEND")
+    if vllm_model_backend:
+        try:
+            vllmModelBackendEnum(vllm_model_backend)
+        except ValueError as exc:
+            allowed_values = [member.value for member in vllmModelBackendEnum]
+            raise ValueError(
+                f"Illegal value of vLLM_MODEL_BACKEND '{vllm_model_backend}',"
+                f" allowed_values: {', '.join(allowed_values)}"
+            ) from exc
+        finally:
+            return vllm_model_backend == vllmModelBackendEnum.MF
+    return False
 
 
 def is_mindone_model_backend():
     return (os.getenv("vLLM_MODEL_BACKEND")  # noqa: SIM112
-            and os.environ["vLLM_MODEL_BACKEND"] == "MindONE"  # noqa: SIM112
+            and os.environ["vLLM_MODEL_BACKEND"] == vllmModelBackendEnum.MIND_ONE  # noqa: SIM112
             )
 
 
@@ -218,9 +234,6 @@ def check_ready():
     import vllm.envs as envs
     from mindspore import set_context
 
-    if envs.VLLM_USE_V1:
-        raise NotImplementedError(
-            "vLLM-MindSpore does not support VLLM V1 now!")
 
     # Common environment variables of predict.
     set_context(jit_config={"jit_level": "O0", "infer_boost": "on"})
@@ -236,15 +249,6 @@ def check_ready():
 
     if is_mindformers_model_backend():
         logger.info("Run with Mindformers backend!")
-        necessary_envs = ("MINDFORMERS_MODEL_CONFIG", )
-        lost_envs = [
-            env_item for env_item in necessary_envs if not os.getenv(env_item)
-        ]
-
-        if lost_envs:
-            raise RuntimeError(
-                f'For "MindFormers" model backend, environments {str(lost_envs)} should be set!'
-            )
     elif is_mindone_model_backend():
         logger.info("Run with MindONE backend!")
     else:
@@ -270,7 +274,7 @@ def convert_np_to_ms_dtype(value):
 
 # Replace the directly loaded module in vllm, such as 'from module import xxx'
 def update_modules(name, module):
-    logger.info(f"replace module {0} by {1}".format(name, module))
+    logger.debug(f"replace module {0} by {1}".format(name, module))
     sys.modules.update({name: module})
 
 
