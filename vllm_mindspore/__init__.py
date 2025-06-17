@@ -178,9 +178,12 @@ vllm.worker.multi_step_model_runner._get_supported_attention_backends = (
     _get_supported_attention_backends)
 
 from vllm_mindspore.executor.multiproc_worker_utils import (
+    _run_worker_process as ms_run_worker_process,
     get_mp_context as ms_get_mp_context,
     terminate_worker as ms_terminate_worker,
 )
+
+vllm.executor.multiproc_worker_utils._run_worker_process = ms_run_worker_process
 
 # To patching the get_mp_context, should import it first.
 from vllm.executor.multiproc_worker_utils import get_mp_context
@@ -190,6 +193,11 @@ vllm.executor.multiproc_worker_utils.get_mp_context = ms_get_mp_context
 import vllm.executor.multiproc_worker_utils
 
 vllm.executor.multiproc_worker_utils.ProcessWorkerWrapper.terminate_worker = ms_terminate_worker
+
+from vllm.executor.mp_distributed_executor import MultiprocessingDistributedExecutor
+from vllm_mindspore.executor.mp_distributed_executor import mp_distributed_executor_shutdown
+
+MultiprocessingDistributedExecutor.shutdown = mp_distributed_executor_shutdown
 
 import vllm.v1.executor.multiproc_executor
 
@@ -265,13 +273,16 @@ vllm.model_executor.layers.rejection_sampler._multinomial = _multinomial
 ######### for multi-model
 from vllm_mindspore.inputs.registry import call_hf_processor
 from vllm.inputs.registry import InputProcessingContext
+
 InputProcessingContext.call_hf_processor = call_hf_processor
 
 from vllm_mindspore.multimodal.inputs import as_kwargs
 from vllm.multimodal.inputs import MultiModalKwargs
+
 MultiModalKwargs.as_kwargs = as_kwargs
 
 from vllm_mindspore.model_executor.layers.rotary_embedding import InferMRotaryEmbedding
+
 vllm.model_executor.layers.rotary_embedding.MRotaryEmbedding = InferMRotaryEmbedding
 
 # patch for V1
@@ -284,6 +295,7 @@ from vllm_mindspore.v1.spec_decode import eagle
 update_modules("vllm.v1.spec_decode.eagle", eagle)
 
 from vllm_mindspore.v1.attention.backends import ms_attn
+
 update_modules("vllm.v1.attention.backends.flash_attn", ms_attn)
 
 import vllm.v1.worker.gpu_model_runner
@@ -297,6 +309,7 @@ from vllm_mindspore.v1.worker.gpu_model_runner import _update_states
 vllm.v1.worker.gpu_model_runner.GPUModelRunner._update_states = _update_states
 
 from vllm_mindspore.v1.worker.gpu_model_runner import initialize_kv_cache, get_kv_cache_spec
+
 vllm.v1.worker.gpu_model_runner.GPUModelRunner.initialize_kv_cache = initialize_kv_cache
 vllm.v1.worker.gpu_model_runner.GPUModelRunner.get_kv_cache_spec = get_kv_cache_spec
 
@@ -369,7 +382,13 @@ Worker.compile_or_warm_up_model = compile_or_warm_up_model
 
 from vllm_mindspore.v1.core.sched.scheduler import update_from_output
 from vllm.v1.core.sched.scheduler import Scheduler
+
 Scheduler.update_from_output = update_from_output
+
+from vllm_mindspore.v1.executor.multiproc_executor import executor_ensure_worker_termination
+from vllm.v1.executor.multiproc_executor import MultiprocExecutor
+
+MultiprocExecutor._ensure_worker_termination = executor_ensure_worker_termination
 
 from .utils import check_ready
 
