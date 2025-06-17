@@ -325,6 +325,10 @@ from vllm_mindspore.engine.multiprocessing.engine import cleanup
 import vllm.engine.multiprocessing.engine
 vllm.engine.multiprocessing.engine.MQLLMEngine.cleanup = cleanup
 
+from vllm_mindspore.adaptive_chunk_pp.llm_engine import _process_model_outputs
+import vllm.engine.llm_engine
+vllm.engine.llm_engine.LLMEngine._process_model_outputs = _process_model_outputs
+
 from vllm_mindspore.adaptive_chunk_pp.scheduler import apply_scheduler_patch
 from vllm_mindspore.adaptive_chunk_pp.sequence import apply_sequence_patch
 apply_scheduler_patch()

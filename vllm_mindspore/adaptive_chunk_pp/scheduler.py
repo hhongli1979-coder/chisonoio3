@@ -163,9 +163,9 @@ def add_num_batched_tokens_sub_rmd_prefill(self,
     # Only 1 long sequence allowed per batch
     # These can be added without breaking batch compute balance:
     # 1. Decode-phase requests
-    # 2. Beam search (width<=64)
-    # 3. Short prefills (len<=64)
-    if num_batched_tokens > 64:
+    # 2. Beam search
+    # 3. Short prefills (len<=1024)
+    if num_batched_tokens > 1024:
         # After scheduling the current chunk, decrement: reminding_num_prefill_seqs -= 1
         self.reminding_num_prefill_seqs -= 1
     # vllm-mindspore end.
