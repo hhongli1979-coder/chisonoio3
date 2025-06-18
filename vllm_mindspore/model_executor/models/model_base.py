@@ -377,6 +377,27 @@ class NativeModel(MsModelBase):
             compilation_config.static_forward_context[str(
                 i)] = self.kv_caches[i]
 
+    def set_ready_model_inputs(
+        self,
+        dyn_input_ids,
+        dyn_position_ids,
+        dyn_key_caches,
+        dyn_value_caches,
+        dyn_slot_mapping,
+        dynamic_attention_mask,
+        dyn_batch_valid_length,
+        dyn_q_seq_lens,
+        dyn_block_tables,
+        dyn_intermediate_tensors,
+        dyn_inputs_embeds
+    ):
+        self.ready_model.set_inputs(
+            dyn_input_ids, dyn_position_ids, dyn_key_caches, dyn_value_caches,
+            dyn_slot_mapping, dynamic_attention_mask, dyn_batch_valid_length,
+            dyn_q_seq_lens, dyn_block_tables, dyn_intermediate_tensors,
+            dyn_inputs_embeds
+        )
+
     def set_model_inputs(self,
                          input_ids=None,
                          position_ids=None,
@@ -432,7 +453,7 @@ class NativeModel(MsModelBase):
         dyn_batch_valid_length = Tensor(shape=[None], dtype=mstype.int32)
         dyn_q_seq_lens = Tensor(shape=[None], dtype=mstype.int32)
         dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
-        self.ready_model.set_inputs(dyn_input_ids, dyn_position_ids,
+        self.set_ready_model_inputs(dyn_input_ids, dyn_position_ids,
                                     dyn_key_caches, dyn_value_caches,
                                     dyn_slot_mapping, dynamic_attention_mask,
                                     dyn_batch_valid_length, dyn_q_seq_lens,
