@@ -76,26 +76,19 @@ vllm.utils.cuda_is_initialized = ascend_is_initialized
 vllm.utils.memory_profiling = ms_memory_profiling
 
 import vllm.lora.utils
-
+from vllm_mindspore.lora.utils import get_supported_lora_modules_ms
 from vllm_mindspore.model_executor.layers.linear import LinearBase
 from vllm_mindspore.lora.utils import _all_lora_classes
 
+vllm.lora.utils.get_supported_lora_modules = get_supported_lora_modules_ms
 vllm.lora.utils._all_lora_classes = _all_lora_classes
 vllm.lora.utils.LinearBase = LinearBase
-
-import vllm.lora.models
-from vllm_mindspore.lora.models import register_module, from_local_checkpoint, from_lora_tensors
-
-vllm.lora.models.LoRAModelManager.register_module = register_module
-vllm.lora.models.LoRAModel.from_local_checkpoint = from_local_checkpoint
-vllm.lora.models.LoRAModel.from_lora_tensors = from_lora_tensors
 
 from vllm_mindspore.lora.layers import (ColumnParallelLinearWithLoRA,
                                         MergedColumnParallelLinearWithLoRA,
                                         MergedQKVParallelLinearWithLoRA,
                                         QKVParallelLinearWithLoRA,
                                         RowParallelLinearWithLoRA)
-
 import vllm.lora.layers
 
 vllm.lora.layers.ColumnParallelLinearWithLoRA = ColumnParallelLinearWithLoRA
@@ -103,6 +96,18 @@ vllm.lora.layers.MergedColumnParallelLinearWithLoRA = MergedColumnParallelLinear
 vllm.lora.layers.MergedQKVParallelLinearWithLoRA = MergedQKVParallelLinearWithLoRA
 vllm.lora.layers.QKVParallelLinearWithLoRA = QKVParallelLinearWithLoRA
 vllm.lora.layers.RowParallelLinearWithLoRA = RowParallelLinearWithLoRA
+
+from vllm_mindspore.lora.models import LoraModelMs, LoraModelManagerMs
+from vllm_mindspore.lora.worker_manager import _load_adapter_ms
+import vllm.lora.models
+from vllm.lora.worker_manager import WorkerLoRAManager
+
+vllm.lora.models.LoRAModelManager._create_lora_modules = LoraModelManagerMs._create_lora_modules
+vllm.lora.models.LoRAModelManager._set_adapter_mapping = LoraModelManagerMs._set_adapter_mapping
+vllm.lora.models.LoRAModelManager.register_module = LoraModelManagerMs.register_module
+vllm.lora.models.LoRAModel.from_lora_tensors = LoraModelMs.from_lora_tensors
+vllm.lora.models.LoRAModel.from_local_checkpoint = LoraModelMs.from_local_checkpoint
+vllm.lora.worker_manager.WorkerLoRAManager._load_adapter = _load_adapter_ms
 
 import vllm.executor
 
@@ -265,13 +270,16 @@ vllm.model_executor.layers.rejection_sampler._multinomial = _multinomial
 ######### for multi-model
 from vllm_mindspore.inputs.registry import call_hf_processor
 from vllm.inputs.registry import InputProcessingContext
+
 InputProcessingContext.call_hf_processor = call_hf_processor
 
 from vllm_mindspore.multimodal.inputs import as_kwargs
 from vllm.multimodal.inputs import MultiModalKwargs
+
 MultiModalKwargs.as_kwargs = as_kwargs
 
 from vllm_mindspore.model_executor.layers.rotary_embedding import InferMRotaryEmbedding
+
 vllm.model_executor.layers.rotary_embedding.MRotaryEmbedding = InferMRotaryEmbedding
 
 # patch for V1
@@ -284,6 +292,7 @@ from vllm_mindspore.v1.spec_decode import eagle
 update_modules("vllm.v1.spec_decode.eagle", eagle)
 
 from vllm_mindspore.v1.attention.backends import ms_attn
+
 update_modules("vllm.v1.attention.backends.flash_attn", ms_attn)
 
 import vllm.v1.worker.gpu_model_runner
@@ -297,6 +306,7 @@ from vllm_mindspore.v1.worker.gpu_model_runner import _update_states
 vllm.v1.worker.gpu_model_runner.GPUModelRunner._update_states = _update_states
 
 from vllm_mindspore.v1.worker.gpu_model_runner import initialize_kv_cache, get_kv_cache_spec
+
 vllm.v1.worker.gpu_model_runner.GPUModelRunner.initialize_kv_cache = initialize_kv_cache
 vllm.v1.worker.gpu_model_runner.GPUModelRunner.get_kv_cache_spec = get_kv_cache_spec
 
@@ -369,6 +379,7 @@ Worker.compile_or_warm_up_model = compile_or_warm_up_model
 
 from vllm_mindspore.v1.core.sched.scheduler import update_from_output
 from vllm.v1.core.sched.scheduler import Scheduler
+
 Scheduler.update_from_output = update_from_output
 
 from .utils import check_ready

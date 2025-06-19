@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# isort:skip_file
 # Copyright 2025 Huawei Technologies Co., Ltd
 # Copyright 2024 The vLLM team.
 #
@@ -22,6 +23,7 @@ from vllm.lora.fully_sharded_layers import (
     MergedColumnParallelLinearWithShardedLoRA,
     MergedQKVParallelLinearWithShardedLoRA, QKVParallelLinearWithShardedLoRA,
     RowParallelLinearWithShardedLoRA)
+from vllm.lora.utils import get_supported_lora_modules
 
 from vllm_mindspore.lora.layers import (
     BaseLayerWithLoRA, ColumnParallelLinearWithLoRA,
@@ -29,6 +31,7 @@ from vllm_mindspore.lora.layers import (
     MergedColumnParallelLinearWithLoRA, MergedQKVParallelLinearWithLoRA,
     QKVParallelLinearWithLoRA, RowParallelLinearWithLoRA,
     VocabParallelEmbeddingWithLoRA)
+from vllm_mindspore.utils import is_mindformers_model_backend
 
 _all_lora_classes: Set[Type[BaseLayerWithLoRA]] = {
     VocabParallelEmbeddingWithLoRA,
@@ -45,3 +48,9 @@ _all_lora_classes: Set[Type[BaseLayerWithLoRA]] = {
     RowParallelLinearWithShardedLoRA,
     LinearScalingRotaryEmbeddingWithLoRA,
 }
+
+if is_mindformers_model_backend():
+    from mindformers.pet.utils import get_mf_supported_lora_modules
+    get_supported_lora_modules_ms = get_mf_supported_lora_modules
+else:
+    get_supported_lora_modules_ms = get_supported_lora_modules
