@@ -26,6 +26,8 @@ from vllm.config import CacheConfig
 from vllm.model_executor.layers.quantization.base_config import \
     QuantizationConfig
 
+from vllm_mindspore.model_executor.models.model_base import NativeCell
+
 
 def _pad_to_max_tensor(input_: Tensor,
                        max_len: int,
@@ -79,7 +81,7 @@ def _hidden_states_bsh2th(input_: Tensor,
     return th_output
 
 
-class Attention(nn.Cell):
+class Attention(NativeCell):
     """Attention layer.
 
     This class takes query, key, and value tensors as input. The input tensors
@@ -160,22 +162,16 @@ class Attention(nn.Cell):
             batch_valid_length: shape = [batch_size, ]
             block_tables: shape = [block_size, num_block]
         """
-        output = query
-        # ensure that the input tensors of reshape_and_cache is continuous
-        key = key.contiguous()
-        value = value.contiguous()
         cache_out = self.reshape_and_cache(key, value, key_cache, value_cache,
                                            slot_mapping)
         query = ops.depend(query, cache_out)
         if is_prefill:
-            output = self._run_prefill_forward(query, key, value, attn_mask,
-                                               batch_valid_length,
-                                               batch_valid_length)
-        else:
-            output = self._run_decode_forward(query, key_cache, value_cache,
-                                              block_tables, batch_valid_length,
-                                              attn_mask, q_seq_lens)
-        return output
+            return self._run_prefill_forward(query, key, value, attn_mask,
+                                             batch_valid_length,
+                                             batch_valid_length)
+        return self._run_decode_forward(query, key_cache, value_cache,
+                                        block_tables, batch_valid_length,
+                                        attn_mask, q_seq_lens)
 
     def _run_prefill_forward(
         self,

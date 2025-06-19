@@ -27,10 +27,11 @@ from vllm.model_executor.layers.quantization.base_config import (
     QuantizationConfig)
 
 from vllm_mindspore.distributed.communication_op import (
-    ReduceFromModelParallelRegion)
+    ReduceFromModelParallelRegion, tensor_model_parallel_all_reduce)
 from vllm_mindspore.model_executor.layers.quantization.base_config import (
     QuantizeMethodBase, method_has_implemented_embedding)
 from vllm_mindspore.model_executor.utils import set_weight_attrs
+from vllm_mindspore.model_executor.models.model_base import NativeCell
 
 DEFAULT_VOCAB_PADDING_SIZE = 64
 
@@ -45,7 +46,7 @@ class UnquantizedEmbeddingMethod(QuantizeMethodBase):
         weight = Parameter(mint.zeros(
             (sum(output_partition_sizes), input_size_per_partition),
             dtype=params_dtype),
-                           requires_grad=False)
+            requires_grad=False)
         set_weight_attrs(weight, {"input_dim": 1, "output_dim": 0})
         layer.insert_param_to_cell("weight", weight)
         set_weight_attrs(weight, extra_weight_attrs)
@@ -69,7 +70,7 @@ class UnquantizedEmbeddingMethod(QuantizeMethodBase):
         return x
 
     def embedding(self, layer: nn.Cell, input_: Tensor) -> Tensor:
-        return self.gather(layer.weight, input_, 0)
+        return mint.nn.functional.embedding(input_, layer.weight)
 
 
 def get_masked_input_and_mask(
@@ -185,7 +186,7 @@ class VocabParallelEmbeddingShardIndices:
         assert self.num_added_elements <= self.num_added_elements_padded
 
 
-class VocabParallelEmbedding(nn.Cell):
+class VocabParallelEmbedding(NativeCell):
 
     def __init__(
         self,
@@ -241,9 +242,10 @@ class VocabParallelEmbedding(nn.Cell):
                 "the 'embedding' method, see UnquantizedEmbeddingMethod.")
 
         self.quant_method: QuantizeMethodBase = quant_method
+        self.model_config = get_current_vllm_config().model_config
 
         if params_dtype is None:
-            params_dtype = get_current_vllm_config().model_config.dtype
+            params_dtype = self.model_config.dtype
         # Divide the weight matrix along the vocaburaly dimension.
         self.num_added_embeddings = self.num_embeddings - self.org_vocab_size
         self.num_embeddings_per_partition = divide(self.num_embeddings_padded,
@@ -266,7 +268,8 @@ class VocabParallelEmbedding(nn.Cell):
             params_dtype=params_dtype,
             weight_loader=self.weight_loader,
         )
-        self.tensor_model_parallel_all_reduce = ReduceFromModelParallelRegion()
+        self.tensor_model_parallel_all_reduce = tensor_model_parallel_all_reduce \
+            if self.model_config.enforce_eager else ReduceFromModelParallelRegion()
 
     @classmethod
     def _get_indices(
