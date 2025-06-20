@@ -17,6 +17,11 @@
 # ============================================================================
 
 from mindspore import Tensor, mint, nn, ops
+from mindspore.ops.auto_generate.gen_ops_prim import Swiglu
+
+from vllm.config import get_current_vllm_config
+
+from vllm_mindspore.model_executor.models.model_base import NativeCell
 
 
 class SiluAndMul(nn.Cell):
@@ -34,7 +39,7 @@ class SiluAndMul(nn.Cell):
         return mint.nn.functional.silu(x[..., :d]) * x[..., d:]
 
 
-class SwiGLU(nn.Cell):
+class SwiGLU(NativeCell):
     """An activation function for SwiGLU.
 
     Shapes:
@@ -44,14 +49,19 @@ class SwiGLU(nn.Cell):
 
     def __init__(self):
         super().__init__()
-        self.silu = nn.SiLU()
         self.split = ops.auto_generate.SplitWithSize()
         self.mul = ops.Mul()
+        self.swiglu = Swiglu()
+        enforce_eager = get_current_vllm_config().model_config.enforce_eager
+        self.construct = self.forward_eager if enforce_eager else self.forward_graph
 
-    def construct(self, x: Tensor) -> Tensor:
+    def forward_graph(self, x: Tensor) -> Tensor:
         hidden_size = x.shape[-1] // 2
         size = [hidden_size, hidden_size]
         gate, hidden = self.split(x, size, dim=-1)
-        gate = self.silu(gate)
+        gate = mint.nn.functional.silu(gate)
         hidden = self.mul(hidden, gate)
         return hidden
+
+    def forward_eager(self, x: Tensor) -> Tensor:
+        return self.swiglu(x)

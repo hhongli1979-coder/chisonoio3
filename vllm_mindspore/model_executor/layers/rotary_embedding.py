@@ -25,6 +25,8 @@ from mindspore.common import dtype as mstype
 from transformers import PretrainedConfig
 from vllm.config import get_current_vllm_config
 
+from vllm_mindspore.model_executor.models.model_base import NativeCell
+
 
 def _apply_rotary_emb(
     x: Tensor,
@@ -132,7 +134,7 @@ class RotaryEmbedding(nn.Cell):
         return query, key
 
 
-class InferRotaryEmbedding(nn.Cell):
+class InferRotaryEmbedding(NativeCell):
 
     def __init__(
         self,
@@ -182,23 +184,17 @@ class InferRotaryEmbedding(nn.Cell):
 
     def construct(
         self,
-        positions: Tensor,
         query: Tensor,
         key: Tensor,
+        freqs_cos: Tensor,
+        freqs_sin: Tensor,
         batch_valid_length: Tensor,
-        is_prefill: bool,
-        offsets: Optional[Tensor] = None,
     ) -> Tuple[Tensor, Tensor]:
-        query = query.contiguous()
-        key = key.contiguous()
-        if is_prefill:
-            return self.rotary_embedding_op(query, key, self.freqs_cos,
-                                            self.freqs_sin, batch_valid_length)
+        return self.rotary_embedding_op(query, key, freqs_cos,
+                                        freqs_sin, batch_valid_length)
 
-        freqs_cos = self.gather(self.freqs_cos, positions, 0)
-        freqs_sin = self.gather(self.freqs_sin, positions, 0)
-        return self.rotary_embedding_op(query, key, freqs_cos, freqs_sin,
-                                        batch_valid_length)
+    def get_freqs(self, positions: Tensor) -> Tuple[Tensor, Tensor]:
+        return mint.index_select(self.freqs_cos, 0, positions), mint.index_select(self.freqs_sin, 0, positions)
 
 
 class InferLlama3RotaryEmbedding(InferRotaryEmbedding):
@@ -431,7 +427,7 @@ class MRotaryEmbedding(RotaryEmbedding):
 
             t_index = (ops.arange(llm_grid_t).view(-1, 1).broadcast_to(
                 (-1, llm_grid_h * llm_grid_w)) * video_second_per_grid_t *
-                       tokens_per_second).int().flatten()
+                tokens_per_second).int().flatten()
             h_index = ops.arange(llm_grid_h).view(1, -1, 1).broadcast_to(
                 (llm_grid_t, -1, llm_grid_w)).flatten().int()
             w_index = ops.arange(llm_grid_w).view(1, 1, -1).broadcast_to(

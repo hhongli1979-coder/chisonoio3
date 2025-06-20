@@ -32,6 +32,7 @@ from vllm.distributed import (
 from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import (
     VocabParallelEmbedding,
 )
+from vllm_mindspore.model_executor.models.model_base import NativeCell
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.platforms import current_platform
 
@@ -41,7 +42,7 @@ if envs.VLLM_LOGITS_PROCESSOR_THREADS is not None:
     _logits_processor_threadpool = ThreadPoolExecutor(
         envs.VLLM_LOGITS_PROCESSOR_THREADS)
 
-class LogitsProcessor(nn.Cell):
+class LogitsProcessor(NativeCell):
     """Process logits and apply logits processors from sampling metadata.
 
     This layer does the following:
@@ -74,7 +75,7 @@ class LogitsProcessor(nn.Cell):
         # Whether to use gather or all-gather to gather the logits.
         parallel_config = get_current_vllm_config().parallel_config
         self.use_all_gather = envs.VLLM_USE_V1 \
-                              or parallel_config.distributed_executor_backend == "external_launcher"
+            or parallel_config.distributed_executor_backend == "external_launcher"
 
     def construct(
         self,

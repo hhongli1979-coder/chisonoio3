@@ -22,11 +22,13 @@ from mindspore import Parameter, Tensor, mint, ops
 from mindspore.common import dtype as mstype
 from mindspore.common.dtype import typing
 from mindspore import nn
+from mindspore.ops.auto_generate.gen_ops_prim import AddRmsNorm
 
 from vllm.config import get_current_vllm_config
+from vllm_mindspore.model_executor.models.model_base import NativeCell
 
 
-class RMSNorm(nn.Cell):
+class RMSNorm(NativeCell):
     def __init__(
         self,
         hidden_size: int,
@@ -38,7 +40,9 @@ class RMSNorm(nn.Cell):
         if params_dtype is None:
             params_dtype = get_current_vllm_config().model_config.dtype
         self.weight = Parameter(mint.ones(hidden_size, dtype=params_dtype))
+        self.eps = eps
         self.rms_norm = ops.RmsNorm(eps)
+        self.add_rms_norm = AddRmsNorm()
 
     def construct(
         self,
@@ -46,9 +50,7 @@ class RMSNorm(nn.Cell):
         residual: Optional[Tensor] = None
     ) -> Union[Tensor, Tuple[Tensor, Tensor]]:
         if residual is not None:
-            x = x + residual
-            residual = x
+            output, _, residual = self.add_rms_norm(x, residual, self.weight, self.eps)
+            return output, residual
         output = self.rms_norm(x, self.weight)[0]
-        if residual is None:
-            return output
-        return output, residual
+        return output

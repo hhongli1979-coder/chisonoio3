@@ -30,15 +30,15 @@ from vllm.distributed import (
     get_tensor_model_parallel_world_size,
     split_tensor_along_last_dim,
     tensor_model_parallel_all_gather,
-    tensor_model_parallel_all_reduce,
 )
 from vllm.config import get_current_vllm_config
 from vllm_mindspore.model_executor.layers.quantization.base_config import (
     QuantizationConfig,
     QuantizeMethodBase,
 )
+from vllm_mindspore.model_executor.models.model_base import NativeCell
 from vllm_mindspore.model_executor.utils import set_weight_attrs
-from vllm_mindspore.distributed.communication_op import ReduceFromModelParallelRegion
+from vllm_mindspore.distributed.communication_op import ReduceFromModelParallelRegion, tensor_model_parallel_all_reduce
 
 WEIGHT_LOADER_V2_SUPPORTED = [
     "CompressedTensorsLinearMethod",
@@ -140,7 +140,7 @@ class UnquantizedLinearMethod(LinearMethodBase):
         return x
 
 
-class LinearBase(ms.nn.Cell):
+class LinearBase(NativeCell):
     """Base linear layer.
 
     Args:
@@ -169,8 +169,9 @@ class LinearBase(ms.nn.Cell):
         self.input_size = input_size
         self.output_size = output_size
         self.skip_bias_add = skip_bias_add
+        self.model_config = get_current_vllm_config().model_config
         if params_dtype is None:
-            params_dtype = get_current_vllm_config().model_config.dtype
+            params_dtype = self.model_config.dtype
         self.params_dtype = params_dtype
         if quant_config is None:
             self.quant_method: Optional[QuantizeMethodBase] = UnquantizedLinearMethod()
@@ -556,7 +557,8 @@ class RowParallelLinear(LinearBase):
             # self.register_parameter("bias", None)
             self.bias = None
 
-        self.tensor_model_parallel_all_reduce = ReduceFromModelParallelRegion()
+        self.tensor_model_parallel_all_reduce = tensor_model_parallel_all_reduce \
+            if self.model_config.enforce_eager else ReduceFromModelParallelRegion()
 
     def construct(self, input_):
         if self.input_is_parallel:

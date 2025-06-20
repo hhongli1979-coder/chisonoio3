@@ -300,6 +300,7 @@ class MsModelBase:
         q_seq_lens = ms.Tensor(query_lens_np, dtype=ms.int32)
         position_ids = ms.Tensor(positions, dtype=ms.int32)
         attention_mask = self.casual_mask.gen_attention_mask(is_prefill, positions, query_lens_np)
+        freqs_cos, freqs_sin = self.model.layers[0].self_attn.rotary_emb.get_freqs(positions)
 
         model_inputs = {}
         model_inputs["input_ids"] = input_ids.astype(ms.int32)
@@ -311,6 +312,8 @@ class MsModelBase:
         model_inputs["attention_mask"] = attention_mask
         model_inputs["key_cache"] = key_cache
         model_inputs["value_cache"] = value_cache
+        model_inputs["freqs_cos"] = freqs_cos
+        model_inputs["freqs_sin"] = freqs_sin
 
         return model_inputs, is_prefill
 
@@ -363,6 +366,8 @@ class NativeModel(MsModelBase):
 
         dyn_slot_mapping = Tensor(shape=[None, ], dtype=mstype.int32)
         dynamic_attention_mask = Tensor(shape=[None, None], dtype=self.model_config.dtype)
+        dynamic_freqs_cos = Tensor(shape=[None, None], dtype=self.model_config.dtype)
+        dynamic_freqs_sin = Tensor(shape=[None, None], dtype=self.model_config.dtype)
         dyn_batch_valid_length = Tensor(shape=[None,], dtype=mstype.int32)
         dyn_q_seq_lens = Tensor(shape=[None, ], dtype=mstype.int32)
         dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
@@ -376,6 +381,8 @@ class NativeModel(MsModelBase):
             is_prefill,
             dyn_slot_mapping,
             dynamic_attention_mask,
+            dynamic_freqs_cos,
+            dynamic_freqs_sin,
             dyn_batch_valid_length,
             dyn_q_seq_lens,
             dyn_block_tables,
@@ -420,6 +427,8 @@ class NativeModel(MsModelBase):
             is_prefill=is_prefill,
             slot_mapping=model_inputs["slot_mapping"],
             attn_mask=model_inputs["attention_mask"],
+            freqs_cos=model_inputs["freqs_cos"],
+            freqs_sin=model_inputs["freqs_sin"],
             batch_valid_length=model_inputs["batch_valid_length"],
             q_seq_lens=model_inputs["q_seq_lens"],
             block_tables=model_inputs["block_tables"],
@@ -428,3 +437,11 @@ class NativeModel(MsModelBase):
             )
 
         return model_output
+
+
+class NativeCell(nn.Cell):
+    def __init__(self):
+        super().__init__()
+
+    def __call__(self, *args, **kwargs):
+        return self.construct(*args, **kwargs)

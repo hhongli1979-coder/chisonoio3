@@ -36,7 +36,7 @@ def tensor_model_parallel_all_reduce(input_: Tensor) -> Tensor:
     if get_tensor_model_parallel_world_size() == 1:
         return input_
     """All-reduce the input tensor across model parallel group."""
-    output, _ = all_reduce(input_, group=get_tp_group())
+    output, _ = all_reduce(input_, group=get_tp_group().device_group._name)
     return output
 
 

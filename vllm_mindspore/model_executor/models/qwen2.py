@@ -55,7 +55,7 @@ from vllm_mindspore.model_executor.model_loader.weight_utils import \
     default_weight_loader
 from vllm_mindspore.model_executor.models.attention_mask import \
     LowerTriangularMask
-from vllm_mindspore.model_executor.models.model_base import (AttentionWrapper,
+from vllm_mindspore.model_executor.models.model_base import (NativeCell,
                                                              NativeModel)
 from vllm_mindspore.model_executor.models.utils import (
     PPMissingLayer, make_empty_intermediate_tensors_factory, make_layers,
@@ -64,7 +64,7 @@ from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
 
-class Qwen2MLP(nn.Cell):
+class Qwen2MLP(NativeCell):
 
     def __init__(
         self,
@@ -99,7 +99,7 @@ class Qwen2MLP(nn.Cell):
         return x
 
 
-class Qwen2Attention(nn.Cell):
+class Qwen2Attention(NativeCell):
 
     def __init__(self,
                  hidden_size: int,
@@ -176,6 +176,8 @@ class Qwen2Attention(nn.Cell):
         is_prefill: bool,
         slot_mapping: Tensor,
         attn_mask: Tensor,
+        freqs_cos: Tensor,
+        freqs_sin: Tensor,
         batch_valid_length: Tensor,
         q_seq_lens: Tensor,
         block_tables: Tensor,
@@ -183,7 +185,10 @@ class Qwen2Attention(nn.Cell):
         qkv, _ = self.qkv_proj(hidden_states)
         q, k, v = mint.split(qkv, (self.q_size, self.kv_size, self.kv_size),
                              -1)
-        q, k = self.rotary_emb(positions, q, k, batch_valid_length, is_prefill)
+        q = q.contiguous()
+        k = k.contiguous()
+        v = v.contiguous()
+        q, k = self.rotary_emb(q, k, freqs_cos, freqs_sin, batch_valid_length)
         attn_output = self.attn(q, k, v, key_cache, value_cache, is_prefill,
                                 slot_mapping, attn_mask, batch_valid_length,
                                 q_seq_lens, block_tables)
@@ -191,7 +196,7 @@ class Qwen2Attention(nn.Cell):
         return output
 
 
-class Qwen2DecoderLayer(nn.Cell):
+class Qwen2DecoderLayer(NativeCell):
 
     def __init__(
         self,
@@ -252,6 +257,8 @@ class Qwen2DecoderLayer(nn.Cell):
         is_prefill: bool,
         slot_mapping: Tensor,
         attn_mask: Tensor,
+        freqs_cos: Tensor,
+        freqs_sin: Tensor,
         batch_valid_length: Tensor,
         q_seq_lens: Tensor,
         block_tables: Tensor,
@@ -266,7 +273,8 @@ class Qwen2DecoderLayer(nn.Cell):
                 hidden_states, residual)
         hidden_states = self.self_attn(positions, hidden_states, key_cache,
                                        value_cache, is_prefill, slot_mapping,
-                                       attn_mask, batch_valid_length,
+                                       attn_mask, freqs_cos, freqs_sin,
+                                       batch_valid_length,
                                        q_seq_lens, block_tables)
 
         # Fully Connected
@@ -276,7 +284,7 @@ class Qwen2DecoderLayer(nn.Cell):
         return hidden_states, residual
 
 
-class Qwen2Model(nn.Cell):
+class Qwen2Model(NativeCell):
 
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
         super().__init__()
@@ -329,6 +337,8 @@ class Qwen2Model(nn.Cell):
         is_prefill: bool,
         slot_mapping: Tensor,
         attn_mask: Tensor,
+        freqs_cos: Tensor,
+        freqs_sin: Tensor,
         batch_valid_length: Tensor,
         q_seq_lens: Tensor,
         block_tables: Tensor,
@@ -351,7 +361,7 @@ class Qwen2Model(nn.Cell):
                                             key_caches[i - self.start_layer],
                                             value_caches[i - self.start_layer],
                                             is_prefill, slot_mapping,
-                                            attn_mask, batch_valid_length,
+                                            attn_mask, freqs_cos, freqs_sin, batch_valid_length,
                                             q_seq_lens, block_tables, residual)
         if not get_pp_group().is_last_rank:
             return IntermediateTensors({
@@ -382,7 +392,7 @@ class Qwen2Model(nn.Cell):
                 # the checkpoint. Skip them.
                 continue
             if (self.quant_config is not None and
-                (scale_name := self.quant_config.get_cache_scale(name))):
+                    (scale_name := self.quant_config.get_cache_scale(name))):
                 # Loading kv cache quantization scales
                 param = params_dict[scale_name]
                 weight_loader = getattr(param, "weight_loader",
