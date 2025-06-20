@@ -3,6 +3,8 @@ from typing import Optional
 from mindspore import Tensor, mint
 from mindspore.ops.auto_generate import FusedAddTopKDiv
 import mindspore as ms
+
+
 def fused_topk(
     hidden_states: Tensor,
     gating_output: Tensor,
@@ -40,14 +42,14 @@ def grouped_topk(
     assert hidden_states.shape[0] == gating_output.shape[0], (
         "Number of tokens mismatch")
     scoring_type = 0  # sigmoid
-    group_max_topk = 2
+    topk_in_group = 2
     topk_weights, topk_ids = fused_add_topk_div(
                                 gating_output,
                                 e_score_correction_bias,
                                 num_expert_group,
                                 topk_group,
                                 topk,
-                                group_max_topk,
+                                topk_in_group,
                                 scoring_type,
                                 renormalize)
 
