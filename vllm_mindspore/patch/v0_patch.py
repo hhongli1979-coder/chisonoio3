@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+# isort:skip_file
+# Copyright 2025 Huawei Technologies Co., Ltd
+# Copyright 2024 The vLLM team.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ============================================================================
+from .utils import update_modules
+
+def apply_patch_for_v0():
+    # for v0 cache engine
+    from vllm_mindspore.worker.cache_engine import (
+        ms_allocate_kv_cache,
+        ms_swap_in,
+        ms_swap_out,
+    )
+
+    import vllm.worker.cache_engine
+
+    vllm.worker.cache_engine.CacheEngine._allocate_kv_cache = ms_allocate_kv_cache
+    vllm.worker.cache_engine.CacheEngine.swap_in = ms_swap_in
+    vllm.worker.cache_engine.CacheEngine.swap_out = ms_swap_out
+
+    # for v0 worker
+    from vllm_mindspore.worker.worker import _warm_up_model
+    from vllm_mindspore.worker.profile import (
+        wrapper_worker_init,
+        wrapper_worker_init_device,
+    )
+    from vllm.worker.worker import Worker
+
+    Worker._warm_up_model = _warm_up_model
+    Worker.__init__ = wrapper_worker_init(Worker.__init__)
+    Worker.init_device = wrapper_worker_init_device(Worker.init_device)
+
+    from vllm_mindspore.worker.model_runner import (
+        _get_cuda_graph_pad_size,
+        _dummy_run,
+        _get_supported_attention_backends,
+    )
+
+    vllm.worker.model_runner.ModelInputForGPUBuilder._get_cuda_graph_pad_size = (
+        _get_cuda_graph_pad_size)
+    vllm.worker.model_runner.GPUModelRunnerBase._dummy_run = _dummy_run    
+
+    # for v0 mss
+    import vllm.worker.multi_step_model_runner
+
+    vllm.worker.multi_step_model_runner._get_supported_attention_backends = (
+        _get_supported_attention_backends)
+
+    # for v0 attention
+    from vllm_mindspore.attention.backends import ms_attn
+
+    update_modules("vllm.attention.backends.flash_attn", ms_attn)
+
+    # for v0 spec_decode
+    from vllm_mindspore.worker.spec_decode_worker import (
+        spec_decode_worker_init,
+        _run_no_spec,
+        _verify_tokens,
+        _create_output,
+        _merge_outputs,
+    )
+    from vllm.spec_decode.spec_decode_worker import SpecDecodeWorker
+
+    SpecDecodeWorker.__init__ = spec_decode_worker_init
+    SpecDecodeWorker._verify_tokens = _verify_tokens
+    SpecDecodeWorker._run_no_spec = _run_no_spec
+
+    from vllm.model_executor.layers.spec_decode_base_sampler import SpecDecodeBaseSampler
+
+    SpecDecodeBaseSampler._create_output = _create_output
+
+    from vllm.spec_decode.top1_proposer import Top1Proposer
+
+    Top1Proposer._merge_outputs = _merge_outputs
+
+    from vllm_mindspore.model_executor.layers.rejection_sampler import _smallest_positive_value, _multinomial
+    from vllm.model_executor.layers.rejection_sampler import RejectionSampler
+
+    RejectionSampler._smallest_positive_value = _smallest_positive_value
+    RejectionSampler._smallest_positive_value.__set_name__(
+        RejectionSampler, '_smallest_positive_value')
+    vllm.model_executor.layers.rejection_sampler._multinomial = _multinomial

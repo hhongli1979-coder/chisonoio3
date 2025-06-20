@@ -213,12 +213,6 @@ def convert_np_to_ms_dtype(value):
     return value_dtype
 
 
-# Replace the directly loaded module in vllm, such as 'from module import xxx'
-def update_modules(name, module):
-    logger.debug(f"replace module {0} by {1}".format(name, module))
-    sys.modules.update({name: module})
-
-
 @contextlib.contextmanager
 def ms_memory_profiling(
         baseline_snapshot: MemorySnapshot,
