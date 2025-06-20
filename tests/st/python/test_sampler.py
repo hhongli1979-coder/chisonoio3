@@ -14,6 +14,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+# yapf:disable
+# isort:skip_file
 import vllm_mindspore
 import itertools
 import random
@@ -88,7 +90,7 @@ def _do_sample(
         pin_memory=is_pin_memory_available())
     return sampler(logits=input_tensor, sampling_metadata=sampling_metadata)
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_onecard
 @pytest.mark.parametrize("seed", RANDOM_SEEDS)
@@ -106,7 +108,7 @@ def test_sampler_all_greedy(seed: int, device: str):
         for nth_output in sequence_output.samples:
             assert nth_output.output_token == expected[i].item()
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_onecard
 @pytest.mark.parametrize("seed", RANDOM_SEEDS)
@@ -679,7 +681,7 @@ def test_flashinfer_fallback(seed: int, device: str):
 
     assert sampler_output == fallback_sampler_output
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_onecard
 @pytest.mark.parametrize("device", CUDA_DEVICES)

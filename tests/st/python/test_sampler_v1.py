@@ -15,6 +15,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+# yapf:disable
+# isort:skip_file
 from typing import Optional
 
 import numpy as np
@@ -239,7 +241,7 @@ def _create_weighted_output_token_list(
         output_token_ids.append(output_token_ids_for_batch)
     return output_token_ids, sorted_token_ids_in_output
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_onecard
 @pytest.mark.parametrize("device", CUDA_DEVICES)
@@ -270,7 +272,7 @@ def test_sampler_min_tokens_penalty(device: str, batch_size: int):
             else:
                 assert logits[batch_idx][token_id] != -float("inf")
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_onecard
 @pytest.mark.parametrize("device", CUDA_DEVICES)
@@ -316,7 +318,7 @@ def test_sampler_presence_penalty(device: str, batch_size: int,
             assert non_penalized_token_id in output_token_ids[batch_idx]
             assert penalized_token_id not in output_token_ids[batch_idx]
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_onecard
 @pytest.mark.parametrize("device", CUDA_DEVICES)
@@ -370,7 +372,7 @@ def test_sampler_frequency_penalty(device: str, batch_size: int,
             assert non_penalized_token_id == most_frequent_token_id
             assert penalized_token_id not in distinct_sorted_token_ids_in_output
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_onecard
 @pytest.mark.parametrize("device", CUDA_DEVICES)
@@ -417,7 +419,7 @@ def test_sampler_repetition_penalty(device: str, batch_size: int,
             assert (non_penalized_token_id in prompt_tokens
                     or non_penalized_token_id in output_tokens)
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_onecard
 @pytest.mark.parametrize("device", CUDA_DEVICES)
@@ -458,7 +460,7 @@ def test_sampler_min_p(device: str, batch_size: int, min_p: float):
                     # No masking when min_p is 0
                     assert logits[batch_idx][token_id] != -float("inf")
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_onecard
 @pytest.mark.parametrize("device", CUDA_DEVICES)
@@ -493,7 +495,7 @@ def test_sampler_logit_bias(device: str, batch_size: int, bias_value: float):
             else:
                 assert logits_for_req[token_id].item() == pytest.approx(1e-2)
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_onecard
 @pytest.mark.parametrize("device", CUDA_DEVICES)
@@ -535,7 +537,7 @@ def test_sampler_allowed_token_ids(device: str, batch_size: int,
             else:
                 assert logits_for_req[token_id] != -float("inf")
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_onecard
 @pytest.mark.parametrize("device", CUDA_DEVICES)

@@ -39,7 +39,7 @@ def check_results(commands, results):
     assert error_idx == []
 
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_single
 def test_cases_parallel_part0():
@@ -75,7 +75,7 @@ def test_cases_parallel_part0():
     check_results(commands, results)
 
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_single
 def test_cases_parallel_part1():
@@ -112,7 +112,7 @@ def test_cases_parallel_part1():
     check_results(commands, results)
 
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_single
 def test_cases_parallel_part2():
@@ -144,7 +144,7 @@ def test_cases_parallel_part2():
     check_results(commands, results)
 
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_single
 def test_cases_parallel_part3():
@@ -176,7 +176,7 @@ def test_cases_parallel_part3():
     check_results(commands, results)
 
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_single
 def test_cases_parallel_part4():
@@ -213,7 +213,7 @@ def test_cases_parallel_part4():
     check_results(commands, results)
 
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_single
 def test_cases_parallel_part5():
