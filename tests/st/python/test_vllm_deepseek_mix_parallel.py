@@ -14,6 +14,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+# yapf:disable
+# isort:skip_file
 """test mf deepseek r1."""
 import pytest
 import os
@@ -188,7 +190,7 @@ def exec_ds_without_dp(new_yaml, replaced_pattern, prompts, except_list):
 
 
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.allcards
 def test_deepseek_r1_dp4_tp2_ep4():

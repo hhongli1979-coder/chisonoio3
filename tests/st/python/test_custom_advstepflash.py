@@ -14,6 +14,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+# yapf: disable
+# isort:skip_file
 """test case for custom op adv_step_flash"""
 
 import time
@@ -72,7 +74,7 @@ def gendata(seed, num_seqs, block_size, block_num, make_tensor):
             make_tensor(slot_mapping))
 
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_onecard
 def test_advstepflash():
