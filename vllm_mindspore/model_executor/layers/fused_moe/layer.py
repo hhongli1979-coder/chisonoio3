@@ -36,9 +36,9 @@ from vllm.model_executor.layers.fused_moe.layers import (determine_expert_map, M
 from vllm_mindspore.model_executor.layers.fused_moe.fused_moe import (fused_topk,
                                                                       grouped_topk,
                                                                       MOE_DP_CHUNK_SIZE,
-                                                                      fused_expert)
+                                                                      fused_experts)
 
-from mindspore import nn, Tensor, Parameter
+from mindspore import nn, Tensor, Parameter, mint
 
 
 
@@ -50,124 +50,47 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase, nn.Cell):
         self.fused_experts = fused_experts  # type: ignore
         self.moe = moe
 
-        self.rocm_aiter_fused_experts = None  # type: ignore
-
-    def select_gemm_impl(
-            self, prepare_finalize: Optional[FusedMoEPrepareAndFinalize]):
-
-        assert self.fused_experts == fused_experts
-
-        all2all_manager = get_ep_group().device_communicator.all2all_manager
-        assert all2all_manager is not None
-
-        experts: Optional[FusedMoEPermuteExpertsUnpermute] = None
-
-        if isinstance(prepare_finalize,
-                      (BatchedPrepareAndFinalize, PplxPrepareAndFinalize)):
-            logger.debug("BatchedTritonExperts %s", self.moe)
-            experts = BatchedTritonExperts(
-                max_num_tokens=MOE_DP_CHUNK_SIZE,
-                world_size=all2all_manager.world_size,
-                # dp_size actually means tp_size, bug in pplx kernels
-                dp_size=all2all_manager.tp_group.world_size,
-                use_fp8_w8a8=False,
-                use_int8_w8a8=False,
-                use_int8_w8a16=False,
-                use_int4_w4a16=False,
-                block_shape=None,
-            )
-        else:
-            logger.debug("TritonExperts %s", self.moe)
-            experts = TritonExperts(
-                use_fp8_w8a8=False,
-                use_int8_w8a8=False,
-                use_int8_w8a16=False,
-                use_int4_w4a16=False,
-                block_shape=None,
-                per_channel_quant=False,
-            )
-        return experts
-
-    def create_weights(self, layer: torch.nn.Module, num_experts: int,
+    def create_weights(self, layer: nn.Cell, num_experts: int,
                        hidden_size: int, intermediate_size_per_partition: int,
-                       params_dtype: torch.dtype, **extra_weight_attrs):
+                       params_dtype, **extra_weight_attrs):
         # Fused gate_up_proj (column parallel)
-        w13_weight = torch.nn.Parameter(torch.empty(
+        w13_weight = Parameter(mint.empty(
             num_experts,
             2 * intermediate_size_per_partition,
             hidden_size,
             dtype=params_dtype),
                                         requires_grad=False)
-        layer.register_parameter("w13_weight", w13_weight)
+        layer.insert_param_to_cell("w13_weight", w13_weight)
         set_weight_attrs(w13_weight, extra_weight_attrs)
 
         # down_proj (row parallel)
-        w2_weight = torch.nn.Parameter(torch.empty(
+        w2_weight = Parameter(mint.empty(
             num_experts,
             hidden_size,
             intermediate_size_per_partition,
             dtype=params_dtype),
                                        requires_grad=False)
-        layer.register_parameter("w2_weight", w2_weight)
+        layer.insert_param_to_cell("w2_weight", w2_weight)
         set_weight_attrs(w2_weight, extra_weight_attrs)
-
-    def _maybe_pad_weight(self, weight: torch.Tensor) -> torch.Tensor:
-        # Pad the weight tensor. This is an optimization on ROCm platform, which
-        # can benefit from tensors located far enough from one another in memory
-        if (envs.VLLM_ROCM_MOE_PADDING and current_platform.is_rocm()
-                and weight.stride(-1) == 1
-                and (weight.stride(-2) * weight.element_size()) % 512 == 0):
-            num_pad = 256 // weight.element_size()
-            weight = F.pad(weight, (0, num_pad), "constant", 0)[..., :-num_pad]
-            torch.cuda.empty_cache()
-        return weight
-
-    def process_weights_after_loading(self, layer: torch.nn.Module) -> None:
-        super().process_weights_after_loading(layer)
-
-        # Padding the weight for better performance on ROCm
-        layer.w13_weight.data = self._maybe_pad_weight(layer.w13_weight.data)
-        layer.w2_weight.data = self._maybe_pad_weight(layer.w2_weight.data)
-        # Lazy import to avoid importing triton.
-        from vllm.model_executor.layers.fused_moe.rocm_aiter_fused_moe import (
-            shuffle_weights)
-
-        if self.rocm_aiter_moe_enabled:
-            shuffled_w13, shuffled_w2 = shuffle_weights(
-                layer.w13_weight.data, layer.w2_weight.data)
-
-            layer.w13_weight.data = shuffled_w13
-            layer.w2_weight.data = shuffled_w2
-
-        if current_platform.is_cpu():
-            if current_platform.get_cpu_architecture() == CpuArchEnum.X86:
-                import intel_extension_for_pytorch as ipex
-                layer.ipex_fusion = ipex.llm.modules.GatedMLPMOE(
-                    layer.w13_weight,
-                    layer.w2_weight,
-                    use_prepack=envs.VLLM_CPU_MOE_PREPACK,
-                )
-            else:
-                raise NotImplementedError("CPU MOE only supports x86 arch.")
 
     def apply(
         self,
-        layer: torch.nn.Module,
-        x: torch.Tensor,
-        router_logits: torch.Tensor,
+        layer: nn.Cell,
+        x: Tensor,
+        router_logits: Tensor,
         top_k: int,
         renormalize: bool,
         use_grouped_topk: bool = False,
         topk_group: Optional[int] = None,
         num_expert_group: Optional[int] = None,
         global_num_experts: int = -1,
-        expert_map: Optional[torch.Tensor] = None,
+        expert_map: Optional[Tensor] = None,
         custom_routing_function: Optional[Callable] = None,
         scoring_func: str = "softmax",
-        e_score_correction_bias: Optional[torch.Tensor] = None,
+        e_score_correction_bias: Optional[Tensor] = None,
         apply_router_weight_on_input: bool = False,
         activation: str = "silu",
-    ) -> torch.Tensor:
+    ) -> Tensor:
         return self.forward_npu(
             x=x,
             layer=layer,
@@ -187,22 +110,22 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase, nn.Cell):
 
     def forward_npu(
         self,
-        layer: torch.nn.Module,
-        x: torch.Tensor,
+        layer: nn.Cell,
+        x: Tensor,
         use_grouped_topk: bool,
         top_k: int,
-        router_logits: torch.Tensor,
+        router_logits: Tensor,
         renormalize: bool,
         topk_group: Optional[int] = None,
         num_expert_group: Optional[int] = None,
         global_num_experts: int = -1,
-        expert_map: Optional[torch.Tensor] = None,
+        expert_map: Optional[Tensor] = None,
         custom_routing_function: Optional[Callable] = None,
         scoring_func: str = "softmax",
-        e_score_correction_bias: Optional[torch.Tensor] = None,
+        e_score_correction_bias: Optional[Tensor] = None,
         apply_router_weight_on_input: bool = False,
         activation: str = "silu",
-    ) -> torch.Tensor:
+    ) -> Tensor:
         topk_weights, topk_ids = FusedMoE.select_experts(
             hidden_states=x,
             router_logits=router_logits,
@@ -408,27 +331,76 @@ class FusedMoE(nn.Cell):
     def use_pplx_kernels(self):
         return self.moe_parallel_config.use_pplx_kernels
 
-    def _load_per_tensor_weight_scale(self, shard_id: str,
-                                      param: Parameter,
-                                      loaded_weight: Tensor,
-                                      expert_id: int):
-        param_data = param.data
-        # for per tensor weight quantization
-        if shard_id in ("w1", "w3"):
-            # We have to keep the weight scales of w1 and w3 because
-            # we need to re-quantize w1/w3 weights after weight loading.
-            idx = 0 if shard_id == "w1" else 1
-            param_data[expert_id][idx] = loaded_weight
-        # If we are in the row parallel case (down_proj)
-        elif shard_id == "w2":
-            param_data[expert_id] = loaded_weight
+    def _load_w13(self, param: Parameter, shard_dim: int,
+                  shard_id: str, loaded_weight: Tensor, expert_id: int,
+                  tp_rank: int):
+
+        # Index the loaded weight for tp sharding.
+        # gate_up_proj: "MergedColumnParallel", so tp sharding on output_dim
+        shard_size = param.shape[shard_dim] // 2
+        loaded_weight = loaded_weight.narrow(shard_dim, shard_size * tp_rank,
+                                             shard_size)
+        # Narrow parameter and load.
+        # w1, gate_proj: Load into first logical weight of w13.
+        if shard_id == "w1":
+            # expert_data = expert_data.narrow(shard_dim, 0, shard_size)
+            param[expert_id, ] = loaded_weight
+        # w3, up_proj: Load into second logical weight of w13.
+        else:
+            assert shard_id == "w3"
+            # expert_data = expert_data.narrow(shard_dim, shard_size, shard_size)
+            param[expert_id, ] = loaded_weight
+        # expert_data.set_data(loaded_weight)
+
+    def _load_w2(self,
+                 param: Parameter,
+                 shard_dim: int,
+                 loaded_weight: Tensor,
+                 tp_rank: int,
+                 expert_id: int,
+                 load_full: bool = False)
+
+        # Index the loaded weight for tp sharding.
+        # down_proj: "RowParallel" so tp sharding on input_dim
+        # Narrow parameter and load.
+        shard_size = param.shape[shard_dim]
+        if not load_full:
+            loaded_weight = loaded_weight.narrow(shard_dim,
+                                                 shard_size * tp_rank,
+                                                 shard_size)
+        # w2, down_proj: Load into only logical weight of w2.
+        param[expert_id] = loaded_weight
+
+    def _load_single_value(self, param: Parameter,
+                           loaded_weight: Tensor, expert_id: int):
+        param[expert_id] = loaded_weight
+
+    def _load_g_idx(self, shard_id: str, param: Parameter,
+                    shard_dim: int, loaded_weight: Tensor, tp_rank: int,
+                    expert_id: int):
+
+        if shard_id == "w2":
+            self._load_w2(shard_dim=shard_dim,
+                          loaded_weight=loaded_weight,
+                          param=param,
+                          expert_id=expert_id,
+                          tp_rank=tp_rank)
+        else:
+            assert shard_id in ("w1", "w3")
+            param[expert_id] = loaded_weight
+
+    def _map_global_expert_id_to_local_expert_id(self, expert_id: int) -> int:
+        if self.expert_map is None:
+            return expert_id
+        return self.expert_map[expert_id].item()
 
     def _load_model_weight_or_group_weight_scale(self,
                                                  shard_dim: int,
-                                                 expert_data: Tensor,
+                                                 param: Parameter,
                                                  shard_id: str,
                                                  loaded_weight: Tensor,
                                                  tp_rank: int,
+                                                 expert_id: int,
                                                  load_full_w2: bool = False):
         """
         Load grouped weight scales for group quantization or model weights
@@ -444,89 +416,17 @@ class FusedMoE(nn.Cell):
             # w2 scales, as indicated by `load_full` argument, for all tp cases
             self._load_w2(shard_dim=shard_dim,
                           loaded_weight=loaded_weight,
-                          expert_data=expert_data,
+                          param=param,
                           tp_rank=tp_rank,
+                          expert_id=expert_id,
                           load_full=load_full_w2)
         elif shard_id in ("w1", "w3"):
             self._load_w13(shard_id=shard_id,
                            shard_dim=shard_dim,
                            loaded_weight=loaded_weight,
-                           expert_data=expert_data,
+                           param=param,
+                           expert_id=expert_id,
                            tp_rank=tp_rank)
-
-    def _load_per_channel_weight_scale(self, expert_data: Tensor,
-                                       shard_dim: int, shard_id: str,
-                                       loaded_weight: Tensor,
-                                       tp_rank: int):
-        # for per channel weight quantization
-        if shard_id == "w2":
-            expert_data.copy_(loaded_weight)
-        elif shard_id in ("w1", "w3"):
-            self._load_w13(shard_id=shard_id,
-                           shard_dim=shard_dim,
-                           loaded_weight=loaded_weight,
-                           expert_data=expert_data,
-                           tp_rank=tp_rank)
-
-    def _load_w13(self, expert_data: Tensor, shard_dim: int,
-                  shard_id: str, loaded_weight: Tensor, tp_rank: int):
-
-        # Index the loaded weight for tp sharding.
-        # gate_up_proj: "MergedColumnParallel", so tp sharding on output_dim
-        shard_size = expert_data.shape[shard_dim] // 2
-        loaded_weight = loaded_weight.narrow(shard_dim, shard_size * tp_rank,
-                                             shard_size)
-        # Narrow parameter and load.
-        # w1, gate_proj: Load into first logical weight of w13.
-        if shard_id == "w1":
-            expert_data = expert_data.narrow(shard_dim, 0, shard_size)
-        # w3, up_proj: Load into second logical weight of w13.
-        else:
-            assert shard_id == "w3"
-            expert_data = expert_data.narrow(shard_dim, shard_size, shard_size)
-        expert_data.copy_(loaded_weight)
-
-    def _load_w2(self,
-                 expert_data: Tensor,
-                 shard_dim: int,
-                 loaded_weight: Tensor,
-                 tp_rank: int,
-                 load_full: bool = False):
-
-        # Index the loaded weight for tp sharding.
-        # down_proj: "RowParallel" so tp sharding on input_dim
-        # Narrow parameter and load.
-        shard_size = expert_data.shape[shard_dim]
-        if not load_full:
-            loaded_weight = loaded_weight.narrow(shard_dim,
-                                                 shard_size * tp_rank,
-                                                 shard_size)
-        # w2, down_proj: Load into only logical weight of w2.
-        expert_data.copy_(loaded_weight)
-
-    def _load_single_value(self, param: torch.nn.Parameter,
-                           loaded_weight: Tensor, expert_id: int):
-        param_data = param.data
-
-        # Input scales can be loaded directly and should be equal.
-        param_data[expert_id] = loaded_weight
-
-    def _load_g_idx(self, shard_id: str, expert_data: Tensor,
-                    shard_dim: int, loaded_weight: Tensor, tp_rank: int):
-
-        if shard_id == "w2":
-            self._load_w2(shard_dim=shard_dim,
-                          loaded_weight=loaded_weight,
-                          expert_data=expert_data,
-                          tp_rank=tp_rank)
-        else:
-            assert shard_id in ("w1", "w3")
-            expert_data.copy_(loaded_weight)
-
-    def _map_global_expert_id_to_local_expert_id(self, expert_id: int) -> int:
-        if self.expert_map is None:
-            return expert_id
-        return self.expert_map[expert_id].item()
 
     def weight_loader(self, param: torch.nn.Parameter,
                       loaded_weight: Tensor, weight_name: str,
@@ -535,14 +435,6 @@ class FusedMoE(nn.Cell):
         expert_id = self._map_global_expert_id_to_local_expert_id(expert_id)
         if expert_id == -1:
             return
-        quant_method_name = self.quant_method.__class__.__name__
-        # compressed-tensors checkpoints with packed weights are stored flipped
-        # TODO (mgoin): check self.quant_method.quant_config.quant_format
-        # against known CompressionFormat enum values that have this quality
-        if self.quant_method.__class__.__name__ in (
-                "CompressedTensorsWNA16MarlinMoEMethod",
-                "CompressedTensorsWNA16MoEMethod"):
-            loaded_weight = loaded_weight.t().contiguous()
 
         if shard_id not in ("w1", "w2", "w3"):
             raise ValueError(f"shard_id must be ['w1','w2','w3'] but "
@@ -556,13 +448,6 @@ class FusedMoE(nn.Cell):
         # dimension intermediate_size_per_partition is used.
         SHARD_ID_TO_SHARDED_DIM = {"w1": 0, "w2": 1, "w3": 0}
 
-        is_gguf_weight = getattr(param, "is_gguf_weight", False)
-        is_gguf_weight_type = getattr(param, "is_gguf_weight_type", False)
-        if is_gguf_weight_type:
-            param.weight_type = loaded_weight.item()
-            param.data.copy_(loaded_weight)
-            return
-
         # is_transposed: if the dim to shard the weight
         # should be flipped. Required by GPTQ, compressed-tensors
         # should be whatever dimension intermediate_size_per_partition is
@@ -575,93 +460,14 @@ class FusedMoE(nn.Cell):
         if full_load:
             shard_dim += 1
 
-        # Materialize GGUF UninitializedParameter
-        if is_gguf_weight and isinstance(param, UninitializedParameter):
-            final_shape = list(loaded_weight.shape)
-            if shard_id in ["w1", "w3"]:
-                final_shape[1] *= 2
-            final_shape[shard_dim] = final_shape[shard_dim] // self.tp_size
-            param.materialize(final_shape, dtype=loaded_weight.dtype)
-
-        expert_data = param.data if full_load else param.data[expert_id]
-        # Case input scale: input_scale loading is only supported for fp8
-        if "input_scale" in weight_name:
-            # this is needed for compressed-tensors only
-            loaded_weight = loaded_weight.to(param.data.device)
-
-            if ("compressed" in quant_method_name.lower()
-                    and param.data[expert_id] != 1
-                    and (param.data[expert_id] - loaded_weight).abs() > 1e-5):
-                raise ValueError(
-                    "input_scales of w1 and w3 of a layer "
-                    f"must be equal. But got {param.data[expert_id]} "
-                    f"vs. {loaded_weight}")
-
-            self._load_single_value(param=param,
-                                    loaded_weight=loaded_weight,
-                                    expert_id=expert_id)
-            return
-
         # Case g_idx
         if "g_idx" in weight_name:
             self._load_g_idx(shard_dim=0,
                              shard_id=shard_id,
                              loaded_weight=loaded_weight,
-                             expert_data=expert_data,
-                             tp_rank=self.tp_rank)
-            return
-
-        if "ModelOpt" in quant_method_name:
-            if ('weight_scale_2' in weight_name
-                    or 'input_scale' in weight_name):
-                self._load_per_tensor_weight_scale(shard_id=shard_id,
-                                                   param=param,
-                                                   loaded_weight=loaded_weight,
-                                                   expert_id=expert_id)
-            elif "weight" in weight_name:
-                self._load_model_weight_or_group_weight_scale(
-                    shard_id=shard_id,
-                    shard_dim=shard_dim,
-                    loaded_weight=loaded_weight,
-                    expert_data=expert_data,
-                    tp_rank=self.tp_rank)
-            return
-
-        # Case weight scales, zero_points and offset
-        if ("scale" in weight_name or "zero" in weight_name
-                or "offset" in weight_name):
-            # load the weight scales and zp based on the quantization scheme
-            # supported weight scales/zp can be found in
-            # FusedMoeWeightScaleSupported
-            # TODO @dsikka: once hardened, refactor to use vLLM Parameters
-            # specific to each case
-            quant_method = getattr(param, "quant_method", None)
-            if quant_method == FusedMoeWeightScaleSupported.CHANNEL.value:
-                self._load_per_channel_weight_scale(
-                    shard_id=shard_id,
-                    shard_dim=shard_dim,
-                    loaded_weight=loaded_weight,
-                    expert_data=expert_data,
-                    tp_rank=self.tp_rank)
-            elif quant_method in [
-                    FusedMoeWeightScaleSupported.GROUP.value,
-                    FusedMoeWeightScaleSupported.BLOCK.value,
-            ]:
-                self._load_model_weight_or_group_weight_scale(
-                    shard_id=shard_id,
-                    shard_dim=shard_dim,
-                    loaded_weight=loaded_weight,
-                    expert_data=expert_data,
-                    tp_rank=self.tp_rank,
-                    load_full_w2=getattr(param, "load_full_w2", False))
-            elif quant_method == FusedMoeWeightScaleSupported.TENSOR.value:
-                self._load_per_tensor_weight_scale(shard_id=shard_id,
-                                                   param=param,
-                                                   loaded_weight=loaded_weight,
-                                                   expert_id=expert_id)
-            else:
-                raise ValueError(
-                    f"quant method must be one of {WEIGHT_SCALE_SUPPORTED}")
+                             param=param,
+                             tp_rank=self.tp_rank,
+                             expert_id=expert_id)
             return
 
         # Case weight_shape
@@ -678,7 +484,7 @@ class FusedMoE(nn.Cell):
                 shard_id=shard_id,
                 shard_dim=shard_dim,
                 loaded_weight=loaded_weight,
-                expert_data=expert_data,
+                param=param,
                 tp_rank=self.tp_rank)
             return
 

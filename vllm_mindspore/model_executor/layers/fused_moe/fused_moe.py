@@ -3,7 +3,7 @@ from typing import Optional
 from mindspore import Tensor, mint
 from mindspore.ops.auto_generate import FusedAddTopKDiv
 import mindspore as ms
-
+from vllm.distributed.parallel_state import get_tp_group
 
 def fused_topk(
     hidden_states: Tensor,
@@ -79,4 +79,46 @@ def fused_experts(hidden_states: Tensor,
                   a2_scale: Optional[Tensor] = None,
                   block_shape: Optional[list[int]] = None,
                   allow_deep_gemm: bool = False) -> Tensor:
-    ...
+    use_ep = False
+    if expert_map is not None:
+        use_ep = True
+
+    if use_ep:
+        _run_ep_moe(hidden_states, w1, w2, topk_ids, topk_weights, activation)
+    else:
+        _run_tp_moe(hidden_states, w1, w2, topk_ids, topk_weights, activation)
+
+def _run_activation(x, activation):
+    if activation == "silu":
+        return mint.silu(x)
+    elif activation == "gelu":
+        return mint.gelu(x)
+    else:
+        raise ValueError(f"Unsupported activation function: {activation}")
+
+
+def _run_ep_moe(hidden_states,
+                w1,
+                w2,
+                group_list,
+                group_logits,
+                activation):
+    hidden_states = mint.group_matmul(hidden_states, w1, group_list)
+    hidden_states = _run_activation(hidden_states, activation)
+    hidden_states = mint.group_matmul(hidden_states, w2, group_list)
+    hidden_states = mint.mul(hidden_states, group_logits)
+    return hidden_states
+
+
+def _run_tp_moe(hidden_states,
+                w1,
+                w2,
+                group_list,
+                group_logits,
+                activation):
+    hidden_states = mint.group_matmul(hidden_states, w1, group_list)
+    hidden_states = _run_activation(hidden_states, activation)
+    hidden_states = mint.group_matmul(hidden_states, w2, group_list)
+    hidden_states = mint.all_reduce(hidden_states, get_tp_group())
+    hidden_states = mint.mul(hidden_states, group_logits)
+    return hidden_states
