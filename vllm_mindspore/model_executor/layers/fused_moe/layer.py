@@ -333,7 +333,7 @@ class FusedMoE(nn.Cell):
 
     def _load_w13(self, param: Parameter, shard_dim: int,
                   shard_id: str, loaded_weight: Tensor, expert_id: int,
-                  tp_rank: int):
+                  tp_rank: int, load_full: bool = False):
 
         # Index the loaded weight for tp sharding.
         # gate_up_proj: "MergedColumnParallel", so tp sharding on output_dim
@@ -342,15 +342,38 @@ class FusedMoE(nn.Cell):
                                              shard_size)
         # Narrow parameter and load.
         # w1, gate_proj: Load into first logical weight of w13.
-        if shard_id == "w1":
-            # expert_data = expert_data.narrow(shard_dim, 0, shard_size)
-            param[expert_id, ] = loaded_weight
-        # w3, up_proj: Load into second logical weight of w13.
+        if not load_full:
+            if shard_id == "w1":
+                if shard_dim == 1:
+                    param[expert_id, :, 0:shard_size] = loaded_weight
+                else:
+                    assert shard_dim == 0
+                    param[expert_id, 0:shard_size, :] = loaded_weight
+            # w3, up_proj: Load into second logical weight of w13.
+            else:
+                assert shard_id == "w3"
+                # expert_data = expert_data.narrow(shard_dim, shard_size, shard_size)
+                if shard_dim == 1:
+                    param[expert_id, :, shard_size:shard_size*2] = loaded_weight
+                else:
+                    assert shard_dim == 0
+                    param[expert_id, shard_size:shard_size*2, :] = loaded_weight
         else:
-            assert shard_id == "w3"
-            # expert_data = expert_data.narrow(shard_dim, shard_size, shard_size)
-            param[expert_id, ] = loaded_weight
-        # expert_data.set_data(loaded_weight)
+            if shard_id == "w1":
+                if shard_dim == 2:
+                    param[:, :, 0:shard_size] = loaded_weight
+                else:
+                    assert shard_dim == 1
+                    param[:, 0:shard_size, :] = loaded_weight
+            # w3, up_proj: Load into second logical weight of w13.
+            else:
+                assert shard_id == "w3"
+                # expert_data = expert_data.narrow(shard_dim, shard_size, shard_size)
+                if shard_dim == 2:
+                    param[:, :, shard_size:shard_size*2] = loaded_weight
+                else:
+                    assert shard_dim == 1
+                    param[:, shard_size:shard_size*2, :] = loaded_weight
 
     def _load_w2(self,
                  param: Parameter,
@@ -358,7 +381,7 @@ class FusedMoE(nn.Cell):
                  loaded_weight: Tensor,
                  tp_rank: int,
                  expert_id: int,
-                 load_full: bool = False)
+                 load_full: bool = False):
 
         # Index the loaded weight for tp sharding.
         # down_proj: "RowParallel" so tp sharding on input_dim
@@ -368,8 +391,10 @@ class FusedMoE(nn.Cell):
             loaded_weight = loaded_weight.narrow(shard_dim,
                                                  shard_size * tp_rank,
                                                  shard_size)
+            param.set_data(loaded_weight)
         # w2, down_proj: Load into only logical weight of w2.
-        param[expert_id] = loaded_weight
+        else:
+            param[expert_id] = loaded_weight
 
     def _load_single_value(self, param: Parameter,
                            loaded_weight: Tensor, expert_id: int):
@@ -401,7 +426,8 @@ class FusedMoE(nn.Cell):
                                                  loaded_weight: Tensor,
                                                  tp_rank: int,
                                                  expert_id: int,
-                                                 load_full_w2: bool = False):
+                                                 load_full_w2: bool = False,
+                                                 load_full_w3: bool = False):
         """
         Load grouped weight scales for group quantization or model weights
             :param shard_dim: dimension to shard
@@ -426,7 +452,8 @@ class FusedMoE(nn.Cell):
                            loaded_weight=loaded_weight,
                            param=param,
                            expert_id=expert_id,
-                           tp_rank=tp_rank)
+                           tp_rank=tp_rank,
+                           load_full=load_full_w3)
 
     def weight_loader(self, param: torch.nn.Parameter,
                       loaded_weight: Tensor, weight_name: str,
