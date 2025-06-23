@@ -1,9 +1,9 @@
 from typing import Optional
 
-from mindspore import Tensor, mint
+from mindspore import Tensor, mint, ops
 from mindspore.ops.auto_generate import FusedAddTopKDiv
 import mindspore as ms
-from vllm.distributed.parallel_state import get_tp_group
+from vllm.distributed.parallel_state import get_ep_group
 
 def fused_topk(
     hidden_states: Tensor,
@@ -56,37 +56,39 @@ def grouped_topk(
     return topk_weights.to(ms.float32), topk_ids.to(ms.int32)
 
 
+def _ep_dispatch(x, topk_ids):
+    return mint.distributed.all_to_all(x, topk_ids)
+
+def _ep_combine(x, topk_ids):
+    return mint.distributed.all_to_all(x, topk_ids)
+
 def fused_experts(hidden_states: Tensor,
                   w1: Tensor,
                   w2: Tensor,
                   topk_weights: Tensor,
                   topk_ids: Tensor,
-                  inplace: bool = False,
                   activation: str = "silu",
-                  apply_router_weight_on_input: bool = False,
-                  use_fp8_w8a8: bool = False,
-                  use_int8_w8a8: bool = False,
-                  use_int8_w8a16: bool = False,
-                  use_int4_w4a16: bool = False,
-                  per_channel_quant: bool = False,
                   global_num_experts: int = -1,
-                  expert_map: Optional[Tensor] = None,
-                  w1_scale: Optional[Tensor] = None,
-                  w2_scale: Optional[Tensor] = None,
-                  w1_zp: Optional[Tensor] = None,
-                  w2_zp: Optional[Tensor] = None,
-                  a1_scale: Optional[Tensor] = None,
-                  a2_scale: Optional[Tensor] = None,
-                  block_shape: Optional[list[int]] = None,
-                  allow_deep_gemm: bool = False) -> Tensor:
+                  apply_router_weight_on_input: bool = False,
+                  expert_map: Optional[Tensor] = None) -> Tensor:
+
     use_ep = False
     if expert_map is not None:
         use_ep = True
 
     if use_ep:
-        _run_ep_moe(hidden_states, w1, w2, topk_ids, topk_weights, activation)
+        hidden_states = _ep_dispatch(hidden_states, topk_ids)
+        hidden_states = _run_ep_moe(hidden_states, w1, w2, topk_ids, topk_weights, activation)
+        hidden_states = _ep_combine(hidden_states, topk_ids)
+        if apply_router_weight_on_input:
+            hidden_states = mint.mul(hidden_states, topk_weights)
+        hidden_states = hidden_states.sum(-1)
     else:
-        _run_tp_moe(hidden_states, w1, w2, topk_ids, topk_weights, activation)
+        hidden_states =_run_tp_moe(hidden_states, w1, w2, topk_ids, topk_weights, activation)
+        if apply_router_weight_on_input:
+            hidden_states = mint.mul(hidden_states, topk_weights)
+
+    return hidden_states
 
 def _run_activation(x, activation):
     if activation == "silu":
@@ -97,16 +99,22 @@ def _run_activation(x, activation):
         raise ValueError(f"Unsupported activation function: {activation}")
 
 
+group_matmul_ops = ops.auto_generate.GroupedMatmulV4()
+
+def _run_group_matmul(hidden_states, weight, group_list):
+    return group_matmul_ops([hidden_states], [weight], group_list,
+                            None, None, None, None, None, None,
+                            group_list, split_item=3, group_type=0, group_list_type=1)
+
 def _run_ep_moe(hidden_states,
                 w1,
                 w2,
                 group_list,
                 group_logits,
                 activation):
-    hidden_states = mint.group_matmul(hidden_states, w1, group_list)
+    hidden_states = _run_group_matmul(hidden_states, w1, group_list)
     hidden_states = _run_activation(hidden_states, activation)
-    hidden_states = mint.group_matmul(hidden_states, w2, group_list)
-    hidden_states = mint.mul(hidden_states, group_logits)
+    hidden_states = _run_group_matmul(hidden_states, w2, group_list)
     return hidden_states
 
 
@@ -116,9 +124,9 @@ def _run_tp_moe(hidden_states,
                 group_list,
                 group_logits,
                 activation):
-    hidden_states = mint.group_matmul(hidden_states, w1, group_list)
+    # hidden_states = mint.group_matmul(hidden_states, w1, group_list)
+    hidden_states = _run_group_matmul([hidden_states], [w1], group_list)
     hidden_states = _run_activation(hidden_states, activation)
-    hidden_states = mint.group_matmul(hidden_states, w2, group_list)
-    hidden_states = mint.all_reduce(hidden_states, get_tp_group())
-    hidden_states = mint.mul(hidden_states, group_logits)
+    hidden_states = _run_group_matmul(hidden_states, w2, group_list)
+    hidden_states = mint.distributed.all_reduce(hidden_states, get_ep_group())
     return hidden_states
