@@ -22,9 +22,9 @@
 # limitations under the License.
 """Inference-only Qwen3MoE model compatible with HuggingFace weights."""
 from collections.abc import Iterable
-from typing import Any, Optional, Union
+from typing import Any, Optional, Union, Dict, Tuple
 
-from mindspore import Tensor, nn
+from mindspore import Tensor, nn, Parameter
 from transformers import PretrainedConfig
 from vllm.config import CacheConfig, VllmConfig
 from vllm.distributed import get_pp_group, get_tensor_model_parallel_world_size
@@ -371,8 +371,8 @@ class Qwen3MoeModel(nn.Cell):
         hidden_states, _ = self.norm(hidden_states, residual)
         return hidden_states
 
-    def load_weights(self, weights: Iterable[tuple[str,
-                                                   Tensor]]) -> set[str]:
+    def load_weights(self, weights: Iterable[Tuple[str, Tensor]],
+                     params_dict: Dict[str, Parameter]):
         stacked_params_mapping = [
             # (param_name, shard_name, shard_id)
             ("qkv_proj", "q_proj", "q"),
@@ -390,7 +390,6 @@ class Qwen3MoeModel(nn.Cell):
             ckpt_up_proj_name="up_proj",
             num_experts=self.config.num_experts)
 
-        params_dict = dict(self.named_parameters())
         loaded_params: set[str] = set()
         for name, loaded_weight in weights:
             for (param_name, weight_name, shard_id) in stacked_params_mapping:
@@ -502,6 +501,8 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
         self.make_empty_intermediate_tensors = (
             self.model.make_empty_intermediate_tensors)
 
+        self.common_preprocess(vllm_config, prefix)
+
     def get_input_embeddings(self, input_ids: Tensor) -> Tensor:
         return self.model.get_input_embeddings(input_ids)
 
@@ -528,4 +529,4 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
     def load_weights(self, weights: Iterable[tuple[str,
                                                    Tensor]]) -> set[str]:
         params_dict = self.get_params_dict()
-        self.model.load_weights(weights, params_dict)
+        return self.model.load_weights(weights, params_dict)

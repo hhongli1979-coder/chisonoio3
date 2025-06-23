@@ -273,7 +273,7 @@ def get_pp_missing_layer_names(model: nn.Cell) -> list[str]:
         return _model_to_pp_missing_layer_names[model_id]
 
     missing_layer_names = []
-    for name, cell in model.name_cells():
+    for cell, name in model.cells_and_names():
         if isinstance(cell, PPMissingLayer):
             # NOTE: the trailing dot is used to match the prefix of the layer.
             # without the dot, we could match a layer that is not missing,
