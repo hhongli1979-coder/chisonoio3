@@ -248,7 +248,7 @@ class ReplicatedLinear(LinearBase):
             f"to a parameter of size {param.size()}")
         param.set_data(loaded_weight)
 
-    def forward(
+    def construct(
         self, x: Tensor
     ) -> Union[Tensor, tuple[Tensor, Optional[Parameter]]]:
         bias = self.bias if not self.skip_bias_add else None
