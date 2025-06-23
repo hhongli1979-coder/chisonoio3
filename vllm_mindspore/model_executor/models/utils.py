@@ -20,8 +20,8 @@
 from dataclasses import dataclass, field
 from typing import Iterable, List, Mapping, Optional, Tuple, Union
 
-import mindspore as ms, nn
-from mindspore import mint, ops
+import mindspore as ms
+from mindspore import mint, ops, nn
 from vllm.sequence import IntermediateTensors
 
 from vllm_mindspore.multimodal.inputs import NestedTensors  # type: ignore[attr-defined]

@@ -1,2 +1,1 @@
-class FusedMoE:
-    ...
+from .layer import FusedMoE
