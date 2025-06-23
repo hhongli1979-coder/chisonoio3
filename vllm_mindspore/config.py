@@ -16,7 +16,7 @@
 # limitations under the License.
 # ============================================================================
 from collections import Counter
-from typing import Union
+from typing import Union, TypeVar
 import sys
 import socket
 import threading
@@ -409,3 +409,14 @@ def stateless_destroy_socket_process_group(dp_group: "SocketProcessGroup") -> No
     if dp_group:
         dp_group.close()
         logger.info(f"Socket process group for rank {dp_group.rank} destroyed.")
+
+T = TypeVar("T")
+
+def get_layers_from_vllm_config(vllm_config: VllmConfig,
+                                layer_type: type[T]) -> dict[str, T]:
+    return {
+        layer_name: layer
+        for layer_name, layer in
+        vllm_config.compilation_config.static_forward_context.items()
+        if isinstance(layer, layer_type)
+    }
