@@ -542,6 +542,7 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
         positions: Tensor,
         intermediate_tensors: Optional[IntermediateTensors] = None,
         inputs_embeds: Optional[Tensor] = None,
+        **kwargs
     ) -> Union[Tensor, IntermediateTensors]:
         hidden_states = self.exec_model(input_ids, positions, intermediate_tensors,
                                         inputs_embeds)
