@@ -132,8 +132,8 @@ def _run_tp_moe(hidden_states,
                 activation,
                 global_num_experts,
                 apply_router_weight_on_input):
-    topk_weights = mint.cast(topk_weights, hidden_states.dtype)
-    topk_ids = mint.cast(topk_ids, ms.int32)
+    topk_weights = topk_weights.astype(hidden_states.dtype)
+    topk_ids = topk_ids.astype(ms.int32)
 
     sorted_input_tensor, unsort_map, group_list, _ = \
         moe_init_routing_op(

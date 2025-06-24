@@ -52,6 +52,8 @@ from vllm_mindspore.model_executor.models.utils import (
     extract_layer_index, is_pp_missing_parameter,
     make_empty_intermediate_tensors_factory, make_layers, maybe_prefix)
 from vllm_mindspore.model_executor.models.model_base import NativeModel
+from vllm_mindspore.model_executor.layers.sampler import (SamplerOutput,
+                                                          get_sampler)
 
 logger = init_logger(__name__)
 
@@ -531,6 +533,8 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
         self.make_empty_intermediate_tensors = (
             self.model.make_empty_intermediate_tensors)
 
+        self.sampler = get_sampler()
+
         self.common_preprocess(vllm_config, prefix)
 
     def get_input_embeddings(self, input_ids: Tensor) -> Tensor:
@@ -547,6 +551,11 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
         hidden_states = self.exec_model(input_ids, positions, intermediate_tensors,
                                         inputs_embeds)
         return hidden_states
+
+    def sample(self, logits: Tensor,
+               sampling_metadata: SamplingMetadata) -> Optional[SamplerOutput]:
+        next_tokens = self.sampler(logits, sampling_metadata)
+        return next_tokens
 
     def compute_logits(
         self,

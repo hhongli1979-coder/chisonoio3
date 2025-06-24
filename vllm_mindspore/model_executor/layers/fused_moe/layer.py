@@ -533,8 +533,8 @@ class FusedMoE(nn.Cell):
 
         if self.dp_size > 1 and self.ep_size == 1:
             self.pure_tp = True
-            self.all_gather_from_dp_group = ops.Gather(get_dp_group())
-            self.all_reduce_from_world_group = ops.AllReduce(get_ep_group)
+            self.all_gather_from_dp_group = ops.AllGather(get_dp_group().device_group._name)
+            self.all_reduce_from_world_group = ops.AllReduce(get_ep_group().device_group._name)
 
     @property
     def tp_size(self):
@@ -838,11 +838,12 @@ class FusedMoE(nn.Cell):
         #         hidden_states, router_logits)
 
         if self.pure_tp:
+            tokens_num = Tensor([[hidden_states.shape[0]]], dtype=ms.int32)
+            tokens_num_total = self.all_gather_from_dp_group(tokens_num)
+            tokens_num_total = tokens_num_total.reshape(-1)
+            tokens_cumulative = mint.cumsum(tokens_num_total, 0)
             hidden_states = self.all_gather_from_dp_group(hidden_states)
             router_logits = self.all_gather_from_dp_group(router_logits)
-            tokens_num = Tensor(hidden_states.shape[0], ms.int32)
-            tokens_num_total = self.all_gather_from_dp_group(tokens_num, 0)
-            tokens_cumulative = mint.cumsum(tokens_num_total)
 
         # Matrix multiply.
         final_hidden_states = self.quant_method.apply(
@@ -864,7 +865,8 @@ class FusedMoE(nn.Cell):
         )
 
         if self.pure_tp:
-            final_hidden_states = self.all_reduce(final_hidden_states)
+            # final_hidden_states = self.all_reduce_from_world_group(final_hidden_states)
+            mint.distributed.all_reduce(final_hidden_states)
             start = 0 if self.dp_rank == 0 else tokens_cumulative[self.dp_rank - 1]
             end = tokens_cumulative[self.dp_rank]
             final_hidden_states = final_hidden_states[start:end]
