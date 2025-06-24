@@ -1,9 +1,12 @@
 from typing import Optional
 
 from mindspore import Tensor, mint, ops
-from mindspore.ops.auto_generate import FusedAddTopKDiv
+from mindspore.ops.auto_generate import (GroupedMatmulV4,
+                                         FusedAddTopKDiv,
+                                         MoeInitRoutingV2,
+                                         MoeTokenUnpermute)
 import mindspore as ms
-from vllm.distributed.parallel_state import get_ep_group
+from vllm.distributed.parallel_state import get_ep_group, get_dp_group
 
 def fused_topk(
     hidden_states: Tensor,
@@ -25,8 +28,8 @@ def fused_topk(
 
     if indices_type is not None:
         topk_ids = topk_ids.to(indices_type)
-    return topk_weights.to(ms.float32), topk_ids.to(ms.int32)
-    
+    return topk_weights, topk_ids
+
 
 def grouped_topk(
     hidden_states: Tensor,
@@ -53,14 +56,8 @@ def grouped_topk(
                                 scoring_type,
                                 renormalize)
 
-    return topk_weights.to(ms.float32), topk_ids.to(ms.int32)
+    return topk_weights, topk_ids
 
-
-def _ep_dispatch(x, topk_ids):
-    return mint.distributed.all_to_all(x, topk_ids)
-
-def _ep_combine(x, topk_ids):
-    return mint.distributed.all_to_all(x, topk_ids)
 
 def fused_experts(hidden_states: Tensor,
                   w1: Tensor,
@@ -70,38 +67,47 @@ def fused_experts(hidden_states: Tensor,
                   activation: str = "silu",
                   global_num_experts: int = -1,
                   apply_router_weight_on_input: bool = False,
-                  expert_map: Optional[Tensor] = None) -> Tensor:
+                  expert_map: Optional[Tensor] = None,
+                  tp_size: int = 1,
+                  ep_size: int = 0) -> Tensor:
 
-    use_ep = False
-    if expert_map is not None:
-        use_ep = True
-
-    if use_ep:
-        hidden_states = _ep_dispatch(hidden_states, topk_ids)
-        hidden_states = _run_ep_moe(hidden_states, w1, w2, topk_ids, topk_weights, activation)
-        hidden_states = _ep_combine(hidden_states, topk_ids)
-        if apply_router_weight_on_input:
-            hidden_states = mint.mul(hidden_states, topk_weights)
-        hidden_states = hidden_states.sum(-1)
-    else:
-        hidden_states =_run_tp_moe(hidden_states, w1, w2, topk_ids, topk_weights, activation)
-        if apply_router_weight_on_input:
-            hidden_states = mint.mul(hidden_states, topk_weights)
+    if tp_size >= 1:
+        # no ep, pure tp
+        if ep_size == 1:
+            hidden_states = _run_tp_moe(hidden_states, w1, w2, topk_ids, topk_weights,
+                                        activation, global_num_experts,
+                                        apply_router_weight_on_input)
+        # ep_size > 1 : pure ep or tp + ep
+        else:
+            # pure ep
+            if tp_size == 1:
+                hidden_states = _run_ep_moe(hidden_states, w1, w2, topk_ids, topk_weights,
+                                            activation, global_num_experts,
+                                            apply_router_weight_on_input)
+            # tp_size > 1 : tp + ep
+            else:
+                hidden_states = _run_tp_ep_moe(hidden_states, w1, w2, topk_ids, topk_weights,
+                                               activation, global_num_experts,
+                                               apply_router_weight_on_input)   
 
     return hidden_states
 
-def _run_activation(x, activation):
+def _gate_activation(gate, activation):
     if activation == "silu":
-        return mint.silu(x)
+        return mint.silu(gate)
     elif activation == "gelu":
-        return mint.gelu(x)
+        return mint.gelu(gate)
     else:
         raise ValueError(f"Unsupported activation function: {activation}")
 
 
-group_matmul_ops = ops.auto_generate.GroupedMatmulV4()
+group_matmul_ops = GroupedMatmulV4()
+moe_init_routing_op = MoeInitRoutingV2()
+moe_token_unpermute = MoeTokenUnpermute()
+all_gather_dp = ops.AllGather(get_dp_group())
+all_reduce_ep = ops.AllReduce(get_ep_group())
 
-def _run_group_matmul(hidden_states, weight, group_list):
+def _group_matmul(hidden_states, weight, group_list):
     return group_matmul_ops([hidden_states], [weight], group_list,
                             None, None, None, None, None, None,
                             group_list, split_item=3, group_type=0, group_list_type=1)
@@ -109,24 +115,65 @@ def _run_group_matmul(hidden_states, weight, group_list):
 def _run_ep_moe(hidden_states,
                 w1,
                 w2,
-                group_list,
-                group_logits,
-                activation):
-    hidden_states = _run_group_matmul(hidden_states, w1, group_list)
-    hidden_states = _run_activation(hidden_states, activation)
-    hidden_states = _run_group_matmul(hidden_states, w2, group_list)
+                topk_ids,
+                topk_weights,
+                activation,
+                global_num_experts,
+                apply_router_weight_on_input):
+    hidden_states = _group_matmul(hidden_states, w1, topk_ids)
+    hidden_states = _gate_activation(hidden_states, activation)
+    hidden_states = _group_matmul(hidden_states, w2, topk_ids)
     return hidden_states
 
 
 def _run_tp_moe(hidden_states,
                 w1,
                 w2,
-                group_list,
-                group_logits,
-                activation):
-    # hidden_states = mint.group_matmul(hidden_states, w1, group_list)
-    hidden_states = _run_group_matmul([hidden_states], [w1], group_list)
-    hidden_states = _run_activation(hidden_states, activation)
-    hidden_states = _run_group_matmul(hidden_states, w2, group_list)
-    hidden_states = mint.distributed.all_reduce(hidden_states, get_ep_group())
-    return hidden_states
+                topk_ids,
+                topk_weights,
+                activation,
+                global_num_experts,
+                apply_router_weight_on_input):
+    hidden_states = all_gather_dp(hidden_states)
+    topk_ids = all_gather_dp(topk_ids)
+    topk_weights = all_gather_dp(topk_weights)
+    sorted_input_tensor, unsort_map, group_list, _ = \
+        moe_init_routing_op(
+            hidden_states,
+            topk_ids,
+            active_num=0,
+            expert_capacity=0,
+            expert_num=global_num_experts,
+            drop_pad_mode=0,
+            expert_tokens_count_or_cumsum_flag=2,
+            expert_tokens_before_capacity_flag=True)
+
+    group_list = group_list.astype(ms.int64)
+
+    gate_hidden_out = _group_matmul(sorted_input_tensor, w1, group_list)
+    gate, hidden = mint.split(gate_hidden_out,
+                             (w1.shape[0] // 2, w1.shape[0] // 2), -1)
+    gate = _gate_activation(gate, activation)
+    hidden = mint.mul(hidden, gate)
+    hidden = _group_matmul(hidden, w2, group_list)
+    expert_output = all_reduce_ep(hidden)
+    if apply_router_weight_on_input:
+        moe_output = moe_token_unpermute(permuted_tokens=expert_output,
+                                         sorted_indices=unsort_map,
+                                         probs=topk_weights,
+                                         padded_mode=False,
+                                         restore_shape=None)
+    moe_output = moe_output[:].sum(-1)
+    return moe_output
+
+
+def _run_tp_ep_moe(hidden_states,
+                   w1,
+                   w2,
+                   group_list,
+                   group_logits,
+                   activation,
+                   global_num_experts,
+                   apply_router_weight_on_input):
+    raise NotImplementedError(
+        "TP + EP MoE is not implemented yet. Please use pure TP or pure EP MoE instead.")
