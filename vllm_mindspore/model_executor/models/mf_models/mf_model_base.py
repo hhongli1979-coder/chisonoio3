@@ -206,7 +206,7 @@ class MfModelBase(MsModelBase):
             kv_cache = self.kv_caches[i]
             k_cache = kv_cache.kv_cache[forward_context.virtual_engine][0]
             v_cache = kv_cache.kv_cache[forward_context.virtual_engine][1]
-            maybe_save_kv_layer_to_connector("key." + str(i), (k_cache, v_cache))
+            maybe_save_kv_layer_to_connector(str(i), (k_cache, v_cache))
 
 
     def connector_wait_for_kv_layer(self):

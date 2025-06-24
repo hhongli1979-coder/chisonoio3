@@ -560,6 +560,8 @@ class Qwen2ForCausalLM(MsModelBase):
         key_cache, value_cache = self.get_kvcache()
         attn_metadata = get_forward_context().attn_metadata
         input_ids = input_ids.to(ms.int64)
+        if isinstance(attn_metadata, dict) and '1' in attn_metadata:
+            attn_metadata = attn_metadata['1']
         if attn_metadata is None:
             attn_metadata = self._dummy_attention_metadata(input_ids, positions)
         if not envs.VLLM_USE_V1:
