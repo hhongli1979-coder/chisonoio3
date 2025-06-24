@@ -94,9 +94,9 @@ def fused_experts(hidden_states: Tensor,
 
 def _gate_activation(gate, activation):
     if activation == "silu":
-        return mint.silu(gate)
+        return mint.nn.functional.silu(gate)
     elif activation == "gelu":
-        return mint.gelu(gate)
+        return mint.nn.functional.gelu(gate)
     else:
         raise ValueError(f"Unsupported activation function: {activation}")
 
@@ -104,13 +104,11 @@ def _gate_activation(gate, activation):
 group_matmul_ops = GroupedMatmulV4()
 moe_init_routing_op = MoeInitRoutingV2()
 moe_token_unpermute = MoeTokenUnpermute()
-all_gather_dp = ops.AllGather(get_dp_group())
-all_reduce_ep = ops.AllReduce(get_ep_group())
 
 def _group_matmul(hidden_states, weight, group_list):
-    return group_matmul_ops([hidden_states], [weight], group_list,
+    return group_matmul_ops([hidden_states], [weight],
                             None, None, None, None, None, None,
-                            group_list, split_item=3, group_type=0, group_list_type=1)
+                            group_list, split_item=3, group_type=0, group_list_type=1)[0]
 
 def _run_ep_moe(hidden_states,
                 w1,
@@ -134,9 +132,9 @@ def _run_tp_moe(hidden_states,
                 activation,
                 global_num_experts,
                 apply_router_weight_on_input):
-    hidden_states = all_gather_dp(hidden_states)
-    topk_ids = all_gather_dp(topk_ids)
-    topk_weights = all_gather_dp(topk_weights)
+    topk_weights = mint.cast(topk_weights, hidden_states.dtype)
+    topk_ids = mint.cast(topk_ids, ms.int32)
+
     sorted_input_tensor, unsort_map, group_list, _ = \
         moe_init_routing_op(
             hidden_states,
@@ -150,20 +148,17 @@ def _run_tp_moe(hidden_states,
 
     group_list = group_list.astype(ms.int64)
 
-    gate_hidden_out = _group_matmul(sorted_input_tensor, w1, group_list)
+    gate_hidden_out = _group_matmul(sorted_input_tensor, mint.transpose(w1, -1, -2), group_list)
     gate, hidden = mint.split(gate_hidden_out,
-                             (w1.shape[0] // 2, w1.shape[0] // 2), -1)
+                             (w1.shape[1] // 2, w1.shape[1] // 2), -1)
     gate = _gate_activation(gate, activation)
     hidden = mint.mul(hidden, gate)
-    hidden = _group_matmul(hidden, w2, group_list)
-    expert_output = all_reduce_ep(hidden)
-    if apply_router_weight_on_input:
-        moe_output = moe_token_unpermute(permuted_tokens=expert_output,
-                                         sorted_indices=unsort_map,
-                                         probs=topk_weights,
-                                         padded_mode=False,
-                                         restore_shape=None)
-    moe_output = moe_output[:].sum(-1)
+    expert_output = _group_matmul(hidden, mint.transpose(w2, -1, -2), group_list)
+    moe_output = moe_token_unpermute(permuted_tokens=expert_output,
+                                     sorted_indices=unsort_map,
+                                     probs=topk_weights,
+                                     padded_mode=False,
+                                     restore_shape=None)
     return moe_output
 
 

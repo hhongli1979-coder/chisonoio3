@@ -39,7 +39,8 @@ from vllm_mindspore.model_executor.layers.fused_moe.fused_moe import (fused_topk
                                                                       fused_experts)
 from vllm_mindspore.model_executor.layers.quantization.base_config import QuantizeMethodBase
 
-from mindspore import nn, Tensor, Parameter, mint
+from mindspore import nn, Tensor, Parameter, mint, ops
+import mindspore as ms
 
 logger = init_logger(__name__)
 
@@ -530,6 +531,11 @@ class FusedMoE(nn.Cell):
 
         self.quant_method.create_weights(layer=self, **moe_quant_params)
 
+        if self.dp_size > 1 and self.ep_size == 1:
+            self.pure_tp = True
+            self.all_gather_from_dp_group = ops.Gather(get_dp_group())
+            self.all_reduce_from_world_group = ops.AllReduce(get_ep_group)
+
     @property
     def tp_size(self):
         return self.moe_parallel_config.tp_size
@@ -831,6 +837,13 @@ class FusedMoE(nn.Cell):
         #     hidden_states, router_logits = get_ep_group().dispatch(
         #         hidden_states, router_logits)
 
+        if self.pure_tp:
+            hidden_states = self.all_gather_from_dp_group(hidden_states)
+            router_logits = self.all_gather_from_dp_group(router_logits)
+            tokens_num = Tensor(hidden_states.shape[0], ms.int32)
+            tokens_num_total = self.all_gather_from_dp_group(tokens_num, 0)
+            tokens_cumulative = mint.cumsum(tokens_num_total)
+
         # Matrix multiply.
         final_hidden_states = self.quant_method.apply(
             layer=self,
@@ -849,6 +862,12 @@ class FusedMoE(nn.Cell):
             activation=self.activation,
             apply_router_weight_on_input=self.apply_router_weight_on_input,
         )
+
+        if self.pure_tp:
+            final_hidden_states = self.all_reduce(final_hidden_states)
+            start = 0 if self.dp_rank == 0 else tokens_cumulative[self.dp_rank - 1]
+            end = tokens_cumulative[self.dp_rank]
+            final_hidden_states = final_hidden_states[start:end]
 
         # if do_naive_dispatch_combine:
         #     final_hidden_states = get_ep_group().combine(final_hidden_states)
