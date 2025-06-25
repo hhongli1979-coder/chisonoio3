@@ -824,7 +824,8 @@ class FusedMoE(nn.Cell):
         """
         The pplx combine kernel reduces across GPU ranks by default.
         """
-        return tensor_model_parallel_all_reduce(final_hidden_states)
+        # return tensor_model_parallel_all_reduce(final_hidden_states)
+        return final_hidden_states
 
     def construct(self, hidden_states: Tensor,
                 router_logits: Tensor):
