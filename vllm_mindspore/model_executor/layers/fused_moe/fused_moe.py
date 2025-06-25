@@ -154,6 +154,7 @@ def _run_tp_moe(hidden_states,
     gate = _gate_activation(gate, activation)
     hidden = mint.mul(hidden, gate)
     expert_output = _group_matmul(hidden, mint.transpose(w2, -1, -2), group_list)
+    expert_output = mint.nan_to_num(expert_output, 0, 0, 0)
     moe_output = moe_token_unpermute(permuted_tokens=expert_output,
                                      sorted_indices=unsort_map,
                                      probs=topk_weights,

@@ -578,7 +578,7 @@ class FusedMoE(nn.Cell):
 
         # Index the loaded weight for tp sharding.
         # gate_up_proj: "MergedColumnParallel", so tp sharding on output_dim
-        shard_size = param.shape[shard_dim] // 2
+        shard_size = param.shape[shard_dim + 1] // 2
         loaded_weight = loaded_weight.narrow(shard_dim, shard_size * tp_rank,
                                              shard_size)
         # Narrow parameter and load.
