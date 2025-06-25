@@ -56,7 +56,7 @@ cd ..
 echo "========= Installing mindspore"
 python_v="cp$(python3 --version 2>&1 | grep -oP 'Python \K\d+\.\d+' | tr -d .)"
 mindspore_path=$(get_yaml_value "$yaml_file" "mindspore")
-mindspore_name="mindspore-2.6.0-${python_v}-${python_v}-linux_$(arch).whl"
+mindspore_name="mindspore-2.7.0-${python_v}-${python_v}-linux_$(arch).whl"
 mindspore_pkg="${mindspore_path}unified/$(arch)/${mindspore_name}"
 
 wget "$mindspore_pkg" --no-check-certificate || { echo "Failed to download mindspore"; exit 1; }
@@ -64,9 +64,10 @@ pip uninstall mindspore -y && pip install "$mindspore_name" || { echo "Failed to
 
 
 echo "========= Installing mindformers"
-mf_dir=mindformers-os
+mf_dir=br_infer_deepseek_os
 if [ ! -d "$mf_dir" ]; then
     git clone https://gitee.com/mindspore/mindformers.git -b br_infer_deepseek_os "$mf_dir"
+    git checkout 1e6aad8700aff37c0f9e7ddc0bfd62bf7123ad51
 else
     echo "The $mf_dir folder already exists and will not be re-downloaded."
 fi
@@ -77,9 +78,9 @@ fi
 
 
 echo "========= Installing mindspore golden-stick"
-gs_dir=gs-develop
+gs_dir=gs-master
 if [ ! -d "$gs_dir" ]; then
-    git clone https://gitee.com/mindspore/golden-stick.git  -b develop  "$gs_dir"
+    git clone https://gitee.com/mindspore/golden-stick.git  "$gs_dir"
 else
     echo "The $gs_dir folder already exists and will not be re-downloaded."
 fi
@@ -96,7 +97,7 @@ else
     echo "The $msadapter_dir folder already exists and will not be re-downloaded."
 fi
 cd "$msadapter_dir" || { echo "Failed to git clone msadapter!"; exit 1; }
-pip uninstall msadapter -y && python3 setup.py install || { echo "Failed to install msadapter"; exit 1; }
+pip uninstall msadapter -y && pip install .  || { echo "Failed to install msadapter"; exit 1; }
 cd ..
 
 echo "========= All dependencies installed successfully!"
