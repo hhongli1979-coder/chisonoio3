@@ -139,9 +139,8 @@ def test_cases_parallel_part3():
         (2,
          "cases_parallel/vllm_deepseek_bf16_part_v1.py::test_deepseek_r1_bf16",
          "vllm_deepseek_bf16_part_v1_test_deepseek_r1_bf16.log"),
-        (4,
-         "cases_parallel/vllm_deepseek_gptq_a16w4.py::test_deepseek_r1_gptq_a16w4",
-         "vllm_deepseek_gptq_a16w4_test_deepseek_r1_gptq_a16w4.log")
+        (4, "cases_parallel/vllm_deepseek_a8w4.py::test_deepseek_r1_a8w4",
+         "vllm_deepseek_a8w4_test_deepseek_r1_a8w4.log")
     ]
     commands = tasks_resource_alloc(cases)
 
