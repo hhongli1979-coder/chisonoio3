@@ -24,10 +24,15 @@
 from collections.abc import Iterable
 from typing import Any, Optional, Union, Dict, Tuple, List
 
-from mindspore import Tensor, nn, Parameter
+import mindspore as ms
+from mindspore import Tensor, nn, Parameter, mint
+from mindspore import Tensor, nn, mutable
+from mindspore.common import dtype as mstype
+
 from transformers import PretrainedConfig
 from vllm.config import CacheConfig, VllmConfig
-from vllm.distributed import get_pp_group, get_tensor_model_parallel_world_size
+from vllm.distributed import (get_pp_group, get_tensor_model_parallel_world_size,
+                              get_dp_group)
 from vllm.logger import init_logger
 from vllm.model_executor.layers.quantization import QuantizationConfig
 from vllm.model_executor.models.interfaces import SupportsPP
@@ -54,6 +59,7 @@ from vllm_mindspore.model_executor.models.utils import (
 from vllm_mindspore.model_executor.models.model_base import NativeModel
 from vllm_mindspore.model_executor.layers.sampler import (SamplerOutput,
                                                           get_sampler)
+from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
 logger = init_logger(__name__)
 
@@ -86,7 +92,7 @@ class Qwen3MoeMLP(nn.Cell):
                              "Only silu is supported for now.")
         self.act_fn = SiluAndMul()
 
-    def construct(self, x):
+    def construct(self, x, dp_pad_input):
         gate_up, _ = self.gate_up_proj(x)
         x = self.act_fn(gate_up)
         x, _ = self.down_proj(x)
@@ -124,7 +130,7 @@ class Qwen3MoeSparseMoeBlock(nn.Cell):
                                      quant_config=None,
                                      prefix=f"{prefix}.gate")
 
-    def construct(self, hidden_states: Tensor) -> Tensor:
+    def construct(self, hidden_states: Tensor, dp_pad_input) -> Tensor:
         # NOTE: hidden_states can have either 1D or 2D shape.
         orig_shape = hidden_states.shape
         hidden_dim = hidden_states.shape[-1]
@@ -311,6 +317,7 @@ class Qwen3MoeDecoderLayer(nn.Cell):
         q_seq_lens: Tensor,
         block_tables: Tensor,
         residual: Optional[Tensor],
+        dp_pad_input: Optional[bool] = None,
     ) -> Tensor:
         # Self Attention
         if residual is None:
@@ -326,7 +333,7 @@ class Qwen3MoeDecoderLayer(nn.Cell):
         # Fully Connected
         hidden_states, residual = self.post_attention_layernorm(
             hidden_states, residual)
-        hidden_states = self.mlp(hidden_states)
+        hidden_states = self.mlp(hidden_states, dp_pad_input)
         return hidden_states, residual
 
 
@@ -376,6 +383,7 @@ class Qwen3MoeModel(nn.Cell):
         block_tables: Tensor,
         intermediate_tensors: Optional[IntermediateTensors] = None,
         inputs_embeds: Optional[Tensor] = None,
+        dp_pad_input = None,
     ) -> Union[Tensor, IntermediateTensors]:
         if get_pp_group().is_first_rank:
             if inputs_embeds is not None:
@@ -394,7 +402,8 @@ class Qwen3MoeModel(nn.Cell):
                                             value_caches[i - self.start_layer],
                                             is_prefill, slot_mapping,
                                             attn_mask, batch_valid_length,
-                                            q_seq_lens, block_tables, residual)
+                                            q_seq_lens, block_tables, residual,
+                                            dp_pad_input)
         if not get_pp_group().is_last_rank:
             return IntermediateTensors({
                 "hidden_states": hidden_states,
@@ -537,6 +546,12 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
 
         self.common_preprocess(vllm_config, prefix)
 
+        if get_dp_group().world_size > 1 and not self.parallel_config.enable_expert_parallel:
+            self.dp_pad_input = True
+            self.dp_group = get_dp_group().device_group._name
+            self.dp_world_size = get_dp_group().world_size
+            self.dp_rank = get_dp_group().rank_in_group
+
     def get_input_embeddings(self, input_ids: Tensor) -> Tensor:
         return self.model.get_input_embeddings(input_ids)
 
@@ -570,3 +585,133 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
                                                    Tensor]]) -> set[str]:
         params_dict = self.get_params_dict()
         return self.model.load_weights(weights, params_dict)
+
+    def exec_model(self,
+                   input_ids: Tensor,
+                   positions: Tensor,
+                   intermediate_tensors: IntermediateTensors = None,
+                   inputs_embeds: Tensor = None,
+                   **kwargs):
+        model_inputs, is_prefill = self.prepare_inputs(input_ids, positions,
+                                                       intermediate_tensors,
+                                                       inputs_embeds)
+
+        if self.prev_prefill != is_prefill and self.is_graph_mode:
+            self.set_model_inputs(input_ids, positions, intermediate_tensors,
+                                  inputs_embeds, is_prefill)
+        self.prev_prefill = is_prefill
+
+        # for dummy_attention_metadata
+        if is_prefill and not self.set_flags:
+            self.set_flags = True
+
+        if self.run_model is None:
+            self.run_model = ms.jit(
+                function=self.model,  # type: ignore[attr-defined]
+                jit_level='O0'
+            ) if self.is_graph_mode else self.model  # type: ignore[attr-defined]
+
+        if self.dp_pad_input:
+            # if dp and not ep, should pad input to gather.
+            token_num_total = mint.empty((self.dp_world_size, 1), dtype=ms.int32)
+            send_tensor = ms.Tensor([[input_ids.shape[0]]], dtype=ms.int32)
+            mint.distributed.all_gather_into_tensor(token_num_total, send_tensor,
+                                                    group=self.dp_group)
+            token_num_total = token_num_total.reshape(-1)
+            tokens_cumulative = mint.cumsum(token_num_total, dim=0)
+            start = 0 if self.dp_rank == 0 else tokens_cumulative[self.dp_rank - 1].item()
+            end = tokens_cumulative[self.dp_rank].item()
+            end2 = tokens_cumulative[-1].item() - end
+            pad_index_tensor = ms.Tensor([0, 0, start, end2], dtype=ms.int32)
+
+        model_output = self.run_model(  # type: ignore[misc]
+            input_ids=model_inputs["input_ids"],
+            positions=model_inputs["position_ids"],
+            key_caches=model_inputs["key_cache"],
+            value_caches=model_inputs["value_cache"],
+            is_prefill=is_prefill,
+            slot_mapping=model_inputs["slot_mapping"],
+            attn_mask=model_inputs["attention_mask"],
+            batch_valid_length=model_inputs["batch_valid_length"],
+            q_seq_lens=model_inputs["q_seq_lens"],
+            block_tables=model_inputs["block_tables"],
+            intermediate_tensors=model_inputs["intermediate_tensors"],
+            inputs_embeds=model_inputs["inputs_embeds"],
+            pad_index_tensor=pad_index_tensor if self.dp_pad_input else None,
+        )
+
+        return model_output
+
+
+    def set_model_inputs(self, input_ids, position_ids, intermediate_tensors,
+                         inputs_embeds, is_prefill):
+        if input_ids is None:
+            dyn_input_ids = None
+        else:
+            dyn_input_ids = ms.Tensor(shape=[None] * input_ids.ndim,
+                                      dtype=mstype.int32)
+
+        if position_ids is None:
+            dyn_position_ids = None
+        else:
+            dyn_position_ids = ms.Tensor(shape=[None] * position_ids.ndim,
+                                         dtype=mstype.int32)
+
+        if inputs_embeds is None:
+            dyn_inputs_embeds = None
+        else:
+            dyn_inputs_embeds = ms.Tensor(shape=[None] * inputs_embeds.ndim,
+                                          dtype=inputs_embeds.dtype)
+
+        if intermediate_tensors is None:
+            dyn_intermediate_tensors = None
+        else:
+            dyn_intermediate_tensors = ms.Tensor(
+                shape=[None] * intermediate_tensors.ndim,
+                dtype=intermediate_tensors.dtype)
+
+        block_size = self.cache_config.block_size
+        num_kv_heads = self.model_config.get_num_kv_heads(self.parallel_config)
+        head_size = self.model_config.get_head_size()
+        kv_cache_shape = (None, block_size, num_kv_heads, head_size)
+
+        kv_cache_dtype = self.model_config.dtype if self.cache_config.cache_dtype == "auto" \
+            else self.cache_config.cache_dtype
+        if kv_cache_dtype in STR_DTYPE_TO_MS_DTYPE:
+            kv_cache_dtype = STR_DTYPE_TO_MS_DTYPE[kv_cache_dtype]
+
+        num_layers = self.model_config.get_num_layers(self.parallel_config)
+
+        dyn_key_cache = Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype)
+        dyn_value_cache = Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype)
+        dyn_key_caches = mutable([dyn_key_cache for _ in range(num_layers)])
+        dyn_value_caches = mutable(
+            [dyn_value_cache for _ in range(num_layers)])
+
+        dyn_slot_mapping = Tensor(shape=[None], dtype=mstype.int32)
+        dynamic_attention_mask = Tensor(shape=[None, None],
+                                        dtype=self.model_config.dtype)
+        dyn_batch_valid_length = Tensor(shape=[None], dtype=mstype.int32)
+        dyn_q_seq_lens = Tensor(shape=[None], dtype=mstype.int32)
+        dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
+        dyn_pad_input = Tensor(shape=[4], dtype=mstype.int32) if self.dp_pad_input else None
+
+        self.model.set_inputs(
+            dyn_input_ids,
+            dyn_position_ids,
+            dyn_key_caches,  # type: ignore[attr-defined]
+            dyn_value_caches,
+            is_prefill,
+            dyn_slot_mapping,
+            dynamic_attention_mask,
+            dyn_batch_valid_length,
+            dyn_q_seq_lens,
+            dyn_block_tables,
+            dyn_intermediate_tensors,
+            dyn_inputs_embeds,
+            dyn_pad_input)
+
+        dynamic_hidden_states = Tensor(shape=[None, None],
+                                       dtype=self.model_config.dtype)
+        self.lm_head.set_inputs(
+            dynamic_hidden_states)  # type: ignore[attr-defined]

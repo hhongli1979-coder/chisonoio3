@@ -829,11 +829,12 @@ class FusedMoE(nn.Cell):
         return final_hidden_states
 
     def construct(self, hidden_states: Tensor,
-                router_logits: Tensor):
-        return self.forward_impl(hidden_states, router_logits)
+                router_logits: Tensor,
+                dp_pad_input):
+        return self.forward_impl(hidden_states, router_logits, dp_pad_input)
 
     def forward_impl(self, hidden_states: Tensor,
-                     router_logits: Tensor):
+                     router_logits: Tensor, dp_pad_input):
         assert self.quant_method is not None
 
         # do_naive_dispatch_combine: bool = (
@@ -844,24 +845,12 @@ class FusedMoE(nn.Cell):
         #         hidden_states, router_logits)
 
         if self.dp_size > 1 and self.pure_tp:
-            tokens_num = Tensor([[hidden_states.shape[0]]], dtype=ms.int32)
-            tokens_num_total = self.all_gather_from_dp_group(tokens_num)
-            tokens_num_total = tokens_num_total.reshape(-1)
-            tokens_cumulative = mint.cumsum(tokens_num_total, 0)
-            start = 0 if self.dp_rank == 0 else tokens_cumulative[self.dp_rank - 1].item()
-            end = tokens_cumulative[self.dp_rank].item()
+            tokens_num = hidden_states.shape[0]
 
-            hidden_buffer = mint.zeros((tokens_cumulative[-1].item(),
-                                       hidden_states.shape[-1]),
-                                       dtype=hidden_states.dtype)
-            hidden_buffer[start:end] = hidden_states
-            # mint.distributed.all_reduce(hidden_buffer, group=self.dp_group)
+            hidden_buffer = mint.nn.functional.pad(hidden_states, dp_pad_input)
             hidden_buffer = self.all_reduce_from_dp_group(hidden_buffer)
-            logit_buffer = mint.zeros((tokens_cumulative[-1].item(),
-                                      router_logits.shape[-1]),
-                                      dtype=router_logits.dtype)
-            logit_buffer[start:end] = router_logits
-            # mint.distributed.all_reduce(logit_buffer, group=self.dp_group)
+
+            logit_buffer = mint.nn.functional.pad(router_logits, dp_pad_input)
             logit_buffer = self.all_reduce_from_dp_group(logit_buffer)
 
             hidden_states = hidden_buffer
@@ -891,8 +880,8 @@ class FusedMoE(nn.Cell):
             # mint.distributed.all_reduce(final_hidden_states, group=self.ep_group)
             final_hidden_states = self.all_reduce_from_ep_group(final_hidden_states)
             if self.dp_size > 1:
-                start = 0 if self.dp_rank == 0 else tokens_cumulative[self.dp_rank - 1]
-                end = tokens_cumulative[self.dp_rank]
+                start = dp_pad_input[-2]
+                end = start + tokens_num
                 final_hidden_states = final_hidden_states[start:end]
 
         # if do_naive_dispatch_combine:
