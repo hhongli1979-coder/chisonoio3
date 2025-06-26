@@ -173,7 +173,9 @@ def test_cases_parallel_part5():
     cases = [(2, "cases_parallel/vllm_mf_qwen3_8b.py::test_mf_qwen3_v0",
               "vllm_mf_qwen3_8b_test_mf_qwen3.log"),
              (2, "cases_parallel/vllm_mf_qwen3_8b.py::test_mf_qwen3_v1",
-              "vllm_mf_qwen3_8b_v1_test_mf_qwen3.log")]
+              "vllm_mf_qwen3_8b_v1_test_mf_qwen3.log"),
+             (2, "cases_parallel/vllm_deepseek_a8w4.py::test_deepseek_r1_a8w4",
+              "vllm_deepseek_a8w4_test_deepseek_r1_a8w4.log")]
     run_tasks(cases)
 
 
