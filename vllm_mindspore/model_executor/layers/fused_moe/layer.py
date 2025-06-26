@@ -830,11 +830,11 @@ class FusedMoE(nn.Cell):
 
     def construct(self, hidden_states: Tensor,
                 router_logits: Tensor,
-                dp_pad_input):
-        return self.forward_impl(hidden_states, router_logits, dp_pad_input)
+                dp_pad_index):
+        return self.forward_impl(hidden_states, router_logits, dp_pad_index)
 
     def forward_impl(self, hidden_states: Tensor,
-                     router_logits: Tensor, dp_pad_input):
+                     router_logits: Tensor, dp_pad_index):
         assert self.quant_method is not None
 
         # do_naive_dispatch_combine: bool = (
@@ -847,10 +847,10 @@ class FusedMoE(nn.Cell):
         if self.dp_size > 1 and self.pure_tp:
             tokens_num = hidden_states.shape[0]
 
-            hidden_buffer = mint.nn.functional.pad(hidden_states, dp_pad_input)
+            hidden_buffer = mint.nn.functional.pad(hidden_states, dp_pad_index)
             hidden_buffer = self.all_reduce_from_dp_group(hidden_buffer)
 
-            logit_buffer = mint.nn.functional.pad(router_logits, dp_pad_input)
+            logit_buffer = mint.nn.functional.pad(router_logits, dp_pad_index)
             logit_buffer = self.all_reduce_from_dp_group(logit_buffer)
 
             hidden_states = hidden_buffer
@@ -880,7 +880,7 @@ class FusedMoE(nn.Cell):
             # mint.distributed.all_reduce(final_hidden_states, group=self.ep_group)
             final_hidden_states = self.all_reduce_from_ep_group(final_hidden_states)
             if self.dp_size > 1:
-                start = dp_pad_input[-2]
+                start = dp_pad_index[-2]
                 end = start + tokens_num
                 final_hidden_states = final_hidden_states[start:end]
 
