@@ -15,8 +15,6 @@ def fused_topk(
     renormalize: bool,
     indices_type = None,
 ) -> tuple[Tensor, Tensor]:
-    assert hidden_states.shape[0] == gating_output.shape[0], (
-        "Number of tokens mismatch")
     score = mint.softmax(gating_output, dim=-1)
     topk_weights, topk_ids = mint.topk(
         score,
