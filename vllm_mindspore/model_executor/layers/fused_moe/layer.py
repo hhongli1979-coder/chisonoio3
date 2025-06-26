@@ -850,14 +850,14 @@ class FusedMoE(nn.Cell):
             start = 0 if self.dp_rank == 0 else tokens_cumulative[self.dp_rank - 1]
             end = tokens_cumulative[self.dp_rank]
 
-            hidden_buffer = mint.zeros(tokens_cumulative[-1].item(), 
-                                       hidden_states.shape[-1],
+            hidden_buffer = mint.zeros((tokens_cumulative[-1].item(),
+                                       hidden_states.shape[-1]),
                                        dtype=hidden_states.dtype)
             hidden_buffer[start:end] = hidden_states
             mint.distributed.all_reduce(hidden_buffer, group=self.dp_group)
 
-            logit_buffer = mint.zeros(tokens_cumulative[-1].item(),
-                                      router_logits.shape[-1],
+            logit_buffer = mint.zeros((tokens_cumulative[-1].item(),
+                                      router_logits.shape[-1]),
                                       dtype=router_logits.dtype)
             logit_buffer[start:end] = router_logits
             mint.distributed.all_reduce(logit_buffer, group=self.dp_group)
