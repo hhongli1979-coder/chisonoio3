@@ -855,10 +855,10 @@ class FusedMoE(nn.Cell):
             # logit_buffer = self.all_reduce_from_dp_group(logit_buffer)
 
             # ops.AllGather is not supported for uneven size tensor, so need to pad to same size.
-            hidden_buffer = self.gather(hidden_states, dp_pad_index)
+            hidden_buffer = self.gather(hidden_states, dp_pad_index, 0)
             hidden_buffer = self.all_gather_from_dp_group(hidden_buffer)
 
-            logit_buffer = self.gather(router_logits, dp_pad_index)
+            logit_buffer = self.gather(router_logits, dp_pad_index, 0)
             logit_buffer = self.all_gather_from_dp_group(logit_buffer)
 
             hidden_states = mint.index_select(hidden_buffer, 0, dp_unpad_index_total_with_offset)
@@ -888,9 +888,9 @@ class FusedMoE(nn.Cell):
                 final_hidden_states = self.all_reduce_from_ep_group(final_hidden_states)
             # dp_size > 1
             else:
-                final_hidden_states = self.gather(final_hidden_states, dp_pad_index_total_with_offset)
+                final_hidden_states = self.gather(final_hidden_states, dp_pad_index_total_with_offset, 0)
                 final_hidden_states = self.reduce_scatter_from_ep_group(final_hidden_states)
-                final_hidden_states = self.gather(final_hidden_states, dp_unpad_index)
+                final_hidden_states = self.gather(final_hidden_states, dp_unpad_index, 0)
                 # final_hidden_states = mint.index_select(final_hidden_states, 0, dp_unpad_index)
                 # start = dp_pad_index[-2]
                 # end = start + tokens_num
