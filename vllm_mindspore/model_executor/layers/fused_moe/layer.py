@@ -857,10 +857,6 @@ class FusedMoE(nn.Cell):
             # logit_buffer = self.all_reduce_from_dp_group(logit_buffer)
 
             # ops.AllGather is not supported for uneven size tensor, so need to pad to same size.
-            num_token = ms.Tensor([[hidden_states.shape[0]]], dtype=ms.int32)
-            all_num_token = self.all_gather_from_dp_group(num_token)
-            all_num_token_cumsum = mint.cumsum(all_num_token, dim=0)
-
             hidden_buffer = self.gather(hidden_states, dp_pad_index, 0)
             hidden_buffer = self.all_gather_from_dp_group(hidden_buffer)
 
