@@ -641,6 +641,7 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
             # end2 = tokens_cumulative[-1].item() - end
             # dp_pad_index = ms.Tensor([0, 0, start, end2], dtype=ms.int32)
             token_num_total = token_num_total.asnumpy()
+            token_num_total_cumsum = np.cumsum(token_num_total)
             max_token_num = token_num_total.max()
             total_pad_num = max_token_num - token_num_total
             this_pad_num = total_pad_num[self.dp_rank]
@@ -648,8 +649,12 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
             dp_unpad_index = ms.Tensor(np.arange(token_num_total[self.dp_rank]), dtype=ms.int32)
             dp_pad_index = ms.Tensor(np.pad(dp_unpad_index, (0, this_pad_num)), dtype=ms.int32)
 
-            dp_pad_index_total_with_offset = [np.pad(np.arange(token_num_total[rank]), (0, total_pad_num[rank]))
-                                              for rank in range(self.dp_world_size)]
+            # dp_pad_index_total_with_offset = [np.pad(np.arange(token_num_total[rank]), (0, total_pad_num[rank]))
+            #                                   for rank in range(self.dp_world_size)]
+            dp_pad_index_total_with_offset = [np.pad(np.arange(0 if rank == 0 else token_num_total_cumsum[rank - 1],
+                                                               token_num_total_cumsum[rank]), (0, total_pad_num[rank]))
+                                                               for rank in range(self.dp_world_size)]
+
             dp_pad_index_total_with_offset = np.concatenate(dp_pad_index_total_with_offset, axis=0)
             dp_pad_index_total_with_offset = ms.Tensor(dp_pad_index_total_with_offset, dtype=mstype.int32)
 
