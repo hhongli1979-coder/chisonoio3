@@ -540,6 +540,7 @@ class FusedMoE(nn.Cell):
             if self.dp_size > 1:
                 self.all_gather_from_dp_group = ops.AllGather(group=self.dp_group)
                 self.all_reduce_from_dp_group = ops.AllReduce(group=self.dp_group)
+                self.reduce_scatter_from_dp_group = ops.ReduceScatter(group=self.dp_group)
 
     @property
     def tp_size(self):
@@ -829,12 +830,13 @@ class FusedMoE(nn.Cell):
         return final_hidden_states
 
     def construct(self, hidden_states: Tensor,
-                router_logits: Tensor,
-                dp_pad_index):
-        return self.forward_impl(hidden_states, router_logits, dp_pad_index)
+                  router_logits: Tensor,
+                  dp_pad_index,
+                  dp_select_index):
+        return self.forward_impl(hidden_states, router_logits, dp_pad_index, dp_select_index)
 
     def forward_impl(self, hidden_states: Tensor,
-                     router_logits: Tensor, dp_pad_index):
+                     router_logits: Tensor, dp_pad_index, dp_select_index):
         assert self.quant_method is not None
 
         # do_naive_dispatch_combine: bool = (
@@ -847,14 +849,21 @@ class FusedMoE(nn.Cell):
         if self.dp_size > 1 and self.pure_tp:
             tokens_num = hidden_states.shape[0]
 
+            # hidden_buffer = mint.nn.functional.pad(hidden_states, dp_pad_index)
+            # hidden_buffer = self.all_reduce_from_dp_group(hidden_buffer)
+
+            # logit_buffer = mint.nn.functional.pad(router_logits, dp_pad_index)
+            # logit_buffer = self.all_reduce_from_dp_group(logit_buffer)
+
+            # ops.AllGather is not supported for uneven size tensor, so need to pad to same size.
             hidden_buffer = mint.nn.functional.pad(hidden_states, dp_pad_index)
-            hidden_buffer = self.all_reduce_from_dp_group(hidden_buffer)
+            hidden_buffer = self.all_gather_from_dp_group(hidden_buffer)
 
             logit_buffer = mint.nn.functional.pad(router_logits, dp_pad_index)
-            logit_buffer = self.all_reduce_from_dp_group(logit_buffer)
+            logit_buffer = self.all_gather_from_dp_group(logit_buffer)
 
-            hidden_states = hidden_buffer
-            router_logits = logit_buffer
+            # hidden_states = mint.index_select(hidden_buffer, 0, dp_select_index)
+            # router_logits = mint.index_select(logit_buffer, 0, dp_select_index)
 
         # Matrix multiply.
         final_hidden_states = self.quant_method.apply(
@@ -878,11 +887,15 @@ class FusedMoE(nn.Cell):
         if self.pure_tp:
             # final_hidden_states = self.all_reduce_from_world_group(final_hidden_states)
             # mint.distributed.all_reduce(final_hidden_states, group=self.ep_group)
-            final_hidden_states = self.all_reduce_from_ep_group(final_hidden_states)
-            if self.dp_size > 1:
-                start = dp_pad_index[-2]
-                end = start + tokens_num
-                final_hidden_states = final_hidden_states[start:end]
+            if self.dp_size == 1:
+                final_hidden_states = self.all_reduce_from_ep_group(final_hidden_states)
+            # dp_size > 1
+            else:
+                final_hidden_states = self.reduce_scatter_from_ep_group(final_hidden_states)
+                final_hidden_states = mint.index_select(final_hidden_states, 0, dp_select_index)
+                # start = dp_pad_index[-2]
+                # end = start + tokens_num
+                # final_hidden_states = final_hidden_states[start:end]
 
         # if do_naive_dispatch_combine:
         #     final_hidden_states = get_ep_group().combine(final_hidden_states)

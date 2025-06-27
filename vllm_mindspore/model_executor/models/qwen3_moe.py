@@ -24,6 +24,7 @@
 from collections.abc import Iterable
 from typing import Any, Optional, Union, Dict, Tuple, List
 
+import numpy as np
 import mindspore as ms
 from mindspore import Tensor, nn, Parameter, mint
 from mindspore import Tensor, nn, mutable
@@ -92,7 +93,7 @@ class Qwen3MoeMLP(nn.Cell):
                              "Only silu is supported for now.")
         self.act_fn = SiluAndMul()
 
-    def construct(self, x, dp_pad_index):
+    def construct(self, x, dp_pad_index, dp_select_index):
         gate_up, _ = self.gate_up_proj(x)
         x = self.act_fn(gate_up)
         x, _ = self.down_proj(x)
@@ -319,6 +320,7 @@ class Qwen3MoeDecoderLayer(nn.Cell):
         block_tables: Tensor,
         residual: Optional[Tensor],
         dp_pad_index: Optional[bool] = None,
+        dp_select_index: Optional[Tensor] = None,
     ) -> Tensor:
         # Self Attention
         if residual is None:
@@ -334,7 +336,7 @@ class Qwen3MoeDecoderLayer(nn.Cell):
         # Fully Connected
         hidden_states, residual = self.post_attention_layernorm(
             hidden_states, residual)
-        hidden_states = self.mlp(hidden_states, dp_pad_index)
+        hidden_states = self.mlp(hidden_states, dp_pad_index, dp_select_index)
         return hidden_states, residual
 
 
@@ -385,6 +387,7 @@ class Qwen3MoeModel(nn.Cell):
         intermediate_tensors: Optional[IntermediateTensors] = None,
         inputs_embeds: Optional[Tensor] = None,
         dp_pad_index = None,
+        dp_select_index: Optional[Tensor] = None,
     ) -> Union[Tensor, IntermediateTensors]:
         if get_pp_group().is_first_rank:
             if inputs_embeds is not None:
@@ -404,7 +407,7 @@ class Qwen3MoeModel(nn.Cell):
                                             is_prefill, slot_mapping,
                                             attn_mask, batch_valid_length,
                                             q_seq_lens, block_tables, residual,
-                                            dp_pad_index)
+                                            dp_pad_index, dp_select_index)
         if not get_pp_group().is_last_rank:
             return IntermediateTensors({
                 "hidden_states": hidden_states,
@@ -620,11 +623,20 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
             mint.distributed.all_gather_into_tensor(token_num_total, send_tensor,
                                                     group=self.dp_group)
             token_num_total = token_num_total.reshape(-1)
-            tokens_cumulative = mint.cumsum(token_num_total, dim=0)
-            start = 0 if self.dp_rank == 0 else tokens_cumulative[self.dp_rank - 1].item()
-            end = tokens_cumulative[self.dp_rank].item()
-            end2 = tokens_cumulative[-1].item() - end
-            dp_pad_index = ms.Tensor([0, 0, start, end2], dtype=ms.int32)
+            # tokens_cumulative = mint.cumsum(token_num_total, dim=0)
+            # start = 0 if self.dp_rank == 0 else tokens_cumulative[self.dp_rank - 1].item()
+            # end = tokens_cumulative[self.dp_rank].item()
+            # end2 = tokens_cumulative[-1].item() - end
+            # dp_pad_index = ms.Tensor([0, 0, start, end2], dtype=ms.int32)
+            token_num_total = token_num_total.asnumpy()
+            max_token_num = int(token_num_total.max())
+            total_pad_num = (max_token_num - token_num_total)
+            this_pad_num = total_pad_num[self.dp_rank]
+            dp_pad_index = ms.Tensor([0, 0, 0, int(this_pad_num)], dtype=mstype.int32)
+            dp_select_index = [j + self.dp_rank * max_token_num
+                               for j in range(token_num_total[self.dp_rank])]
+            dp_select_index = ms.Tensor(dp_select_index, dtype=mstype.int32)
+
 
         model_output = self.run_model(  # type: ignore[misc]
             input_ids=model_inputs["input_ids"],
@@ -640,6 +652,7 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
             intermediate_tensors=model_inputs["intermediate_tensors"],
             inputs_embeds=model_inputs["inputs_embeds"],
             dp_pad_index=dp_pad_index if self.dp_pad_input else None,
+            dp_select_index=dp_select_index if self.dp_pad_input else None
         )
 
         return model_output
@@ -696,7 +709,9 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
         dyn_batch_valid_length = Tensor(shape=[None], dtype=mstype.int32)
         dyn_q_seq_lens = Tensor(shape=[None], dtype=mstype.int32)
         dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
-        dyn_pad_input = Tensor(shape=[4], dtype=mstype.int32) if self.dp_pad_input else None
+        dyn_dp_pad_input = Tensor(shape=[4], dtype=mstype.int32) if self.dp_pad_input else None
+        dyn_dp_select_index = Tensor(shape=[None], dtype=mstype.int32) if self.dp_pad_input else None
+
 
         self.model.set_inputs(
             dyn_input_ids,
@@ -711,7 +726,8 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
             dyn_block_tables,
             dyn_intermediate_tensors,
             dyn_inputs_embeds,
-            dyn_pad_input)
+            dyn_dp_pad_input,
+            dyn_dp_select_index)
 
         dynamic_hidden_states = Tensor(shape=[None, None],
                                        dtype=self.model_config.dtype)
