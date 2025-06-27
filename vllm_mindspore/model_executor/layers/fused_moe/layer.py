@@ -534,6 +534,8 @@ class FusedMoE(nn.Cell):
         self.dp_group = get_dp_group().device_group._name
         self.ep_group = get_ep_group().device_group._name
 
+        self.tp_world_size = get_tensor_model_parallel_world_size()
+
         if self.dp_size > 1 and self.ep_size == 1 or self.dp_size == 1:
             self.pure_tp = True
             self.all_reduce_from_ep_group = ops.AllReduce(group=self.ep_group)
@@ -541,7 +543,9 @@ class FusedMoE(nn.Cell):
                 self.gather = ops.Gather()
                 self.all_gather_from_dp_group = ops.AllGather(group=self.dp_group)
                 self.all_reduce_from_dp_group = ops.AllReduce(group=self.dp_group)
-                self.reduce_scatter_from_dp_group = ops.ReduceScatter(group=self.dp_group)
+                # self.reduce_scatter_from_ep_group = ops.ReduceScatter(group=self.ep_group)
+                self.reduce_from_ep_group = ops.Reduce(0, group=self.ep_group)
+                self.scatter_to_ep_group = ops.CollectiveScatter(0, group=self.ep_group)
 
     @property
     def tp_size(self):
@@ -889,7 +893,10 @@ class FusedMoE(nn.Cell):
             # dp_size > 1
             else:
                 final_hidden_states = self.gather(final_hidden_states, dp_pad_index_total_with_offset, 0)
-                final_hidden_states = self.reduce_scatter_from_ep_group(final_hidden_states)
+                final_hidden_states = self.reduce_from_ep_group(final_hidden_states)
+                final_hidden_states = mint.repeat_interleave(final_hidden_states, self.tp_world_size, dim=0)
+                final_hidden_states = self.scatter_to_ep_group(final_hidden_states)
+                # final_hidden_states = self.reduce_scatter_from_ep_group(final_hidden_states)
                 final_hidden_states = self.gather(final_hidden_states, dp_unpad_index, 0)
                 # final_hidden_states = mint.index_select(final_hidden_states, 0, dp_unpad_index)
                 # start = dp_pad_index[-2]
