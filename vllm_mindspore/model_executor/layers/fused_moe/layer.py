@@ -280,6 +280,7 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase, nn.Cell):
     def __init__(self, moe: MoEConfig):
         super().__init__()
         self.fused_experts = fused_experts  # type: ignore
+        # self.fused_experts = fused_experts(moe)
         self.moe = moe
 
     def create_weights(self, layer: nn.Cell, num_experts: int,
