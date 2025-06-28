@@ -81,10 +81,11 @@ class FusedExperts(nn.Cell):
             expert_num_map = [(experts_num // ep_size) * i - 1
                                for i in range(1, ep_size)]
             expert_num_map.append(experts_num - ((experts_num // ep_size) * (ep_size - 1)))
+            self.experts_num_map = ms.Tensor(expert_num_map, dtype=ms.int64)
             if self.tp_rank == 0:
                 self.send_experts_num_map = ms.Tensor(expert_num_map, dtype=ms.int64)
             else:
-                self.send_experts_num_map = ms.zeros(ep_size, dtype=ms.int64)
+                self.send_experts_num_map = mint.zeros(ep_size, dtype=ms.int64)
             self.recv_experts_num_map = ms.Tensor([moe_config.num_local_experts for _ in range(ep_size)],
                                                   dtype=ms.int64)
 
@@ -94,12 +95,15 @@ class FusedExperts(nn.Cell):
                                                      group=self.ep_group)
 
             self.expert_hidden_size = moe_config.hidden_dim
-            self.all_to_all_v_across_ep_with_block_size = ops.AlltoAllV(block_size=self.hidden_size,
+            self.all_to_all_v_across_ep_with_block_size = ops.AlltoAllV(block_size=self.expert_hidden_size,
                                                                         group=self.ep_group)
             self.all_to_all_v_across_ep = ops.AlltoAllV(group=self.ep_group)
 
             self.tp_group = get_tp_group().device_group._name
             self.broadcast_to_tensor_parallel_region = ops.Broadcast(0, group=self.tp_group)
+
+            self.dummy_token = mint.zeros((1, self.hidden_size), dtype=moe_config.in_dtype)
+
 
         if moe_config.moe_parallel_config.ep_size == 1 and \
            moe_config.moe_parallel_config.tp_size >= 1:
@@ -178,15 +182,15 @@ class FusedExperts(nn.Cell):
         # group_list = group_list.reshape(1, -1)
 
         if self.tp_rank == 0:
-            group_list_cumsum = mint.cumsum(group_list)
+            group_list_cumsum = mint.cumsum(group_list, 0)
             # expert index = [3, 7, 11, 15]   (self.ep_group_size,)
-            send_list = group_list_cumsum[self.expert_num_map]        # [20, 30, 40, 50]
+            send_list = group_list_cumsum[self.experts_num_map]        # [20, 30, 40, 50]
         else:
             send_list = mint.zeros(self.ep_size, dtype=ms.int64) # [0, 0, 0, 0]
 
         recv_list = self.all_to_all_across_ep(send_list)
         # recv_list  [20, 40, 60, 70]
-        local_input_tensor = self.all_to_all_v_across_ep_with_block_size(sorted_input_tensor,
+        local_input_tensor = self.all_to_all_v_across_ep_with_block_size(sorted_input_tensor.reshape(-1),
                                                                          send_list, recv_list)
 
         local_group_list = self.all_to_all_v_across_ep(group_list, self.send_experts_num_map,
@@ -196,6 +200,7 @@ class FusedExperts(nn.Cell):
 
         recv_tokens = recv_list.sum()
         if recv_tokens > 0:
+            local_input_tensor = local_input_tensor.reshape(-1, self.hidden_size)
             gate_hidden_out = self._group_matmul(local_input_tensor, mint.transpose(w1, -1, -2), local_group_list)
             gate, hidden = mint.split(gate_hidden_out,
                                     (w1.shape[1] // 2, w1.shape[1] // 2), -1)
@@ -203,12 +208,15 @@ class FusedExperts(nn.Cell):
             hidden = mint.mul(hidden, gate)
             expert_output = self._group_matmul(hidden, mint.transpose(w2, -1, -2), group_list)
             expert_output = mint.nan_to_num(expert_output, 0, 0, 0)
-            expert_output = self.all_to_all_v_across_ep_with_block_size(expert_output, recv_list, send_list)
-            moe_output = self.moe_token_unpermute(permuted_tokens=expert_output,
-                                            sorted_indices=unsort_map,
-                                            probs=topk_weights,
-                                            padded_mode=False,
-                                            restore_shape=None)
+        else:
+            expert_output = self.dummy_token
+        expert_output = self.all_to_all_v_across_ep_with_block_size(expert_output.reshape(-1),
+                                                                    recv_list, send_list)
+        moe_output = self.moe_token_unpermute(permuted_tokens=expert_output,
+                                        sorted_indices=unsort_map,
+                                        probs=topk_weights,
+                                        padded_mode=False,
+                                        restore_shape=None)
         moe_output = self.broadcast_to_tensor_parallel_region(moe_output)
         return moe_output
 

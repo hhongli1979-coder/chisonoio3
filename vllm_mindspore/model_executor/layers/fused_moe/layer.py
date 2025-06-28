@@ -37,6 +37,7 @@ from vllm.model_executor.layers.fused_moe.layer import (determine_expert_map,
 from vllm_mindspore.model_executor.layers.fused_moe.fused_moe import (fused_topk,
                                                                       grouped_topk,
                                                                       fused_experts)
+from vllm_mindspore.model_executor.layers.fused_moe.fused_moe2 import FusedExperts
 from vllm_mindspore.model_executor.layers.quantization.base_config import QuantizeMethodBase
 from vllm_mindspore.distributed.communication_op import ReduceFromModelParallelRegion
 
@@ -279,8 +280,8 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase, nn.Cell):
 
     def __init__(self, moe: MoEConfig):
         super().__init__()
-        self.fused_experts = fused_experts  # type: ignore
-        # self.fused_experts = fused_experts(moe)
+        # self.fused_experts = fused_experts  # type: ignore
+        self.fused_experts = FusedExperts(moe)
         self.moe = moe
 
     def create_weights(self, layer: nn.Cell, num_experts: int,
