@@ -31,7 +31,8 @@ from vllm.attention.layer import Attention
 import torch
 
 from mindspore import Tensor, nn, mutable
-
+from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
+from vllm_mindspore.worker.profile_controller import vllm_mindspore_profile_controller
 
 class Fake_Attention:
     def __init__(self):
@@ -198,6 +199,10 @@ class MsModelBase():
         previous_hidden_states: Optional[Tensor] = None,
         spec_step_idx: int = 0,
     ) -> Union[Tensor, IntermediateTensors]:
+        
+        # check if need profile
+        vllm_mindspore_profile_controller.check_profile_point()
+
         return self.forward(
             input_ids,
             positions,
