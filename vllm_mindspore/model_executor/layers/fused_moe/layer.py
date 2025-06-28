@@ -822,14 +822,15 @@ class FusedMoE(nn.Cell):
         Therefore it is required that we reduce the shared_experts output
         early.
         """
-        return self.use_pplx_kernels
+        return not (self.pure_tp and self.dp_size == 1)
 
     def maybe_all_reduce_tensor_model_parallel(
             self, final_hidden_states: Tensor):
         """
         The pplx combine kernel reduces across GPU ranks by default.
         """
-        # return tensor_model_parallel_all_reduce(final_hidden_states)
+        if self.pure_tp and self.dp_size == 1:
+            return tensor_model_parallel_all_reduce(final_hidden_states)
         return final_hidden_states
 
     def construct(self, hidden_states: Tensor,
@@ -885,11 +886,12 @@ class FusedMoE(nn.Cell):
             apply_router_weight_on_input=self.apply_router_weight_on_input,
         )
 
-        if self.pure_tp:
-            if self.dp_size == 1:
-                final_hidden_states = self.all_reduce_from_ep_group(final_hidden_states)
-            # dp_size > 1
-            else:
+        # if self.pure_tp:
+        #     if self.dp_size == 1:
+        #         final_hidden_states = self.all_reduce_from_ep_group(final_hidden_states)
+        #     # dp_size > 1
+        #     else:
+        if self.pure_tp and self.dp_size > 1:
                 final_hidden_states = self.gather(final_hidden_states, dp_pad_index_total_with_offset, 0)
                 final_hidden_states = final_hidden_states.reshape(self.dp_size, -1, final_hidden_states.shape[-1])
                 final_hidden_states = mint.repeat_interleave(final_hidden_states, self.tp_world_size, dim=0)
