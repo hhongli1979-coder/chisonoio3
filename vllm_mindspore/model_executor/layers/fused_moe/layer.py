@@ -38,6 +38,7 @@ from vllm_mindspore.model_executor.layers.fused_moe.fused_moe import (fused_topk
                                                                       grouped_topk,
                                                                       fused_experts)
 from vllm_mindspore.model_executor.layers.quantization.base_config import QuantizeMethodBase
+from vllm_mindspore.distributed.communication_op import ReduceFromModelParallelRegion
 
 from mindspore import nn, Tensor, Parameter, mint, ops
 import mindspore as ms
@@ -536,9 +537,13 @@ class FusedMoE(nn.Cell):
 
         self.tp_world_size = get_tensor_model_parallel_world_size()
 
-        if self.dp_size > 1 and self.ep_size == 1 or self.dp_size == 1:
+        self.reduce_from_tp_group = ReduceFromModelParallelRegion()
+
+        # pure_tp means using tensor parallelism only, no expert parallelism.
+        self.pure_tp = False
+
+        if self.tp_size >= 1 and self.ep_size == 1:
             self.pure_tp = True
-            self.all_reduce_from_ep_group = ops.AllReduce(group=self.ep_group)
             if self.dp_size > 1:
                 self.gather = ops.Gather()
                 self.all_gather_from_dp_group = ops.AllGather(group=self.dp_group)
@@ -810,27 +815,19 @@ class FusedMoE(nn.Cell):
         return topk_weights, topk_ids
 
     def must_reduce_shared_expert_outputs(self) -> bool:
-        """
-        The shared_experts are typically computed using the RowParallelLinear
-        layer. The result of this function is typically used as
-        the reduce_results argument to the module.
-        When just tensor-parallel is used, it is not required to reduce
-        the shared_experts results immediately. Instead we reduce at the
-        once at the end of the MoE op. (Refer to DeepSeekV2MoE module)
-        With EP and the pplx kernels - this is no longer viable as all
-        GPU ranks in DP, produce the complete set of hidden_states.
-        Therefore it is required that we reduce the shared_experts output
-        early.
-        """
+        # If dp_size == 1, means routed expert use the same tensor parallel group as shared expert.
+        # And meanwhile if ep_size == 1, it means using tensor parallel to compute routed expert.
+        # So we can delay the shared expert outputs reduce after the routed expert and
+        # the shared expert are added.
         return not (self.pure_tp and self.dp_size == 1)
 
     def maybe_all_reduce_tensor_model_parallel(
             self, final_hidden_states: Tensor):
         """
-        The pplx combine kernel reduces across GPU ranks by default.
+        To all_reduce after routed expert and shared expert are added.
         """
         if self.pure_tp and self.dp_size == 1:
-            return tensor_model_parallel_all_reduce(final_hidden_states)
+            return self.reduce_from_tp_group(final_hidden_states)
         return final_hidden_states
 
     def construct(self, hidden_states: Tensor,
@@ -850,7 +847,7 @@ class FusedMoE(nn.Cell):
         #  dp_pad_index = [0, 1, 2, 3, 0, 0, 0]
         #  dp_pad_index_with_offset = [5, 6, 7, 8, 0, 0, 0]
 
-        if self.dp_size > 1 and self.pure_tp:
+        if self.pure_tp and self.dp_size > 1:
             # hidden_buffer = mint.nn.functional.pad(hidden_states, dp_pad_index)
             # hidden_buffer = self.all_reduce_from_dp_group(hidden_buffer)
 
