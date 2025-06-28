@@ -333,6 +333,18 @@ from vllm_mindspore.v1.worker.gpu_worker import compile_or_warm_up_model
 from vllm.v1.worker.gpu_worker import Worker
 Worker.compile_or_warm_up_model = compile_or_warm_up_model
 
+import vllm.distributed.communication_op
+import vllm.worker.worker_base
+from vllm_mindspore.distributed.communication_op import ds_broadcast_tensor_dict
+vllm.distributed.communication_op.broadcast_tensor_dict = ds_broadcast_tensor_dict
+vllm.worker.worker_base.broadcast_tensor_dict = ds_broadcast_tensor_dict
+
+import vllm.distributed.parallel_state
+from vllm_mindspore.distributed.parallel_state import ds_gc_broadcast_tensor_dict, ds_init_model_parallel_group
+
+vllm.distributed.parallel_state.GroupCoordinator.broadcast_tensor_dict = ds_gc_broadcast_tensor_dict
+vllm.distributed.parallel_state.init_model_parallel_group = ds_init_model_parallel_group
+
 from .utils import check_ready
 
 from vllm_mindspore.engine.multiprocessing.engine import cleanup
