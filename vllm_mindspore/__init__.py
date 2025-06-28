@@ -141,7 +141,7 @@ vllm.model_executor.model_loader.loader.safetensors_weights_iterator = (
 )
 
 from vllm_mindspore.worker.worker import _warm_up_model
-from vllm_mindspore.worker.profile import (
+from vllm_mindspore.worker.profile_controller import (
     wrapper_worker_init,
     wrapper_worker_init_device,
 )
@@ -332,6 +332,10 @@ ShmRingBuffer.__init__ = initialize_ShmRingBuffer
 from vllm_mindspore.v1.worker.gpu_worker import compile_or_warm_up_model
 from vllm.v1.worker.gpu_worker import Worker
 Worker.compile_or_warm_up_model = compile_or_warm_up_model
+
+# init vllm-mindspore profile controller
+from vllm_mindspore.worker.profile_controller import init_vllm_mindspore_profile_controller
+init_vllm_mindspore_profile_controller()
 
 from .utils import check_ready
 
