@@ -545,7 +545,6 @@ class FusedMoE(nn.Cell):
         if self.tp_size >= 1 and self.ep_size == 1:
             self.pure_tp = True
             if self.dp_size > 1:
-                self.gather = ops.Gather()
                 self.all_gather_from_dp_group = ops.AllGather(group=self.dp_group)
                 self.all_reduce_from_dp_group = ops.AllReduce(group=self.dp_group)
                 self.reduce_scatter_from_ep_group = ops.ReduceScatter(group=self.ep_group)
@@ -603,7 +602,6 @@ class FusedMoE(nn.Cell):
             # w3, up_proj: Load into second logical weight of w13.
             else:
                 assert shard_id == "w3"
-                # expert_data = expert_data.narrow(shard_dim, shard_size, shard_size)
                 if shard_dim == 1:
                     param[expert_id, :, shard_size:shard_size*2] = loaded_weight
                 else:
@@ -619,7 +617,6 @@ class FusedMoE(nn.Cell):
             # w3, up_proj: Load into second logical weight of w13.
             else:
                 assert shard_id == "w3"
-                # expert_data = expert_data.narrow(shard_dim, shard_size, shard_size)
                 if shard_dim == 2:
                     param[:, :, shard_size:shard_size*2] = loaded_weight
                 else:
@@ -844,21 +841,19 @@ class FusedMoE(nn.Cell):
                      router_logits: Tensor, dp_pad_index, dp_unpad_index,
                      dp_pad_index_total_with_offset,
                      dp_unpad_index_total_with_offset):
-        #  dp_pad_index = [0, 1, 2, 3, 0, 0, 0]
-        #  dp_pad_index_with_offset = [5, 6, 7, 8, 0, 0, 0]
-
+        """
+        If dp_world_size == 4, dp_rank == 1, tokens_num across dp is [1, 3, 4, 2], then
+            dp_pad_index = [0, 1, 2, 0]
+            dp_unpad_index = [0, 1, 2]
+            dp_pad_index_total_with_offset = [0, 0, 0, 0, 1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 0, 0]
+            dp_unpad_index_total_with_offset = [0, 4, 5, 6, 8, 9, 10, 11, 12, 13]
+        """
         if self.pure_tp and self.dp_size > 1:
-            # hidden_buffer = mint.nn.functional.pad(hidden_states, dp_pad_index)
-            # hidden_buffer = self.all_reduce_from_dp_group(hidden_buffer)
-
-            # logit_buffer = mint.nn.functional.pad(router_logits, dp_pad_index)
-            # logit_buffer = self.all_reduce_from_dp_group(logit_buffer)
-
             # ops.AllGather is not supported for uneven size tensor, so need to pad to same size.
-            hidden_buffer = self.gather(hidden_states, dp_pad_index, 0)
+            hidden_buffer = mint.index_select(hidden_states, 0, dp_pad_index)
             hidden_buffer = self.all_gather_from_dp_group(hidden_buffer)
 
-            logit_buffer = self.gather(router_logits, dp_pad_index, 0)
+            logit_buffer = mint.index_select(router_logits, 0, dp_pad_index)
             logit_buffer = self.all_gather_from_dp_group(logit_buffer)
 
             hidden_states = mint.index_select(hidden_buffer, 0, dp_unpad_index_total_with_offset)
@@ -883,18 +878,13 @@ class FusedMoE(nn.Cell):
             apply_router_weight_on_input=self.apply_router_weight_on_input,
         )
 
-        # if self.pure_tp:
-        #     if self.dp_size == 1:
-        #         final_hidden_states = self.all_reduce_from_ep_group(final_hidden_states)
-        #     # dp_size > 1
-        #     else:
         if self.pure_tp and self.dp_size > 1:
-                final_hidden_states = self.gather(final_hidden_states, dp_pad_index_total_with_offset, 0)
+                final_hidden_states = mint.index_select(final_hidden_states, 0, dp_pad_index_total_with_offset)
                 final_hidden_states = final_hidden_states.reshape(self.dp_size, -1, final_hidden_states.shape[-1])
                 final_hidden_states = mint.repeat_interleave(final_hidden_states, self.tp_world_size, dim=0)
                 final_hidden_states = final_hidden_states.reshape(-1, final_hidden_states.shape[-1])
                 final_hidden_states = self.reduce_scatter_from_ep_group(final_hidden_states)
-                final_hidden_states = self.gather(final_hidden_states, dp_unpad_index, 0)
+                final_hidden_states = mint.index_select(final_hidden_states, 0, dp_unpad_index)
                 # final_hidden_states = mint.index_select(final_hidden_states, 0, dp_unpad_index)
                 # start = dp_pad_index[-2]
                 # end = start + tokens_num
