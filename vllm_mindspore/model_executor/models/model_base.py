@@ -56,6 +56,7 @@ class AttentionWrapper:
         self.attn_type = AttentionType.DECODER
 
         # add for v1
+        self.num_block = num_block
         self.num_kv_heads = num_kv_heads
         self.head_size = head_size
         self.dtype = vllm_config.model_config.dtype
@@ -68,11 +69,20 @@ class MLAAttentionWrapper(AttentionWrapper):
     def __init__(self):
         super().__init__()
         vllm_config = get_current_vllm_config()
-        self.kv_cache = [
-            (ms.mint.zeros(self.kv_shape,
-                           dtype=vllm_config.model_config.dtype), )
-            for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
-        ]
+        if not vllm_config.use_mla:
+            self.kv_cache = [
+                (ms.mint.zeros(self.kv_shape,
+                               dtype=vllm_config.model_config.dtype), )
+                for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
+            ]
+        else:
+            kv_shape = [self.num_block, self.block_size, self.num_kv_heads, vllm_config.model_config.get_?_size()]
+            rope_shape = [self.num_block, self.block_size, self.num_kv_heads, vllm_config.model_config.get_?_size()]
+            self.kv_cache = [
+                (torch.zeros(kv_shape, dtype=vllm_config.model_config.dtype, device="Ascend"),)
+                (torch.zeros(rope_shape, dtype=vllm_config.model_config.dtype, device="Ascend"),)
+                for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
+            ]
 
 
 class MsModelBase:

@@ -977,8 +977,8 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             qkv2l_quant_zp_name = f"model.layers.{layer_id}.attention.qkv2l.quant_op.input_zp"
             qkv2l_quant_scale_name = f"model.layers.{layer_id}.attention.qkv2l.quant_op.input_scale"
             qkv2l_rmsnorm_beta_name = f"model.layers.{layer_id}.attention.qkv2l.quant_op.beta"
-            if hasattr(self.config.model.model_config, "use_mla_pre"
-                       ) and self.config.model.model_config.use_mla_pre:
+            if hasattr(self.config.model.model_config, "use_mla_op"
+                       ) and self.config.model.model_config.use_mla_op:
                 qkv2l_weight = np.concatenate((kv2l_ms_param, q2l_ms_param), 0)
                 qkv2l_bias = np.concatenate(
                     (kv2l_quant_bias_ms_param, q2l_quant_bias_ms_param), 0)
