@@ -166,7 +166,7 @@ class DeepseekV3ForCausalLM(MfModelBase):
 
     def get_kvcache(self):
         key_cache = []
-        todo rope_cache = []
+        rope_cache = []
         forward_context = get_forward_context()
         for i in range(self.mf_model_config.num_layers):
             k_cache = self.kv_caches[i].kv_cache[forward_context.virtual_engine][0]
