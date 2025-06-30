@@ -294,9 +294,13 @@ def _process_reqs(
         spec_decode_metadata = self._calc_spec_decode_metadata(
             num_draft_tokens, cu_num_tokens)
         sample_indices = spec_decode_metadata.logits_indices
+    
+    aux_hidden_states = None
+    if self.use_aux_hidden_state_outputs:
+        hidden_states, aux_hidden_states = hidden_states
 
     return (attn_metadata, hidden_states, spec_decode_metadata, positions,
-                total_num_scheduled_tokens, sample_indices)
+                total_num_scheduled_tokens, sample_indices, aux_hidden_states)
 
 
 def create_block(shape, dtype, name=None, device=None):

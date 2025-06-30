@@ -6,6 +6,29 @@ fake_mod = types.ModuleType("torch_npu.npu.streams")
 fake_mod.Event = type("Event", (), {})
 sys.modules.update({"torch_npu.npu.streams": fake_mod})
 
+import torchair
+if not hasattr(torchair, "scope"):
+    class _FakeScope:
+        npu_stream_switch = lambda *a, **kw: None
+        npu_wait_tensor = lambda *a, **kw: None
+    torchair.scope = _FakeScope
+    sys.modules["torchair.scope"] = torchair.scope
+
+import torch
+import torch.ops.other
+torch.ops.other.finfo_dtype[torch.float8_e4m3fn] = torch.ops.other.finfo_dtype[torch.float16]
+
+
+import vllm.platforms
+from vllm_ascend.platform import NPUPlatform
+from vllm_mindspore.platforms.ascend import AscendPlatform
+NPUPlatform.get_attn_backend_cls = AscendPlatform.get_attn_backend_cls
+vllm.platforms._current_platform = NPUPlatform()
+
+import importlib
+import vllm.attention.selector
+importlib.reload(vllm.attention.selector)
+
 if "vllm" in sys.modules:
     # Check models variable in sub process, cannot raise here.
     warnings.warn(
@@ -280,10 +303,6 @@ vllm_ascend.ops.register_dummy_fusion_op = lambda *a, **kw: None
 fake_mod = types.ModuleType("vllm_ascend.vllm_ascend_C")
 fake_mod.init_module = fake_mod.python_create_and_map = fake_mod.python_unmap_and_release = lambda *a, **kw: None
 sys.modules.update({"vllm_ascend.vllm_ascend_C": fake_mod})
-
-from vllm_mindspore.platforms.ascend import AscendPlatform
-from vllm_ascend.platform import NPUPlatform
-NPUPlatform.get_attn_backend_cls = AscendPlatform.get_attn_backend_cls
 
 # ================ End ================
 
