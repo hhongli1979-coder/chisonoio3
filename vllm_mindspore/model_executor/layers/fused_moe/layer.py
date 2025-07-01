@@ -657,7 +657,7 @@ class FusedMoE(nn.Cell):
                            tp_rank=tp_rank,
                            load_full=load_full_w3)
 
-    def weight_loader(self, param: nn.Parameter,
+    def weight_loader(self, param: Parameter,
                       loaded_weight: Tensor, weight_name: str,
                       shard_id: str, expert_id: int) -> None:
 
