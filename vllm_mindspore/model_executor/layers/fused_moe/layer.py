@@ -383,8 +383,6 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase, nn.Cell):
             global_num_experts=global_num_experts,
             apply_router_weight_on_input=apply_router_weight_on_input,
             expert_map=expert_map,
-            tp_size=self.moe.tp_size,
-            ep_size=self.moe.ep_size,
         )
 
 
@@ -825,6 +823,7 @@ class FusedMoE(nn.Cell):
         """
         To all_reduce after routed expert and shared expert are added.
         """
+        # Do delay allreduce If "must_reduce_shared_expert_outputs" return True
         if self.pure_tp and self.dp_size == 1:
             return self.reduce_from_tp_group(final_hidden_states)
         return final_hidden_states
