@@ -96,12 +96,16 @@ class FusedExperts(nn.Cell):
 
             tp_world_size = get_tensor_model_parallel_world_size()
             recv_num_map_list = []
+            recv_list_index = []
             for i in range(self.ep_size):
                 if i % tp_world_size == 0:
                     recv_num_map_list.append(moe_config.num_local_experts)
+                    recv_list_index.append(i)
                 else:
                     recv_num_map_list.append(0)
             self.recv_experts_num_map = ms.Tensor(recv_num_map_list, dtype=ms.int64)
+            self.recv_list_index = ms.Tensor(recv_list_index, dtype=ms.int64)
+
             self.local_expert_num = moe_config.num_local_experts
 
             self.prepend_tensor = ms.Tensor([0], dtype=ms.int64)
@@ -205,7 +209,9 @@ class FusedExperts(nn.Cell):
                                                        self.recv_experts_num_map)
 
         local_group_list = local_group_list.reshape(-1, self.local_expert_num)
-        recv_list = local_group_list.sum(dim=1)
+        recv_list_value = local_group_list.sum(dim=-1)
+        recv_list = mint.zeros(self.ep_size, dtype=ms.int64)
+        recv_list[self.recv_list_index] = recv_list_value
 
         # recv_list = self.all_to_all_v_across_ep(send_list, self.even_list, self.even_list)
         # recv_list  [20, 40, 60, 70]
