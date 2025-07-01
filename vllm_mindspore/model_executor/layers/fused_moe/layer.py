@@ -32,7 +32,6 @@ from vllm_mindspore.distributed.communication_op import ReduceFromModelParallelR
 
 from mindspore import nn, Tensor, Parameter, mint, ops
 import mindspore as ms
-import mindspore._c_expression.typing.Type as ms_dtype
 
 logger = init_logger(__name__)
 
@@ -163,8 +162,8 @@ class MoEConfig:
     num_local_experts: int
     moe_parallel_config: FusedMoEParallelConfig
 
-    in_dtype: ms_dtype  # The activation type.
-    quant_dtype: ms_dtype = None
+    in_dtype: ms.dtype.Type  # The activation type.
+    quant_dtype: ms.dtype.Type = None
 
     # TODO: add more quantization params, blocked, per-token, etc.
     block_size: int = 128
