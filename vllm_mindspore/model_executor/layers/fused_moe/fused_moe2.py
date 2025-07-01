@@ -200,22 +200,31 @@ class FusedExperts(nn.Cell):
 
         group_list = group_list.astype(ms.int64)
 
-        # recv_list = self.all_to_all_across_ep(send_list)
-        recv_list = self.all_to_all_v_across_ep(send_list, self.even_list, self.even_list)
+        local_group_list = self.all_to_all_v_across_ep(group_list,
+                                                       self.send_experts_num_map,
+                                                       self.recv_experts_num_map)
+
+        local_group_list = local_group_list.reshape(-1, self.local_expert_num)
+        recv_list = local_group_list.sum(dim=1)
+
+        # recv_list = self.all_to_all_v_across_ep(send_list, self.even_list, self.even_list)
         # recv_list  [20, 40, 60, 70]
         local_input_tensor = self.all_to_all_v_across_ep_with_block_size(sorted_input_tensor.reshape(-1),
                                                                          send_list,
                                                                          recv_list)
 
-        local_group_list = self.all_to_all_v_across_ep(group_list,
-                                                       self.send_experts_num_map,
-                                                       self.recv_experts_num_map)
-        local_group_list = local_group_list.reshape(-1, self.local_expert_num)
-        local_group_list = local_group_list.sum(dim=0)
+        topk_ids_1d, _ = mint.sort(topk_ids.reshape(-1))
+        topk_ids_local = self.all_to_all_v_across_ep(topk_ids_1d, send_list, recv_list)
 
+        local_group_list = local_group_list.sum(dim=0)
         recv_tokens = recv_list.sum()
         if recv_tokens > 0:
+            _, resort_index = mint.sort(topk_ids_local)
+            _, unresort_index = mint.sort(resort_index)
+
             local_input_tensor = local_input_tensor.reshape(-1, self.hidden_size)
+            local_input_tensor = mint.index_select(local_input_tensor, 0, resort_index)
+
             gate_hidden_out = self._group_matmul(local_input_tensor, mint.transpose(w1, -1, -2), local_group_list)
             gate, hidden = mint.split(gate_hidden_out,
                                     (w1.shape[1] // 2, w1.shape[1] // 2), -1)
@@ -223,6 +232,8 @@ class FusedExperts(nn.Cell):
             hidden = mint.mul(hidden, gate)
             expert_output = self._group_matmul(hidden, mint.transpose(w2, -1, -2), local_group_list)
             expert_output = mint.nan_to_num(expert_output, 0, 0, 0)
+
+            expert_output = mint.index_select(expert_output, 0, unresort_index)
         else:
             expert_output = self.dummy_token
         expert_output = self.all_to_all_v_across_ep_with_block_size(expert_output.reshape(-1),
