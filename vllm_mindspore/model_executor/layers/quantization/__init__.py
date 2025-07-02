@@ -25,7 +25,7 @@ QUANTIZATION_METHODS: List[str] = [
 ]
 
 # The customized quantization methods which will be added to this dict.
-_CUSTOMIZED_METHOD_TO_QUANT_CONFIG = {}
+_CUSTOMIZED_METHOD_TO_QUANT_CONFIG: Dict[str, Type[QuantizationConfig]] = {}
 
 def get_quantization_config(quantization: str) -> Type[QuantizationConfig]:
     if quantization not in QUANTIZATION_METHODS:
