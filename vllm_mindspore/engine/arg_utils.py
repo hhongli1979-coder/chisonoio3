@@ -16,22 +16,18 @@
 # limitations under the License.
 # ============================================================================
 
+import argparse
+import json
 import threading
-
 import torch
+from typing import get_args
+
 
 import vllm.envs as envs
 from vllm.engine.arg_utils import (_raise_or_fallback, EngineArgs, _warn_or_fallback,
                                    nullable_str, nullable_kvs, DEVICE_OPTIONS,
                                    ALLOWED_DETAILED_TRACE_MODULES)
-from vllm.config import LoadFormat, ModelConfig, TaskOption
 from vllm.utils import FlexibleArgumentParser
-from typing import get_args
-
-import argparse
-import json
-import threading
-
 from vllm.config import (CompilationConfig, ConfigFormat, KVTransferConfig, LoadFormat,
                          ModelConfig, ModelImpl, PoolerConfig, TaskOption)
 from vllm.reasoning import ReasoningParserManager
