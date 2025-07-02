@@ -25,7 +25,7 @@ import mindspore as ms
 from vllm.model_executor.layers.quantization.base_config import QuantizationConfig as BaseQuantizationConfig
 
 
-class QuantizationConfig(BaseQuantizationConfig):
+class QuantizeMethodBase(ABC):
     """Base class for different quantized methods."""
 
     @abstractmethod
@@ -57,7 +57,7 @@ class QuantizationConfig(BaseQuantizationConfig):
         return
 
 
-class QuantizationConfig(ABC):
+class QuantizationConfig(BaseQuantizationConfig):
     """Base class for quantization configs."""
 
     def __init__(self):
