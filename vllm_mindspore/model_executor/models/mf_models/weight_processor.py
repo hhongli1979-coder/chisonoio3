@@ -18,9 +18,13 @@ transform huggingface safetensor.
 """
 
 import os
+import numpy as np
 from safetensors import safe_open
+import mindspore as ms
 from mindspore.communication.management import get_rank, get_group_size
 from mindformers.experimental.infer.core.utils import get_pp_world_size
+from mindformers.version_control import is_310p
+from vllm_mindspore.utils import convert_np_to_ms_dtype
 from vllm.distributed import get_tensor_model_parallel_world_size, get_tensor_model_parallel_rank
 
 class BaseWeightProcessor:
@@ -36,6 +40,8 @@ class BaseWeightProcessor:
         self.config = config
         self.network = network
         self.is_quant = is_quant
+        self.is_310 = is_310p()
+        self.pp_group_size = get_pp_world_size()
         # self.tp_group_size = get_group_size()
         self.tp_group_size = get_tensor_model_parallel_world_size()
         self.rank_id = get_tensor_model_parallel_rank()
@@ -81,6 +87,9 @@ class BaseWeightProcessor:
             qint4 = True
         if not is_split_param:
             np_data = sf_file.get_tensor(hf_param_name)
+            data_dtype = convert_np_to_ms_dtype(np_data)
+            if self.is_310 and data_dtype == ms.bfloat16:
+                np_data = np_data.astype(np.float32).astype(np.float16)
             return np_data, qint4
 
         np_data = sf_file.get_slice(hf_param_name)
@@ -102,6 +111,9 @@ class BaseWeightProcessor:
             split_data = np_data[:, :, start:stop]
         else:
             raise ValueError("split_axis:{} is not supported.".format(split_axis))
+        data_dtype = convert_np_to_ms_dtype(split_data)
+        if self.is_310 and data_dtype == ms.bfloat16:
+            split_data = split_data.astype(np.float32).astype(np.float16)
         return split_data, qint4
 
     def split_weight_by_rank(self, weight, split_axis=0):
