@@ -9,6 +9,7 @@ from mindspore.ops.auto_generate import (GroupedMatmulV4,
 import mindspore as ms
 from vllm.distributed.parallel_state import (get_ep_group, get_tp_group, get_tensor_model_parallel_rank,
                                              get_tensor_model_parallel_world_size)
+from vllm_mindspore.distributed.communication_op import ReduceFromModelParallelRegion
 
 def fused_topk(
     hidden_states: Tensor,
@@ -69,17 +70,31 @@ class FusedExperts(nn.Cell):
         self.moe_token_unpermute = MoeTokenUnpermute()
 
         self.pure_tp = False
-        self.pure_ep = True
+        self.pure_ep = False
 
+        # pure ep mode
         if moe_config.moe_parallel_config.ep_size > 1 and \
            moe_config.moe_parallel_config.tp_size == 1:
-            # pure ep
             self.pure_ep = True
+
+            # some configuration for tensor model parallel region
             self.tp_rank = get_tensor_model_parallel_rank()
             self.tp_world_size = get_tensor_model_parallel_world_size()
+            self.tp_group = get_tp_group().device_group._name
+            self.all_reduce_across_tp = ReduceFromModelParallelRegion()
+            self.broadcast_to_tensor_parallel_region = ops.Broadcast(0, group=self.tp_group)
+
+
+            # some configuration for expert parallel region
             ep_size = moe_config.moe_parallel_config.ep_size
             self.ep_size = ep_size
             self.ep_group = get_ep_group().device_group._name
+
+            # some configuration for experts
+            self.hidden_size = moe_config.hidden_dim
+            self.local_expert_num = moe_config.num_local_experts
+
+            # some configuration for alltoall communication
             experts_num = moe_config.num_experts
             experts_num_map = [(experts_num // ep_size)
                                for _ in range(ep_size - 1)]
@@ -94,11 +109,10 @@ class FusedExperts(nn.Cell):
             else:
                 self.send_experts_num_map = mint.zeros(ep_size, dtype=ms.int64)
 
-            tp_world_size = get_tensor_model_parallel_world_size()
             recv_num_map_list = []
             recv_list_index = []
             for i in range(self.ep_size):
-                if i % tp_world_size == 0:
+                if i % self.tp_world_size == 0:
                     recv_num_map_list.append(moe_config.num_local_experts)
                     recv_list_index.append(i)
                 else:
@@ -106,24 +120,22 @@ class FusedExperts(nn.Cell):
             self.recv_experts_num_map = ms.Tensor(recv_num_map_list, dtype=ms.int64)
             self.recv_list_index = ms.Tensor(recv_list_index, dtype=ms.int64)
 
-            self.local_expert_num = moe_config.num_local_experts
-
             self.prepend_tensor = ms.Tensor([0], dtype=ms.int64)
 
-            self.hidden_size = moe_config.hidden_dim
             self.all_to_all_v_across_ep_with_block_size = ops.AlltoAllV(block_size=self.hidden_size,
                                                                         group=self.ep_group)
             self.all_to_all_v_across_ep = ops.AlltoAllV(group=self.ep_group)
             self.even_list = [1 for _ in range(ep_size)]
 
-            self.tp_group = get_tp_group().device_group._name
-            self.broadcast_to_tensor_parallel_region = ops.Broadcast(0, group=self.tp_group)
-
             self.dummy_token = mint.zeros((1, self.hidden_size), dtype=moe_config.in_dtype)
 
-        if moe_config.moe_parallel_config.ep_size == 1 and \
+        # pure tp mode
+        elif moe_config.moe_parallel_config.ep_size == 1 and \
            moe_config.moe_parallel_config.tp_size >= 1:
             self.pure_tp = True
+        # tp + ep mode
+        else:
+            raise NotImplementedError("tp + ep mode not support yet.")
 
     def construct(self, 
                   hidden_states: Tensor,
@@ -192,16 +204,6 @@ class FusedExperts(nn.Cell):
                 expert_tokens_before_capacity_flag=True)
 
         # group_list = group_list.reshape(1, -1)
-
-        if self.tp_rank == 0:
-            group_list_cumsum = mint.cumsum(group_list, 0, dtype=ms.int64)
-            # expert index = [3, 7, 11, 15]   (self.ep_group_size,)
-            # 看下每个rank， 发送多少tensor 数据给其他的rank
-            send_list = group_list_cumsum[self.experts_num_map_cu_index]        # [20, 30, 40, 50]
-            send_list = mint.diff(send_list, prepend=self.prepend_tensor)
-        else:
-            send_list = mint.zeros(self.ep_size, dtype=ms.int64) # [0, 0, 0, 0]
-
         group_list = group_list.astype(ms.int64)
 
         local_group_list = self.all_to_all_v_across_ep(group_list,
@@ -212,6 +214,15 @@ class FusedExperts(nn.Cell):
         recv_list_value = local_group_list.sum(dim=-1)
         recv_list = mint.zeros(self.ep_size, dtype=ms.int64)
         recv_list[self.recv_list_index] = recv_list_value
+
+        if self.tp_rank == 0:
+            group_list_cumsum = mint.cumsum(group_list, 0, dtype=ms.int64)
+            # expert index = [3, 7, 11, 15]   (self.ep_group_size,)
+            # 看下每个rank， 发送多少tensor 数据给其他的rank
+            send_list = group_list_cumsum[self.experts_num_map_cu_index]        # [20, 30, 40, 50]
+            send_list = mint.diff(send_list, prepend=self.prepend_tensor)
+        else:
+            send_list = mint.zeros(self.ep_size, dtype=ms.int64) # [0, 0, 0, 0]
 
         # recv_list = self.all_to_all_v_across_ep(send_list, self.even_list, self.even_list)
         # recv_list  [20, 40, 60, 70]
@@ -252,11 +263,13 @@ class FusedExperts(nn.Cell):
                                             probs=topk_weights,
                                             padded_mode=False,
                                             restore_shape=None)
-        if self.tp_world_size > 0:
-            if self.tp_rank == 0:
-                moe_output = self.broadcast_to_tensor_parallel_region((moe_output,))[0]
-            else:
-                moe_output = self.broadcast_to_tensor_parallel_region((hidden_states,))[0]
+        else:
+            # moe_output = hidden_states
+            moe_output = mint.zeros_like(hidden_states)
+
+        # if self.tp_world_size > 0:
+            # moe_output = self.broadcast_to_tensor_parallel_region((moe_output,))[0]
+        moe_output = self.all_reduce_across_tp(moe_output)
         return moe_output
 
     def _run_tp_moe(self,
