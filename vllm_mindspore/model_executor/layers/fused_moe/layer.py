@@ -430,6 +430,7 @@ class FusedMoE(nn.Cell):
         e_score_correction_bias: Optional[Tensor] = None,
         apply_router_weight_on_input: bool = False,
         activation: str = "silu",
+        num_redundant_experts: int = 0,
     ):
         super().__init__()
 
@@ -446,7 +447,7 @@ class FusedMoE(nn.Cell):
                           get_dp_group().world_size),
                 vllm_parallel_config=vllm_config.parallel_config))
 
-        self.global_num_experts = num_experts
+        self.global_num_experts = num_experts + num_redundant_experts
 
         # For smuggling this layer into the fused moe custom op
         self.use_direct_call = self.dp_size == 1
