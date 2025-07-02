@@ -196,7 +196,6 @@ class LlamaAttention(nn.Cell):
         hidden_states: Tensor,
         key_cache: Tensor,
         value_cache: Tensor,
-        is_prefill: bool,
         slot_mapping: Tensor,
         attn_mask: Tensor,
         batch_valid_length: Tensor,
@@ -206,8 +205,8 @@ class LlamaAttention(nn.Cell):
         qkv, _ = self.qkv_proj(hidden_states)
         q, k, v = mint.split(qkv, (self.q_size, self.kv_size, self.kv_size),
                              -1)
-        q, k = self.rotary_emb(positions, q, k, batch_valid_length, is_prefill)
-        attn_output = self.attn(q, k, v, key_cache, value_cache, is_prefill,
+        q, k = self.rotary_emb(positions, q, k, batch_valid_length)
+        attn_output = self.attn(q, k, v, key_cache, value_cache,
                                 slot_mapping, attn_mask, batch_valid_length,
                                 q_seq_lens, block_tables)
         output, _ = self.o_proj(attn_output)
@@ -276,7 +275,6 @@ class LlamaDecoderLayer(nn.Cell):
         hidden_states: Tensor,
         key_cache: Tensor,
         value_cache: Tensor,
-        is_prefill: bool,
         slot_mapping: Tensor,
         attn_mask: Tensor,
         batch_valid_length: Tensor,
@@ -293,7 +291,7 @@ class LlamaDecoderLayer(nn.Cell):
                 hidden_states, residual)
 
         hidden_states = self.self_attn(positions, hidden_states, key_cache,
-                                       value_cache, is_prefill, slot_mapping,
+                                       value_cache, slot_mapping,
                                        attn_mask, batch_valid_length,
                                        q_seq_lens, block_tables)
 
@@ -365,7 +363,6 @@ class LlamaModel(nn.Cell):
         positions: Tensor,
         key_caches: List[Tensor],
         value_caches: List[Tensor],
-        is_prefill: bool,
         slot_mapping: Tensor,
         attn_mask: Tensor,
         batch_valid_length: Tensor,
@@ -390,7 +387,7 @@ class LlamaModel(nn.Cell):
             hidden_states, residual = layer(positions, hidden_states,
                                             key_caches[i - self.start_layer],
                                             value_caches[i - self.start_layer],
-                                            is_prefill, slot_mapping,
+                                            slot_mapping,
                                             attn_mask, batch_valid_length,
                                             q_seq_lens, block_tables, residual)
 
