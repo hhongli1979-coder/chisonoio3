@@ -129,6 +129,8 @@ class FusedExperts(nn.Cell):
 
             self.dummy_token = mint.zeros((1, self.hidden_size), dtype=moe_config.in_dtype)
 
+            self.depend = ops.Depend()
+
         # pure tp mode
         elif moe_config.moe_parallel_config.ep_size == 1 and \
            moe_config.moe_parallel_config.tp_size >= 1:
@@ -264,12 +266,13 @@ class FusedExperts(nn.Cell):
                                             padded_mode=False,
                                             restore_shape=None)
         else:
-            # moe_output = hidden_states
-            moe_output = mint.zeros_like(hidden_states)
+            hidden_states = self.depend(hidden_states, expert_output)
+            moe_output = hidden_states
+            # moe_output = mint.zeros_like(hidden_states)
 
-        # if self.tp_world_size > 0:
-            # moe_output = self.broadcast_to_tensor_parallel_region((moe_output,))[0]
-        moe_output = self.all_reduce_across_tp(moe_output)
+        if self.tp_world_size > 0:
+            moe_output = self.broadcast_to_tensor_parallel_region((moe_output,))[0]
+        # moe_output = self.all_reduce_across_tp(moe_output)
         return moe_output
 
     def _run_tp_moe(self,
