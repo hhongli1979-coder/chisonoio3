@@ -92,55 +92,59 @@ class FusedExperts(nn.Cell):
             self.ep_size = ep_size
             self.ep_group = get_ep_group().device_group._name
             self.ep_rank = get_ep_group().rank_in_group
+            self.expert_num = moe_config.num_experts
 
-            # some configuration for experts
-            self.hidden_size = moe_config.hidden_dim
-            self.local_expert_num = moe_config.num_local_experts
+            self.use_dispatch_kernels = moe_config.use_dispatch_kernels
 
-            # some configuration for alltoall communication
-            experts_num = moe_config.num_experts
-            self.expert_num = experts_num
-            experts_num_map = [(experts_num // ep_size)
-                               for _ in range(ep_size - 1)]
-            experts_num_map.append(experts_num - ((experts_num // ep_size) * (ep_size - 1)))
-            # self.experts_num_map = ms.Tensor(expert_num_map, dtype=ms.int64)
-            experts_num_map_np = np.array(experts_num_map, dtype=np.int64)
-            experts_num_map_cu_np = np.cumsum(experts_num_map_np, dtype=np.int64)
-            self.experts_num_map_cu_index = ms.Tensor(experts_num_map_cu_np - 1, dtype=ms.int64)
+            if self.use_dispatch_kernels:
+                # some configuration for dispatch and combine
+                self.dispatch = MoeDistributeDispatch() # only support in 910b and 910_A3
+                self.combine = MoeDistributeCombine()   # only support in 910b and 910_A3
+                self.dispatch_tp_world_size = 0
+                self.dispatch_shared_expert_num = 0
+                self.max_bs = 256 * self.ep_size
 
-            if self.tp_rank == 0:
-                self.send_experts_num_map = ms.Tensor(experts_num_map, dtype=ms.int64)
             else:
-                self.send_experts_num_map = mint.zeros(ep_size, dtype=ms.int64)
+                # some configuration for experts
+                self.hidden_size = moe_config.hidden_dim
+                self.local_expert_num = moe_config.num_local_experts
 
-            recv_num_map_list = []
-            recv_list_index = []
-            for i in range(self.ep_size):
-                if i % self.tp_world_size == 0:
-                    recv_num_map_list.append(moe_config.num_local_experts)
-                    recv_list_index.append(i)
+                # some configuration for alltoall communication
+                experts_num = self.expert_num
+                experts_num_map = [(experts_num // ep_size)
+                                for _ in range(ep_size - 1)]
+                experts_num_map.append(experts_num - ((experts_num // ep_size) * (ep_size - 1)))
+                # self.experts_num_map = ms.Tensor(expert_num_map, dtype=ms.int64)
+                experts_num_map_np = np.array(experts_num_map, dtype=np.int64)
+                experts_num_map_cu_np = np.cumsum(experts_num_map_np, dtype=np.int64)
+                self.experts_num_map_cu_index = ms.Tensor(experts_num_map_cu_np - 1, dtype=ms.int64)
+
+                if self.tp_rank == 0:
+                    self.send_experts_num_map = ms.Tensor(experts_num_map, dtype=ms.int64)
                 else:
-                    recv_num_map_list.append(0)
-            self.recv_experts_num_map = ms.Tensor(recv_num_map_list, dtype=ms.int64)
-            self.recv_list_index = ms.Tensor(recv_list_index, dtype=ms.int64)
+                    self.send_experts_num_map = mint.zeros(ep_size, dtype=ms.int64)
 
-            self.prepend_tensor = ms.Tensor([0], dtype=ms.int64)
+                recv_num_map_list = []
+                recv_list_index = []
+                for i in range(self.ep_size):
+                    if i % self.tp_world_size == 0:
+                        recv_num_map_list.append(moe_config.num_local_experts)
+                        recv_list_index.append(i)
+                    else:
+                        recv_num_map_list.append(0)
+                self.recv_experts_num_map = ms.Tensor(recv_num_map_list, dtype=ms.int64)
+                self.recv_list_index = ms.Tensor(recv_list_index, dtype=ms.int64)
 
-            self.all_to_all_v_across_ep_with_block_size = ops.AlltoAllV(block_size=self.hidden_size,
-                                                                        group=self.ep_group)
-            self.all_to_all_v_across_ep = ops.AlltoAllV(group=self.ep_group)
-            self.even_list = [1 for _ in range(ep_size)]
+                self.prepend_tensor = ms.Tensor([0], dtype=ms.int64)
 
-            self.dummy_token = mint.zeros((1, self.hidden_size), dtype=moe_config.in_dtype)
+                self.all_to_all_v_across_ep_with_block_size = ops.AlltoAllV(block_size=self.hidden_size,
+                                                                            group=self.ep_group)
+                self.all_to_all_v_across_ep = ops.AlltoAllV(group=self.ep_group)
+                self.even_list = [1 for _ in range(ep_size)]
 
-            self.depend = ops.Depend()
+                self.dummy_token = mint.zeros((1, self.hidden_size), dtype=moe_config.in_dtype)
 
-            # some configuration for dispatch and combine
-            self.dispatch = MoeDistributeDispatch() # only support in 910b and 910_A3
-            self.combine = MoeDistributeCombine()   # only support in 910b and 910_A3
-            self.dispatch_tp_world_size = 0
-            self.dispatch_shared_expert_num = 0
-            self.max_bs = 256 * self.ep_size
+                self.depend = ops.Depend()
 
         # pure tp mode
         elif moe_config.moe_parallel_config.ep_size == 1 and \
@@ -263,16 +267,17 @@ class FusedExperts(nn.Cell):
         topk_weights = topk_weights.astype(hidden_states.dtype)
         topk_ids = topk_ids.astype(ms.int32)
 
-        # return self._ep_with_dispatch_combine(
-        #     hidden_states,
-        #     w1,
-        #     w2,
-        #     topk_ids,
-        #     topk_weights,
-        #     activation,
-        #     global_num_experts,
-        #     apply_router_weight_on_input
-        # )
+        if self.use_dispatch_kernels:
+            return self._ep_with_dispatch_combine(
+                hidden_states,
+                w1,
+                w2,
+                topk_ids,
+                topk_weights,
+                activation,
+                global_num_experts,
+                apply_router_weight_on_input
+            )
 
         return self._ep_with_all_to_all_v(
             hidden_states,

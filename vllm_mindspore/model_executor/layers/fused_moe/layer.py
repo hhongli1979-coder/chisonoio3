@@ -15,6 +15,7 @@ from vllm.distributed import (get_dp_group, get_ep_group,
 from vllm.logger import init_logger
 from vllm.model_executor.layers.quantization.base_config import QuantizationConfig
 from vllm.model_executor.utils import set_weight_attrs
+from vllm.forward_context import get_forward_context
 # from vllm.model_executor.layers.fused_moe.layer import FusedMoEParallelConfig
 
 from vllm.model_executor.layers.fused_moe.layer import (determine_expert_map,
@@ -46,6 +47,15 @@ class FusedMoEParallelConfig:
     ep_rank: int
 
     use_ep: bool  # whether to use EP or not
+
+    @property
+    def use_all2all_kernels(self):
+        return self.dp_size > 1 and self.use_ep
+
+    @property
+    def use_dispatch_kernels(self):
+        return (self.use_all2all_kernels
+                and envs.VLLM_ALL2ALL_BACKEND == 'dispatch')
 
     @staticmethod
     def make(tp_size_: int, dp_size_: int,
@@ -203,6 +213,9 @@ class MoEConfig:
     def use_ep(self):
         return self.moe_parallel_config.use_ep
 
+    @property
+    def use_dispatch_kernels(self):
+        return self.moe_parallel_config.use_dispatch_kernels
 
 class FusedMoEMethodBase(QuantizeMethodBase):
 
@@ -535,6 +548,10 @@ class FusedMoE(nn.Cell):
     def use_ep(self):
         return self.moe_parallel_config.use_ep
 
+    @property
+    def use_dispatch_kernels(self):
+        return self.moe_parallel_config.use_dispatch_kernels
+
     def _load_w13(self, param: Parameter, shard_dim: int,
                   shard_id: str, loaded_weight: Tensor, expert_id: int,
                   tp_rank: int, load_full: bool = False):
@@ -788,6 +805,11 @@ class FusedMoE(nn.Cell):
                   dp_unpad_index,
                   dp_pad_index_with_offset,
                   dp_unpad_index_total_with_offset):
+        if self.use_dispatch_kernels:
+            return self.forward_impl_chunked(hidden_states, router_logits, dp_pad_index,
+                                             dp_unpad_index, dp_pad_index_with_offset,
+                                             dp_unpad_index_total_with_offset)
+
         return self.forward_impl(hidden_states, router_logits, dp_pad_index,
                                  dp_unpad_index, dp_pad_index_with_offset,
                                  dp_unpad_index_total_with_offset)
@@ -851,6 +873,58 @@ class FusedMoE(nn.Cell):
                 final_hidden_states)
 
         return final_hidden_states
+
+    def forward_impl_chunked(self, full_hidden_states: Tensor,
+                             full_router_logits: Tensor):
+
+        full_final_hidden_states = mint.empty_like(full_hidden_states)
+
+        def process_chunk(chunk_start, chunk_end, skip_result_store=False):
+            chunk_size = chunk_end - chunk_start
+            hidden_states = full_hidden_states[chunk_start:chunk_end, :]
+            router_logits = full_router_logits[chunk_start:chunk_end, :]
+
+            # Matrix multiply.
+            final_hidden_states = self.quant_method.apply(
+                layer=self,
+                x=hidden_states,
+                router_logits=router_logits,
+                top_k=self.top_k,
+                renormalize=self.renormalize,
+                use_grouped_topk=self.use_grouped_topk,
+                global_num_experts=self.global_num_experts,
+                expert_map=self.expert_map,
+                topk_group=self.topk_group,
+                num_expert_group=self.num_expert_group,
+                custom_routing_function=self.custom_routing_function,
+                scoring_func=self.scoring_func,
+                e_score_correction_bias=self.e_score_correction_bias,
+                activation=self.activation,
+                apply_router_weight_on_input=self.apply_router_weight_on_input,
+            )
+
+            if not skip_result_store:
+                full_final_hidden_states[chunk_start:chunk_end, :] = final_hidden_states
+
+        ctx = get_forward_context()
+        max_tokens_across_dp = ctx.dp_metadata.max_tokens_across_dp_cpu
+        moe_dp_chunk_size_per_rank = self.moe_config.max_num_tokens
+
+        num_tokens = full_hidden_states.size(0)
+        for chunk_start_ in range(0, max_tokens_across_dp,
+                                  moe_dp_chunk_size_per_rank):
+            chunk_start = chunk_start_
+            chunk_end = min(chunk_start + moe_dp_chunk_size_per_rank,
+                            max_tokens_across_dp)
+            # clamp start and end
+            chunk_start = min(chunk_start, num_tokens - 1)
+            chunk_end = min(chunk_end, num_tokens)
+
+            process_chunk(chunk_start,
+                          chunk_end,
+                          skip_result_store=chunk_start_ >= num_tokens)
+
+        return full_final_hidden_states
 
     @classmethod
     def make_expert_params_mapping(
