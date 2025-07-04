@@ -135,6 +135,7 @@ class FusedExperts(nn.Cell):
 
             self.depend = ops.Depend()
 
+            # some configuration for dispatch and combine
             self.dispatch = MoeDistributeDispatch() # only support in 910b and 910_A3
             self.combine = MoeDistributeCombine()   # only support in 910b and 910_A3
             self.dispatch_tp_world_size = 0
@@ -191,9 +192,9 @@ class FusedExperts(nn.Cell):
         return self.group_matmul_ops([hidden_states], [weight],
                                 None, None, None, None, None, None,
                                 group_list, split_item=3, group_type=0, group_list_type=1)[0]
-    
+
     def _ffn(self, hidden_state, w1, w2, group_list, activation):
-        gate_hidden_out = self._group_matmul(hidden_state, mint.transpose(w1, -1, -2), hidden_state)
+        gate_hidden_out = self._group_matmul(hidden_state, mint.transpose(w1, -1, -2), group_list)
         gate, hidden = mint.split(gate_hidden_out,
                                 (w1.shape[1] // 2, w1.shape[1] // 2), -1)
         gate = self._gate_activation(gate, activation)
@@ -201,6 +202,54 @@ class FusedExperts(nn.Cell):
         expert_output = self._group_matmul(hidden, mint.transpose(w2, -1, -2), group_list)
         expert_output = mint.nan_to_num(expert_output, 0, 0, 0)
         return expert_output
+
+    def run_tp_moe(self,
+                    hidden_states,
+                    w1,
+                    w2,
+                    topk_ids,
+                    topk_weights,
+                    activation,
+                    global_num_experts,
+                    apply_router_weight_on_input):
+        topk_weights = topk_weights.astype(hidden_states.dtype)
+        topk_ids = topk_ids.astype(ms.int32)
+
+        sorted_input_tensor, unsort_map, group_list, _ = \
+            self.moe_init_routing_op(
+                hidden_states,
+                topk_ids,
+                active_num=0,
+                expert_capacity=0,
+                expert_num=global_num_experts,
+                drop_pad_mode=0,
+                expert_tokens_count_or_cumsum_flag=2,
+                expert_tokens_before_capacity_flag=True)
+
+        group_list = group_list.astype(ms.int64)
+
+        expert_output = self._ffn(sorted_input_tensor, w1, w2, group_list, activation)
+
+        moe_output = self.moe_token_unpermute(permuted_tokens=expert_output,
+                                        sorted_indices=unsort_map,
+                                        probs=topk_weights,
+                                        padded_mode=False,
+                                        restore_shape=None)
+        return moe_output
+
+
+    def run_tp_ep_moe(
+                    self,
+                    hidden_states,
+                    w1,
+                    w2,
+                    group_list,
+                    group_logits,
+                    activation,
+                    global_num_experts,
+                    apply_router_weight_on_input):
+        raise NotImplementedError(
+            "TP + EP MoE is not implemented yet. Please use pure TP or pure EP MoE instead.")
 
     def run_ep_moe(self,
                     hidden_states,
@@ -211,8 +260,10 @@ class FusedExperts(nn.Cell):
                     activation,
                     global_num_experts,
                     apply_router_weight_on_input):
-        
-        # return self._moe_with_dispatch_combine(
+        topk_weights = topk_weights.astype(hidden_states.dtype)
+        topk_ids = topk_ids.astype(ms.int32)
+
+        # return self._ep_with_dispatch_combine(
         #     hidden_states,
         #     w1,
         #     w2,
@@ -223,8 +274,25 @@ class FusedExperts(nn.Cell):
         #     apply_router_weight_on_input
         # )
 
-        topk_weights = topk_weights.astype(hidden_states.dtype)
-        topk_ids = topk_ids.astype(ms.int32)
+        return self._ep_with_all_to_all_v(
+            hidden_states,
+            w1,
+            w2,
+            topk_ids,
+            topk_weights,
+            activation,
+            global_num_experts,
+            apply_router_weight_on_input)
+
+    def _ep_with_all_to_all_v(self,
+            hidden_states,
+            w1,
+            w2,
+            topk_ids,
+            topk_weights,
+            activation,
+            global_num_experts,
+            apply_router_weight_on_input):
 
         sorted_input_tensor, unsort_map, group_list, _ = \
             self.moe_init_routing_op(
@@ -302,56 +370,7 @@ class FusedExperts(nn.Cell):
         moe_output = self.all_reduce_across_tp(moe_output)
         return moe_output
 
-    def run_tp_moe(self,
-                    hidden_states,
-                    w1,
-                    w2,
-                    topk_ids,
-                    topk_weights,
-                    activation,
-                    global_num_experts,
-                    apply_router_weight_on_input):
-        topk_weights = topk_weights.astype(hidden_states.dtype)
-        topk_ids = topk_ids.astype(ms.int32)
-
-        sorted_input_tensor, unsort_map, group_list, _ = \
-            self.moe_init_routing_op(
-                hidden_states,
-                topk_ids,
-                active_num=0,
-                expert_capacity=0,
-                expert_num=global_num_experts,
-                drop_pad_mode=0,
-                expert_tokens_count_or_cumsum_flag=2,
-                expert_tokens_before_capacity_flag=True)
-
-        group_list = group_list.astype(ms.int64)
-
-        expert_output = self._ffn(sorted_input_tensor, w1, w2, group_list, activation)
-
-        moe_output = self.moe_token_unpermute(permuted_tokens=expert_output,
-                                        sorted_indices=unsort_map,
-                                        probs=topk_weights,
-                                        padded_mode=False,
-                                        restore_shape=None)
-        return moe_output
-
-
-    def run_tp_ep_moe(
-                    self,
-                    hidden_states,
-                    w1,
-                    w2,
-                    group_list,
-                    group_logits,
-                    activation,
-                    global_num_experts,
-                    apply_router_weight_on_input):
-        raise NotImplementedError(
-            "TP + EP MoE is not implemented yet. Please use pure TP or pure EP MoE instead.")
-
-
-    def _moe_with_dispatch_combine(self, hidden_states, w1, w2, topk_ids, topk_weights,
+    def _ep_with_dispatch_combine(self, hidden_states, w1, w2, topk_ids, topk_weights,
                                   activation, global_num_experts,
                                   apply_router_weight_on_input):
         """fused ops, moe feed forward with dispatch and combine."""
