@@ -24,6 +24,8 @@ import mindspore as ms
 import torch
 from mindspore import Parameter, Tensor
 from tqdm.auto import tqdm
+from vllm_mindspore.utils import atlas_inference
+import numpy as np
 
 
 def safetensors_weights_iterator(
@@ -43,8 +45,10 @@ def safetensors_weights_iterator(
     ):
         with safe_open(st_file, framework="np") as f:
             for name in f.keys():  # noqa: SIM118
-                param = f.get_tensor(name)
-                yield name, ms.tensor(param)
+                x = f.get_tensor(name)
+                x = x.astype(np.float16) \
+                    if (str(x.dtype) == 'bfloat16' and atlas_inference()) else x
+                yield name, ms.tensor(x)
 
 
 def default_weight_loader(param: Parameter, loaded_weight: Tensor) -> None:

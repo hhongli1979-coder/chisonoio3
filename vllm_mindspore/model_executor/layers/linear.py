@@ -586,6 +586,7 @@ class RowParallelLinear(LinearBase):
 
     def weight_loader(self, param, loaded_weight):
         tp_rank = get_tensor_model_parallel_rank()
+        param_data = param.data
         input_dim = getattr(param, "input_dim", None)
         is_sharded_weight = getattr(param, "is_sharded_weight", False)
         is_sharded_weight = is_sharded_weight
@@ -597,4 +598,5 @@ class RowParallelLinear(LinearBase):
         if len(loaded_weight.shape) == 0:
             loaded_weight = loaded_weight.reshape(1)
         assert param.shape == loaded_weight.shape
-        param.set_data(loaded_weight.contiguous())
+        param_data.copy_(loaded_weight)
+        # self.weight[:, start_idx : start_idx + shard_size] = loaded_weight
