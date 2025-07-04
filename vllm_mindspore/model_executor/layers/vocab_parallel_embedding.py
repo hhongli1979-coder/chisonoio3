@@ -18,7 +18,7 @@
 from dataclasses import dataclass
 from typing import List, Optional, Sequence, Tuple
 
-from mindspore import Parameter, Tensor, mint, nn, ops
+from mindspore import Parameter, Tensor, mint, nn, ops, jit
 from mindspore.common.dtype import typing
 from vllm.config import get_current_vllm_config
 from vllm.distributed import (divide, get_tensor_model_parallel_rank,
@@ -56,6 +56,7 @@ class UnquantizedEmbeddingMethod(QuantizeMethodBase):
         self.gather = ops.Gather()
         self.bias_add = ops.Add()
 
+    # @jit
     def apply(self,
               layer: nn.Cell,
               x: Tensor,
