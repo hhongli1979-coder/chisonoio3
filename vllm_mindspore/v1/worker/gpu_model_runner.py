@@ -41,8 +41,9 @@ from vllm_mindspore.model_executor.layers.rotary_embedding import (
     InferMRotaryEmbedding as MRotaryEmbedding)
 from vllm_mindspore.model_executor.models.utils import is_use_ringmla
 from vllm_mindspore.utils import (create_kv_cache, get_dtype_size,
-                                  get_valid_dtype, is_310p)
+                                  get_valid_dtype, is_310p, FORMAT_TYPE)
 from vllm_mindspore.v1.kv_cache_interface import MLAQuantFullAttentionSpec
+
 
 logger = init_logger(__name__)
 
@@ -443,6 +444,9 @@ def _reshape_kv_cache_tensors(
                 kv_cache_shape = self.attn_backends[i].get_kv_cache_shape(
                     num_blocks, kv_cache_spec.block_size,
                     kv_cache_spec.num_kv_heads, kv_cache_spec.head_size)
+                if atlas_inference():
+                    *dims, second_last, last = kv_cache_shape
+                    kv_cache_shape = (*dims, second_last * last)
                 try:
                     kv_cache_stride_order = self.attn_backends[
                         i].get_kv_cache_stride_order()
@@ -482,6 +486,14 @@ def _reshape_kv_cache_tensors(
                                                   (num_blocks, block_size, -1))
                         cache_block_nz = ops.auto_generate.format_cast(
                             cache_block, 29)
+                        kv_cache_layer.append(cache_block_nz)
+                    elif atlas_inference():
+                        from mindspore.common.api import _pynative_executor
+                        cache_block_nz = ops.auto_generate.format_cast(cache_block, FORMAT_TYPE['nz'])
+                        _pynative_executor.sync()
+                        import gc
+                        del cache_block
+                        gc.collect()
                         kv_cache_layer.append(cache_block_nz)
                     else:
                         kv_cache_layer.append(cache_block)

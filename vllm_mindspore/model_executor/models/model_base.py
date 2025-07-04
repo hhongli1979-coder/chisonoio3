@@ -36,7 +36,7 @@ from vllm_mindspore.model_executor.models.utils import is_use_ringmla
 from vllm_mindspore.model_executor.utils import set_model_context
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE, create_kv_cache
 from vllm_mindspore.v1.attention.backends.ms_attn import MsAttentionMetadata
-
+from vllm_mindspore.utils import atlas_inference, FORMAT_TYPE
 
 class AttentionWrapper:
 
@@ -47,12 +47,33 @@ class AttentionWrapper:
             vllm_config.parallel_config)
         head_size = vllm_config.model_config.get_head_size()
         num_block = 0
-        self.kv_shape = [num_block, block_size, num_kv_heads, head_size]
-        self.kv_cache = [
-            (create_kv_cache(self.kv_shape, vllm_config.model_config.dtype),
-             create_kv_cache(self.kv_shape, vllm_config.model_config.dtype))
-            for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
-        ]
+
+        if atlas_inference():
+            self.kv_shape = [num_block, block_size, num_kv_heads * head_size]
+            self.kv_cache = [
+                (
+                    ops.auto_generate.format_cast(
+                        ms.mint.zeros(
+                            self.kv_shape, dtype=vllm_config.model_config.dtype
+                        ),
+                        FORMAT_TYPE['nz'],
+                    ),
+                    ops.auto_generate.format_cast(
+                        ms.mint.zeros(
+                            self.kv_shape, dtype=vllm_config.model_config.dtype
+                        ),
+                        FORMAT_TYPE['nz'],
+                    ),
+                )
+                for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
+            ]
+        else:
+            self.kv_shape = [num_block, block_size, num_kv_heads, head_size]
+            self.kv_cache = [
+                (create_kv_cache(self.kv_shape, vllm_config.model_config.dtype),
+                create_kv_cache(self.kv_shape, vllm_config.model_config.dtype))
+                for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
+            ]
 
         self.attn_type = AttentionType.DECODER
 
@@ -74,7 +95,22 @@ class MLAAttentionWrapper(AttentionWrapper):
         if kv_cache_dtype is None:
             kv_cache_dtype = vllm_config.model_config.dtype
         self.dtype = kv_cache_dtype
-        if not self.use_ringmla:
+        self.use_mla_op = bool(
+            vllm_config.additional_config
+            and vllm_config.additional_config.get('use_mla_op') == 1)
+        if atlas_inference():
+            self.kv_cache = [
+                (
+                    ops.auto_generate.format_cast(
+                        ms.mint.zeros(
+                            self.kv_shape, dtype=vllm_config.model_config.dtype
+                        ),
+                        FORMAT_TYPE['nz'],
+                    ),
+                )
+                for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
+            ]
+        elif not self.use_mla_op or not self.use_ringmla:
             self.kv_cache = [
                 (
                     create_kv_cache(
@@ -445,7 +481,8 @@ class NativeModel(MsModelBase):
         block_size = self.cache_config.block_size
         num_kv_heads = self.model_config.get_num_kv_heads(self.parallel_config)
         head_size = self.model_config.get_head_size()
-        kv_cache_shape = (None, block_size, num_kv_heads, head_size)
+        kv_cache_shape = (None, block_size, num_kv_heads * head_size) if atlas_inference() \
+            else (None, block_size, num_kv_heads, head_size)
 
         kv_cache_dtype = (self.model_config.dtype
                           if self.cache_config.cache_dtype == "auto" else
