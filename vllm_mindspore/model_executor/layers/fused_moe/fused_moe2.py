@@ -5,7 +5,9 @@ from mindspore import Tensor, mint, ops, nn
 from mindspore.ops.auto_generate import (GroupedMatmulV4,
                                          FusedAddTopKDiv,
                                          MoeInitRoutingV2,
-                                         MoeTokenUnpermute)
+                                         MoeTokenUnpermute,
+                                         MoeDistributeDispatch,
+                                         MoeDistributeCombine)
 import mindspore as ms
 from vllm.distributed.parallel_state import (get_ep_group, get_tp_group, get_tensor_model_parallel_rank,
                                              get_tensor_model_parallel_world_size)
@@ -89,6 +91,7 @@ class FusedExperts(nn.Cell):
             ep_size = moe_config.moe_parallel_config.ep_size
             self.ep_size = ep_size
             self.ep_group = get_ep_group().device_group._name
+            self.ep_rank = get_ep_group().rank_in_group
 
             # some configuration for experts
             self.hidden_size = moe_config.hidden_dim
@@ -96,6 +99,7 @@ class FusedExperts(nn.Cell):
 
             # some configuration for alltoall communication
             experts_num = moe_config.num_experts
+            self.expert_num = experts_num
             experts_num_map = [(experts_num // ep_size)
                                for _ in range(ep_size - 1)]
             experts_num_map.append(experts_num - ((experts_num // ep_size) * (ep_size - 1)))
@@ -131,6 +135,12 @@ class FusedExperts(nn.Cell):
 
             self.depend = ops.Depend()
 
+            self.dispatch = MoeDistributeDispatch() # only support in 910b and 910_A3
+            self.combine = MoeDistributeCombine()   # only support in 910b and 910_A3
+            self.dispatch_tp_world_size = 0
+            self.dispatch_shared_expert_num = 0
+            self.max_bs = 256 * self.ep_size
+
         # pure tp mode
         elif moe_config.moe_parallel_config.ep_size == 1 and \
            moe_config.moe_parallel_config.tp_size >= 1:
@@ -151,18 +161,18 @@ class FusedExperts(nn.Cell):
                   expert_map: Optional[Tensor] = None) -> Tensor:
 
         if self.pure_tp:
-            hidden_states = self._run_tp_moe(hidden_states, w1, w2, topk_ids, topk_weights,
+            hidden_states = self.run_tp_moe(hidden_states, w1, w2, topk_ids, topk_weights,
                                         activation, global_num_experts,
                                         apply_router_weight_on_input)
             # ep_size > 1 : pure ep or tp + ep
         elif self.pure_ep:
                 # pure ep
-            hidden_states = self._run_ep_moe(hidden_states, w1, w2, topk_ids, topk_weights,
+            hidden_states = self.run_ep_moe(hidden_states, w1, w2, topk_ids, topk_weights,
                                         activation, global_num_experts,
                                         apply_router_weight_on_input)
             # tp_size > 1 : tp + ep
         else:
-            hidden_states = self._run_tp_ep_moe(hidden_states, w1, w2, topk_ids, topk_weights,
+            hidden_states = self.run_tp_ep_moe(hidden_states, w1, w2, topk_ids, topk_weights,
                                     activation, global_num_experts,
                                     apply_router_weight_on_input)
 
@@ -181,8 +191,18 @@ class FusedExperts(nn.Cell):
         return self.group_matmul_ops([hidden_states], [weight],
                                 None, None, None, None, None, None,
                                 group_list, split_item=3, group_type=0, group_list_type=1)[0]
+    
+    def _ffn(self, hidden_state, w1, w2, group_list, activation):
+        gate_hidden_out = self._group_matmul(hidden_state, mint.transpose(w1, -1, -2), hidden_state)
+        gate, hidden = mint.split(gate_hidden_out,
+                                (w1.shape[1] // 2, w1.shape[1] // 2), -1)
+        gate = self._gate_activation(gate, activation)
+        hidden = mint.mul(hidden, gate)
+        expert_output = self._group_matmul(hidden, mint.transpose(w2, -1, -2), group_list)
+        expert_output = mint.nan_to_num(expert_output, 0, 0, 0)
+        return expert_output
 
-    def _run_ep_moe(self,
+    def run_ep_moe(self,
                     hidden_states,
                     w1,
                     w2,
@@ -191,6 +211,18 @@ class FusedExperts(nn.Cell):
                     activation,
                     global_num_experts,
                     apply_router_weight_on_input):
+        
+        # return self._moe_with_dispatch_combine(
+        #     hidden_states,
+        #     w1,
+        #     w2,
+        #     topk_ids,
+        #     topk_weights,
+        #     activation,
+        #     global_num_experts,
+        #     apply_router_weight_on_input
+        # )
+
         topk_weights = topk_weights.astype(hidden_states.dtype)
         topk_ids = topk_ids.astype(ms.int32)
 
@@ -244,13 +276,7 @@ class FusedExperts(nn.Cell):
             local_input_tensor = local_input_tensor.reshape(-1, self.hidden_size)
             local_input_tensor = mint.index_select(local_input_tensor, 0, resort_index)
 
-            gate_hidden_out = self._group_matmul(local_input_tensor, mint.transpose(w1, -1, -2), local_group_list)
-            gate, hidden = mint.split(gate_hidden_out,
-                                    (w1.shape[1] // 2, w1.shape[1] // 2), -1)
-            gate = self._gate_activation(gate, activation)
-            hidden = mint.mul(hidden, gate)
-            expert_output = self._group_matmul(hidden, mint.transpose(w2, -1, -2), local_group_list)
-            expert_output = mint.nan_to_num(expert_output, 0, 0, 0)
+            expert_output = self.ffn(local_input_tensor, w1, w2, local_group_list, activation)
 
             expert_output = mint.index_select(expert_output, 0, unresort_index)
         else:
@@ -276,7 +302,7 @@ class FusedExperts(nn.Cell):
         moe_output = self.all_reduce_across_tp(moe_output)
         return moe_output
 
-    def _run_tp_moe(self,
+    def run_tp_moe(self,
                     hidden_states,
                     w1,
                     w2,
@@ -301,13 +327,8 @@ class FusedExperts(nn.Cell):
 
         group_list = group_list.astype(ms.int64)
 
-        gate_hidden_out = self._group_matmul(sorted_input_tensor, mint.transpose(w1, -1, -2), group_list)
-        gate, hidden = mint.split(gate_hidden_out,
-                                (w1.shape[1] // 2, w1.shape[1] // 2), -1)
-        gate = self._gate_activation(gate, activation)
-        hidden = mint.mul(hidden, gate)
-        expert_output = self._group_matmul(hidden, mint.transpose(w2, -1, -2), group_list)
-        expert_output = mint.nan_to_num(expert_output, 0, 0, 0)
+        expert_output = self._ffn(sorted_input_tensor, w1, w2, group_list, activation)
+
         moe_output = self.moe_token_unpermute(permuted_tokens=expert_output,
                                         sorted_indices=unsort_map,
                                         probs=topk_weights,
@@ -316,7 +337,7 @@ class FusedExperts(nn.Cell):
         return moe_output
 
 
-    def _run_tp_ep_moe(
+    def run_tp_ep_moe(
                     self,
                     hidden_states,
                     w1,
@@ -328,3 +349,42 @@ class FusedExperts(nn.Cell):
                     apply_router_weight_on_input):
         raise NotImplementedError(
             "TP + EP MoE is not implemented yet. Please use pure TP or pure EP MoE instead.")
+
+
+    def _moe_with_dispatch_combine(self, hidden_states, w1, w2, topk_ids, topk_weights,
+                                  activation, global_num_experts,
+                                  apply_router_weight_on_input):
+        """fused ops, moe feed forward with dispatch and combine."""
+        # Dispatch
+        expand_x, _, expand_idx, expert_token_nums, ep_recv_counts, tp_recv_counts, _ = self.dispatch(
+            x=hidden_states,
+            expert_ids=topk_ids,
+            ep_world_size=self.ep_size,
+            ep_rank_id=self.ep_rank,
+            moe_expert_num=global_num_experts,
+            group_ep=self.ep_group,
+            tp_world_size=self.tp_world_size,
+            shared_expert_num=self.dispatch_shared_expert_num,
+            global_bs=self.max_bs,
+            expert_token_nums_type=1)
+
+        # GroupMamtul
+        ffn_res = self._ffn(expand_x, w1, w2, expert_token_nums, activation)
+
+        # Combine
+        moe_output = self.combine(
+            expand_x=ffn_res,
+            expert_ids=topk_ids,
+            expand_idx=expand_idx,
+            ep_send_counts=ep_recv_counts,
+            expert_scales=topk_weights,
+            ep_world_size=self.ep_size,
+            ep_rank_id=self.ep_rank,
+            moe_expert_num=global_num_experts,
+            tp_send_counts=tp_recv_counts,
+            group_ep=self.ep_group,
+            tp_world_size=self.dispatch_tp_world_size,
+            shared_expert_num=self.dispatch_shared_expert_num,
+            global_bs=self.max_bs)
+
+        return moe_output
