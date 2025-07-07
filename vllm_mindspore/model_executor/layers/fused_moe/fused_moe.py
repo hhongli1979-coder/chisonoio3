@@ -346,7 +346,7 @@ class FusedExperts(nn.Cell):
             local_input_tensor = local_input_tensor.reshape(-1, self.hidden_size)
             local_input_tensor = mint.index_select(local_input_tensor, 0, resort_index)
 
-            expert_output = self.ffn(local_input_tensor, w1, w2, local_group_list, activation)
+            expert_output = self._ffn(local_input_tensor, w1, w2, local_group_list, activation)
 
             expert_output = mint.index_select(expert_output, 0, unresort_index)
         else:
