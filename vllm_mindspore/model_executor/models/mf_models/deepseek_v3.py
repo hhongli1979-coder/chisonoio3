@@ -166,11 +166,14 @@ class DeepseekV3ForCausalLM(MfModelBase):
 
     def get_kvcache(self):
         key_cache = []
+        rope_cache = []
         forward_context = get_forward_context()
         for i in range(self.mf_model_config.num_layers):
             k_cache = self.kv_caches[i].kv_cache[forward_context.virtual_engine][0]
+            r_cache = self.kv_caches[i].kv_cache[forward_context.virtual_engine][1]
             key_cache.append(k_cache)
-        return mutable(key_cache), None
+            rope_cache.append(r_cache)
+        return mutable(key_cache), mutable(rope_cache)
 
     def load_weights(self, weights: Iterable[Tuple[str, Tensor]]) -> Set[str]:
         if self.mf_config.load_ckpt_format == "ckpt":
