@@ -24,10 +24,12 @@ from vllm.model_executor.layers.fused_moe.layer import (determine_expert_map,
                                                          )
 
 
+# from vllm_mindspore.model_executor.layers.fused_moe.fused_moe import (fused_topk,
+#                                                                       grouped_topk,
+#                                                                       fused_experts)
 from vllm_mindspore.model_executor.layers.fused_moe.fused_moe import (fused_topk,
-                                                                      grouped_topk,
-                                                                      fused_experts)
-from vllm_mindspore.model_executor.layers.fused_moe.fused_moe2 import FusedExperts
+                                                                       grouped_topk,
+                                                                       FusedExperts)
 from vllm_mindspore.model_executor.layers.quantization.base_config import QuantizeMethodBase
 from vllm_mindspore.distributed.communication_op import ReduceFromModelParallelRegion
 
