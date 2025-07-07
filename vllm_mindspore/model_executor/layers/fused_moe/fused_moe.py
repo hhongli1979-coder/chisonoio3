@@ -196,12 +196,14 @@ class FusedExperts(nn.Cell):
                                 group_list, split_item=3, group_type=0, group_list_type=1)[0]
 
     def _ffn(self, hidden_state, w1, w2, group_list, activation):
-        gate_hidden_out = self._group_matmul(hidden_state, mint.transpose(w1, -1, -2), group_list)
+        # gate_hidden_out = self._group_matmul(hidden_state, mint.transpose(w1, -1, -2), group_list)
+        gate_hidden_out = self._group_matmul(hidden_state, w1, group_list)
         gate, hidden = mint.split(gate_hidden_out,
                                 (w1.shape[1] // 2, w1.shape[1] // 2), -1)
         gate = self._gate_activation(gate, activation)
         hidden = mint.mul(hidden, gate)
-        expert_output = self._group_matmul(hidden, mint.transpose(w2, -1, -2), group_list)
+        # expert_output = self._group_matmul(hidden, mint.transpose(w2, -1, -2), group_list)
+        expert_output = self._group_matmul(hidden, w2, group_list)
         expert_output = mint.nan_to_num(expert_output, 0, 0, 0)
         return expert_output
 

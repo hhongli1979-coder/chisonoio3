@@ -261,24 +261,38 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase, nn.Cell):
                        hidden_size: int, intermediate_size_per_partition: int,
                        params_dtype, **extra_weight_attrs):
         # Fused gate_up_proj (column parallel)
+        # w13_weight = Parameter(mint.empty(
+        #     num_experts,
+        #     2 * intermediate_size_per_partition,
+        #     hidden_size,
+        #     dtype=params_dtype),
+        #                                 requires_grad=False)
         w13_weight = Parameter(mint.empty(
             num_experts,
-            2 * intermediate_size_per_partition,
             hidden_size,
+            2 * intermediate_size_per_partition,
             dtype=params_dtype),
                                         requires_grad=False)
         layer.insert_param_to_cell("w13_weight", w13_weight)
         set_weight_attrs(w13_weight, extra_weight_attrs)
+        set_weight_attrs(w13_weight, {"is_transposed": True})
 
         # down_proj (row parallel)
+        # w2_weight = Parameter(mint.empty(
+        #     num_experts,
+        #     hidden_size,
+        #     intermediate_size_per_partition,
+        #     dtype=params_dtype),
+        #                                requires_grad=False)
         w2_weight = Parameter(mint.empty(
             num_experts,
-            hidden_size,
             intermediate_size_per_partition,
+            hidden_size,
             dtype=params_dtype),
                                        requires_grad=False)
         layer.insert_param_to_cell("w2_weight", w2_weight)
         set_weight_attrs(w2_weight, extra_weight_attrs)
+        set_weight_attrs(w2_weight, {"is_transposed": True})
 
     def apply(
         self,
