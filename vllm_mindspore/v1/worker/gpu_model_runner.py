@@ -21,9 +21,10 @@ from typing import Dict, Tuple, List
 import numpy as np
 import torch
 
-from mindspore import mutable
+from mindspore import mutable, ops
+import mindspore as ms
 from vllm_mindspore.v1.attention.backends.ms_attn import MsAttentionMetadata
-from vllm_mindspore.utils import get_valid_dtype
+from vllm_mindspore.utils import get_valid_dtype, atlas_inference
 from vllm_mindspore.model_executor.layers.rotary_embedding import InferMRotaryEmbedding as MRotaryEmbedding  # type: ignore[attr-defined]
 
 from vllm.v1.outputs import ModelRunnerOutput
@@ -175,8 +176,17 @@ def _prepare_inputs(
 
 
 def create_block(shape, dtype, name=None, device=None):
-    from mindspore import mint
-    blocks = mint.empty(shape, dtype=dtype, device=device)
+    from mindspore.mint import empty as empty_tensor
+    from mindspore.common.api import _pynative_executor
+    blocks = empty_tensor(*shape, dtype=dtype, device=device)
+    if device == "Ascend" and atlas_inference():
+        blocks_nz = ops.auto_generate.format_cast(blocks, 29)
+        _pynative_executor.sync()
+        import gc
+        del blocks
+        gc.collect()
+        ms.hal.empty_cache()
+        return blocks_nz
     return blocks
 
 
@@ -210,8 +220,11 @@ def initialize_kv_cache(self, kv_cache_config) -> None:
             assert num_blocks >= kv_cache_config.num_blocks
             if isinstance(kv_cache_spec, FullAttentionSpec):
                 kv_cache_shape = self.attn_backend.get_kv_cache_shape(
-                    num_blocks, kv_cache_spec.block_size,
-                    kv_cache_spec.num_kv_heads, kv_cache_spec.head_size)
+                    num_blocks, kv_cache_spec.block_size, kv_cache_spec.num_kv_heads,
+                    kv_cache_spec.head_size)
+                if atlas_inference():
+                    *dims, second_last, last = kv_cache_shape
+                    kv_cache_shape = (*dims, second_last * last)
                 dtype = kv_cache_spec.dtype
                 dtype = get_valid_dtype(dtype)
                 current_cache = []
