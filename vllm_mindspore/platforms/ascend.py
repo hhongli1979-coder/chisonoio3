@@ -137,7 +137,6 @@ class AscendPlatform(Platform):
         """Get device specific communicator class for distributed communication."""
         if envs.VLLM_USE_V1:
             return "vllm.distributed.device_communicators.cuda_communicator.CudaCommunicator"
-            # return "vllm_mindspore.distributed.device_communicators.npu_communicator.NPUCommunicator"
         return "vllm.distributed.device_communicators.base_device_communicator.DeviceCommunicatorBase"
 
     @classmethod
