@@ -1,0 +1,101 @@
+idiff --git a/vllm/distributed/parallel_state.py b/vllm/distributed/parallel_state.py
+index fa493fe..a849904 100644
+--- a/vllm/distributed/parallel_state.py
++++ b/vllm/distributed/parallel_state.py
+@@ -703,6 +703,21 @@ class GroupCoordinator:
+             self.mq_broadcaster = None
+ 
+ 
++    def dispatch(
++            self, hidden_states: torch.Tensor,
++            router_logits: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
++        if self.device_communicator is not None:
++            return self.device_communicator.dispatch(hidden_states,
++                                                     router_logits)
++        else:
++            return hidden_states, router_logits
++
++    def combine(self, hidden_states) -> torch.Tensor:
++        if self.device_communicator is not None:
++            return self.device_communicator.combine(hidden_states)
++        else:
++            return hidden_states
++
+ _WORLD: Optional[GroupCoordinator] = None
+ 
+ 
+@@ -761,6 +776,14 @@ def get_dp_group() -> GroupCoordinator:
+     return _DP
+ 
+ 
++_EP: Optional[GroupCoordinator] = None
++
++
++def get_ep_group() -> GroupCoordinator:
++    assert _EP is not None, ("expert parallel group is not initialized")
++    return _EP
++
++
+ def get_pp_group() -> GroupCoordinator:
+     assert _PP is not None, (
+         "pipeline model parallel group is not initialized")
+@@ -954,10 +977,23 @@ def initialize_model_parallel(
+                                     backend,
+                                     group_name="dp")
+ 
++
++    global _EP
++    assert _EP is None, ("expert parallel group is already initialized")
++    group_ranks = all_ranks.transpose(1, 2).reshape(
++        -1, data_parallel_size * tensor_model_parallel_size).unbind(0)
++    group_ranks = [x.tolist() for x in group_ranks]
++    _EP = init_model_parallel_group(group_ranks,
++                                    get_world_group().local_rank,
++                                    backend,
++                                    group_name="ep")
++
++
+     logger.info(
+         "rank %s in world size %s is assigned as "
+-        "DP rank %s, PP rank %s, TP rank %s", rank, world_size,
+-        _DP.rank_in_group, _PP.rank_in_group, _TP.rank_in_group)
++        "DP rank %s, PP rank %s, TP rank %s, EP rank %s", rank, world_size,
++        _DP.rank_in_group, _PP.rank_in_group, _TP.rank_in_group,
++        _EP.rank_in_group)
+ 
+ 
+ def ensure_kv_transfer_initialized(vllm_config: "VllmConfig") -> None:
+@@ -1068,6 +1104,10 @@ def destroy_model_parallel():
+         _DP.destroy()
+     _DP = None
+ 
++    global _EP
++    if _EP:
++        _EP.destroy()
++    _EP = None
+ 
+ def destroy_distributed_environment():
+     global _WORLD
+diff --git a/vllm/envs.py b/vllm/envs.py
+index 6067f5b..9d9e4ff 100644
+--- a/vllm/envs.py
++++ b/vllm/envs.py
+@@ -106,6 +106,7 @@ if TYPE_CHECKING:
+     VLLM_TPU_DISABLE_TOPK_TOPP_OPTIMIZATION: bool = False
+     VLLM_TPU_BUCKET_PADDING_GAP: int = 0
+     VLLM_USE_DEEP_GEMM: bool = False
++    VLLM_MODE_DP_CHUNK_SIZE: int = 256
+ 
+ 
+ def get_default_cache_root():
+@@ -142,6 +143,10 @@ environment_variables: dict[str, Callable[[], Any]] = {
+     "VLLM_TARGET_DEVICE":
+     lambda: os.getenv("VLLM_TARGET_DEVICE", "cuda"),
+ 
++    "VLLM_MOE_DP_CHUNK_SIZE":
++    lambda: int(os.getenv("VLLM_MOE_DP_CHUNK_SIZE", "256")),
++
++
+     # Maximum number of compilation jobs to run in parallel.
+     # By default this is the number of CPUs
+     "MAX_JOBS":

@@ -33,7 +33,11 @@ fi
 git clone https://github.com/vllm-project/vllm.git -b ${vllm_tag} --depth 1 ${vllm_source_dir}
 cd ${vllm_source_dir}
 
+echo "git apply ${script_dir}/dp_scale_out.patch"
 git apply "${script_dir}/dp_scale_out.patch"
+
+echo "git apply ${script_dir}/qwen3_moe.patch"
+git apply "${script_dir}/qwen3_moe.patch"
 
 export VLLM_TARGET_DEVICE=empty
 pip install .

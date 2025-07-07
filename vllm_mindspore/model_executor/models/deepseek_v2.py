@@ -22,7 +22,14 @@
 # limitations under the License.
 """Inference-only Qwen3MoE model compatible with HuggingFace weights."""
 from collections.abc import Iterable
+from typing import (TYPE_CHECKING, Dict, Iterable, List, Optional, Set, Tuple,
+                    Union)
 from typing import Any, Optional, Union, Dict, Tuple, List
+
+if TYPE_CHECKING:
+    from transformers import DeepseekV3Config
+else:
+    DeepseekV3Config = None
 
 import numpy as np
 import mindspore as ms
@@ -31,9 +38,9 @@ from mindspore import Tensor, nn, mutable
 from mindspore.common import dtype as mstype
 
 from transformers import PretrainedConfig
-from vllm.config import CacheConfig, VllmConfig
+from vllm.config import CacheConfig, VllmConfig, get_current_vllm_config
 from vllm.distributed import (get_pp_group, get_tensor_model_parallel_world_size,
-                              get_dp_group)
+                              get_dp_group, get_ep_group)
 from vllm.logger import init_logger
 from vllm.model_executor.layers.quantization import QuantizationConfig
 from vllm.model_executor.models.interfaces import SupportsPP
@@ -93,14 +100,16 @@ class DeepseekV2MLP(nn.Cell):
                              "Only silu is supported for now.")
         self.act_fn = SiluAndMul()
 
-    def construct(self, x, dp_pad_index, dp_unpad_index, dp_unpad_index_total_with_offset):
+    def construct(self, x, dp_pad_index, dp_unpad_index, dp_pad_index_with_offset,
+                  dp_unpad_index_total_with_offset):
+        # zhq: TODO
         gate_up, _ = self.gate_up_proj(x)
         x = self.act_fn(gate_up)
         x, _ = self.down_proj(x)
         return x
 
 
-class DeepseekV2MoE(Cell):
+class DeepseekV2MoE(nn.Cell):
     r"""
     This is an implementation of self-attention mechanism in DeepSeek-V3.
 
@@ -114,15 +123,19 @@ class DeepseekV2MoE(Cell):
         - **output** (Tensor): The output of this layer after mapping. The shape is `[batch, seq_length, hidden_size]`.
     """
 
-    def __init__(self, config):
+    def __init__(self, config, quant_config, prefix):
         super(DeepseekV2MoE, self).__init__()
+        self.config = config
+        self.quant_config = quant_config
+        self.prefix = prefix
+
         self.tp_size = get_tensor_model_parallel_world_size()
         self.routed_scaling_factor = config.routed_scaling_factor
 
         # zhq: ep_group needed
-        # self.ep_group = get_ep_group().device_group
-        # self.ep_rank = self.ep_group.rank()
-        # self.ep_size = self.ep_group.size()
+        self.ep_group = get_ep_group().device_group
+        self.ep_rank = self.ep_group.rank()
+        self.ep_size = self.ep_group.size()
 
         self.n_routed_experts: int = config.n_routed_experts
         self.n_shared_experts: int = config.n_shared_experts
@@ -140,12 +153,20 @@ class DeepseekV2MoE(Cell):
                                      bias=False,
                                      quant_config=None,
                                      prefix=f"{prefix}.gate")
+        self.gate.e_score_correction_bias = 0.1 # zhq: TODO
 
         # Load balancing settings. zhq: needed?
-        vllm_config = get_current_vllm_config()
-        parallel_config = vllm_config.parallel_config
-        self.enable_eplb = enable_eplb
+        logger.warning(
+            config
+        )
+        
+        parallel_config = get_current_vllm_config().parallel_config
+        parallel_config.num_redundant_experts = 0
 
+        logger.warning(
+            parallel_config
+        )
+        
         self.n_redundant_experts = parallel_config.num_redundant_experts
         self.n_logical_experts = self.n_routed_experts
         self.n_physical_experts = (self.n_logical_experts +
@@ -195,7 +216,12 @@ class DeepseekV2MoE(Cell):
         hidden_dim = hidden_states.shape[-1]
         hidden_states = hidden_states.view(-1, hidden_dim)
         if self.n_shared_experts is not None:
-            shared_output = self.shared_experts(hidden_states)
+            shared_output = self.shared_experts(hidden_states,
+                                                dp_pad_index,
+                                                dp_unpad_index,
+                                                dp_pad_index_with_offset,
+                                                dp_unpad_index_total_with_offset
+                                                )
         router_logits, _ = self.gate(hidden_states)
         final_hidden_states = self.experts(hidden_states=hidden_states,
                                            router_logits=router_logits,
@@ -224,54 +250,14 @@ class DeepseekV2FakedAttention(nn.Cell):
 
     def __init__(
         self,
-        config: PretrainedConfig,
-        hidden_size: int,
-        num_heads: int,
-        qk_nope_head_dim: int,
-        qk_rope_head_dim: int,
-        v_head_dim: int,
-        q_lora_rank: int,
-        kv_lora_rank: int,
-        rope_theta: float = 10000,
-        rope_scaling: Optional[dict[str, Any]] = None,
-        max_position_embeddings: int = 8192,
-        cache_config: Optional[CacheConfig] = None,
-        quant_config: Optional[QuantizationConfig] = None,
-        prefix: str = "",
+        **kwargs
     ) -> None:
         super().__init__()
-        self.hidden_size = hidden_size
-        self.qk_nope_head_dim = qk_nope_head_dim
-        self.qk_rope_head_dim = qk_rope_head_dim
-        self.qk_head_dim = qk_nope_head_dim + qk_rope_head_dim
-        self.v_head_dim = v_head_dim
-        self.q_lora_rank = q_lora_rank
-        self.kv_lora_rank = kv_lora_rank
-        self.num_heads = num_heads
-        tp_size = get_tensor_model_parallel_world_size()
-        assert num_heads % tp_size == 0
-        self.num_local_heads = num_heads // tp_size
-        self.scaling = self.qk_head_dim**-0.5
-        self.rope_theta = rope_theta
-        self.max_position_embeddings = max_position_embeddings
     
     def construct(
         self,
-        positions: Tensor,
-        hidden_states: Tensor,
-        key_cache: Tensor,
-        value_cache: Tensor,
-        is_prefill: bool,
-        slot_mapping: Tensor,
-        attn_mask: Tensor,
-        batch_valid_length: Tensor,
-        q_seq_lens: Tensor,
-        block_tables: Tensor,
-        residual: Optional[Tensor],
-        dp_pad_index: Optional[bool] = None,
-        dp_unpad_index: Optional[Tensor] = None,
-        dp_pad_index_with_offset: Optional[Tensor] = None,
-        dp_unpad_index_total_with_offset: Optional[Tensor] = None,
+        hidden_states,
+        residual
     ) -> Tensor:
         return hidden_states, residual
 
@@ -279,7 +265,7 @@ class DeepseekV2DecoderLayer(nn.Cell):
 
     def __init__(
         self,
-        config: PretrainedConfig,
+        config: DeepseekV3Config,
         cache_config: Optional[CacheConfig] = None,
         quant_config: Optional[QuantizationConfig] = None,
         prefix: str = "",
@@ -292,23 +278,7 @@ class DeepseekV2DecoderLayer(nn.Cell):
                                           8192)
         layer_idx = int(prefix.split(sep='.')[-1])
         self.layer_idx = layer_idx
-        self.self_attn = DeepseekV2FakedAttention(
-            config=config,
-            hidden_size=self.hidden_size,
-            num_heads=config.num_attention_heads,
-            qk_nope_head_dim=config.qk_nope_head_dim,
-            qk_rope_head_dim=config.qk_rope_head_dim,
-            v_head_dim=config.v_head_dim,
-            q_lora_rank=config.q_lora_rank
-            if hasattr(config, "q_lora_rank") else None,
-            kv_lora_rank=config.kv_lora_rank,
-            rope_theta=rope_theta,
-            rope_scaling=rope_scaling,
-            max_position_embeddings=max_position_embeddings,
-            cache_config=cache_config,
-            quant_config=quant_config,
-            prefix=f"{prefix}.self_attn",
-        )
+        self.self_attn = DeepseekV2FakedAttention()
 
         if (config.n_routed_experts is not None
                 and layer_idx >= config.first_k_dense_replace
@@ -317,7 +287,6 @@ class DeepseekV2DecoderLayer(nn.Cell):
                 config=config,
                 quant_config=quant_config,
                 prefix=f"{prefix}.mlp",
-                enable_eplb=enable_eplb,
             )
         else:
             self.mlp = DeepseekV2MLP(
@@ -360,10 +329,7 @@ class DeepseekV2DecoderLayer(nn.Cell):
         else:
             hidden_states, residual = self.input_layernorm(
                 hidden_states, residual)
-        hidden_states = self.self_attn(positions, hidden_states, key_cache,
-                                       value_cache, is_prefill, slot_mapping,
-                                       attn_mask, batch_valid_length,
-                                       q_seq_lens, block_tables)
+        hidden_states = self.self_attn(hidden_states, residual)
         # Fully Connected
         hidden_states, residual = self.post_attention_layernorm(
             hidden_states, residual)
@@ -394,14 +360,13 @@ class DeepseekV2Model(nn.Cell):
         self.start_layer, self.end_layer, self.layers = make_layers(
             config.num_hidden_layers,
             lambda prefix: DeepseekV2DecoderLayer(
-                config,
-                prefix,
-                model_config=model_config,
+                config=config,
                 cache_config=cache_config,
                 quant_config=quant_config,
-                enable_eplb=enable_eplb,
+                prefix=prefix,
             ),
-            prefix=f"{prefix}.layers")
+            prefix=f"{prefix}.layers",
+        )
         
         self.norm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps)
         self.make_empty_intermediate_tensors = (
@@ -432,9 +397,15 @@ class DeepseekV2Model(nn.Cell):
 
     ) -> Union[Tensor, IntermediateTensors]:
 
-        assert intermediate_tensors is not None
-        hidden_states = intermediate_tensors["hidden_states"]
-        residual = intermediate_tensors["residual"]
+        # assert intermediate_tensors is not None
+        # hidden_states = intermediate_tensors["hidden_states"]
+        # residual = intermediate_tensors["residual"]
+
+        if inputs_embeds is not None:
+            hidden_states = inputs_embeds
+        else:
+            hidden_states = self.get_input_embeddings(input_ids)
+        residual = None
 
         for i in range(self.start_layer, self.end_layer):
             layer = self.layers[i]
@@ -450,58 +421,6 @@ class DeepseekV2Model(nn.Cell):
 
         hidden_states, _ = self.norm(hidden_states, residual)
         return hidden_states
-
-class DeepseekV2ForCausalLM(NativeModel, SupportsPP):
-    packed_modules_mapping = {}
-    fall_back_to_pt_during_load = False
-
-    def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
-        super().__init__()
-        config = vllm_config.model_config.hf_config
-        quant_config = vllm_config.quant_config
-        self.config = config
-        self.quant_config = quant_config
-        self.model = DeepseekV2Model(vllm_config=vllm_config,
-                                     prefix=maybe_prefix(prefix, "model"))
-        self.lm_head = ParallelLMHead(config.vocab_size,
-                                      config.hidden_size,
-                                      quant_config=quant_config)
-        self.logits_processor = LogitsProcessor(config.vocab_size)
-        self.make_empty_intermediate_tensors = (
-            self.model.make_empty_intermediate_tensors)
-        self.expert_weights = []
-
-        self.sampler = get_sampler()
-
-        
-    
-    def get_input_embeddings(self, input_ids: Tensor) -> Tensor:
-        return self.model.get_input_embeddings(input_ids)
-
-    def forward(
-        self,
-        input_ids: Tensor,
-        positions: Tensor,
-        intermediate_tensors: Optional[IntermediateTensors] = None,
-        inputs_embeds: Optional[Tensor] = None,
-    ) -> Union[Tensor, IntermediateTensors]:
-        hidden_states = self.model(input_ids, positions, intermediate_tensors,
-                                   inputs_embeds)
-        return hidden_states
-
-    def sample(self, logits: Tensor,
-               sampling_metadata: SamplingMetadata) -> Optional[SamplerOutput]:
-        next_tokens = self.sampler(logits, sampling_metadata)
-        return next_tokens
-    
-    def compute_logits(
-        self,
-        hidden_states: Tensor,
-        sampling_metadata: SamplingMetadata,
-    ) -> Optional[Tensor]:
-        logits = self.logits_processor(self.lm_head, hidden_states,
-                                       sampling_metadata)
-        return logits
     
     def load_weights(self, weights: Iterable[Tuple[str, Tensor]],
                      params_dict: Dict[str, Parameter]):
@@ -611,6 +530,159 @@ class DeepseekV2ForCausalLM(NativeModel, SupportsPP):
                                             default_weight_loader)
                     weight_loader(param, loaded_weight)
             loaded_params.add(name)
+
+class DeepseekV2ForCausalLM(NativeModel, SupportsPP):
+    packed_modules_mapping = {}
+    fall_back_to_pt_during_load = False
+
+    def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
+        super().__init__(vllm_config=vllm_config, prefix=prefix)
+        config = vllm_config.model_config.hf_config
+        quant_config = vllm_config.quant_config
+        self.config = config
+        self.quant_config = quant_config
+        self.model = DeepseekV2Model(vllm_config=vllm_config,
+                                     prefix=maybe_prefix(prefix, "model"))
+        self.lm_head = ParallelLMHead(config.vocab_size,
+                                      config.hidden_size,
+                                      quant_config=quant_config)
+        self.logits_processor = LogitsProcessor(config.vocab_size)
+        self.make_empty_intermediate_tensors = (
+            self.model.make_empty_intermediate_tensors)
+        self.expert_weights = []
+
+        self.sampler = get_sampler()
+
+        self.common_preprocess(vllm_config, prefix)
+
+        self.dp_pad_input = False
+
+        self.enable_expert_parallel = False  # zhq: TODO
+        # if get_dp_group().world_size > 1 and not self.parallel_config.enable_expert_parallel:
+
+        if get_dp_group().world_size > 1 and not self.enable_expert_parallel:
+            self.dp_pad_input = True
+            self.dp_group = get_dp_group().device_group._name
+            self.dp_world_size = get_dp_group().world_size
+            self.dp_rank = get_dp_group().rank_in_group
+
+
+    def get_input_embeddings(self, input_ids: Tensor) -> Tensor:
+        return self.model.get_input_embeddings(input_ids)
+
+    def forward(
+        self,
+        input_ids: Tensor,
+        positions: Tensor,
+        intermediate_tensors: Optional[IntermediateTensors] = None,
+        inputs_embeds: Optional[Tensor] = None,
+        **kwargs
+    ) -> Union[Tensor, IntermediateTensors]:
+        hidden_states = self.exec_model(input_ids, positions, intermediate_tensors,
+                                        inputs_embeds)
+        return hidden_states
+
+    def sample(self, logits: Tensor,
+               sampling_metadata: SamplingMetadata) -> Optional[SamplerOutput]:
+        next_tokens = self.sampler(logits, sampling_metadata)
+        return next_tokens
+    
+    def compute_logits(
+        self,
+        hidden_states: Tensor,
+        sampling_metadata: SamplingMetadata,
+    ) -> Optional[Tensor]:
+        logits = self.logits_processor(self.lm_head, hidden_states,
+                                       sampling_metadata)
+        return logits
+    
+    def load_weights(self, weights: Iterable[Tuple[str, Tensor]]) -> Set[str]:
+        # params_dict = self.get_params_dict() # zhq: TODO
+        # self.model.load_weights(weights, params_dict) # zhq: TODO
+        pass
+    
+    def exec_model(self,
+                   input_ids: Tensor,
+                   positions: Tensor,
+                   intermediate_tensors: IntermediateTensors = None,
+                   inputs_embeds: Tensor = None,
+                   **kwargs):
+        model_inputs, is_prefill = self.prepare_inputs(input_ids, positions,
+                                                       intermediate_tensors,
+                                                       inputs_embeds)
+
+        if self.prev_prefill != is_prefill and self.is_graph_mode:
+            self.set_model_inputs(input_ids, positions, intermediate_tensors,
+                                  inputs_embeds, is_prefill)
+        self.prev_prefill = is_prefill
+
+        # for dummy_attention_metadata
+        if is_prefill and not self.set_flags:
+            self.set_flags = True
+
+        if self.run_model is None:
+            self.run_model = ms.jit(
+                function=self.model,  # type: ignore[attr-defined]
+                jit_level='O0'
+            ) if self.is_graph_mode else self.model  # type: ignore[attr-defined]
+
+        if self.dp_pad_input:
+            # if dp and not ep, should pad input to gather.
+            token_num_total = mint.empty((self.dp_world_size, 1), dtype=ms.int32)
+            send_tensor = ms.Tensor([[input_ids.shape[0]]], dtype=ms.int32)
+            mint.distributed.all_gather_into_tensor(token_num_total, send_tensor,
+                                                    group=self.dp_group)
+            token_num_total = token_num_total.reshape(-1)
+            # tokens_cumulative = mint.cumsum(token_num_total, dim=0)
+            # start = 0 if self.dp_rank == 0 else tokens_cumulative[self.dp_rank - 1].item()
+            # end = tokens_cumulative[self.dp_rank].item()
+            # end2 = tokens_cumulative[-1].item() - end
+            # dp_pad_index = ms.Tensor([0, 0, start, end2], dtype=ms.int32)
+            token_num_total = token_num_total.asnumpy()
+            token_num_total_cumsum = np.cumsum(token_num_total)
+            max_token_num = token_num_total.max()
+            total_pad_num = max_token_num - token_num_total
+            this_pad_num = total_pad_num[self.dp_rank]
+
+            dp_unpad_index = ms.Tensor(np.arange(token_num_total[self.dp_rank]), dtype=ms.int32)
+            dp_pad_index = ms.Tensor(np.pad(dp_unpad_index, (0, this_pad_num)), dtype=ms.int32)
+
+            # dp_pad_index_total_with_offset = [np.pad(np.arange(token_num_total[rank]), (0, total_pad_num[rank]))
+            #                                   for rank in range(self.dp_world_size)]
+            dp_pad_index_total_with_offset = [np.pad(np.arange(0 if rank == 0 else token_num_total_cumsum[rank - 1],
+                                                               token_num_total_cumsum[rank]), (0, total_pad_num[rank]))
+                                                               for rank in range(self.dp_world_size)]
+
+            dp_pad_index_total_with_offset = np.concatenate(dp_pad_index_total_with_offset, axis=0)
+            dp_pad_index_total_with_offset = ms.Tensor(dp_pad_index_total_with_offset, dtype=mstype.int32)
+
+
+            dp_unpad_index_total_with_offset = [np.arange(token_num_total[rank]) + rank * max_token_num
+                                                for rank in range(self.dp_world_size)]
+            dp_unpad_index_total_with_offset = np.concatenate(dp_unpad_index_total_with_offset, axis=0)
+            dp_unpad_index_total_with_offset = ms.Tensor(dp_unpad_index_total_with_offset, dtype=mstype.int32)
+
+
+        model_output = self.run_model(  # type: ignore[misc]
+            input_ids=model_inputs["input_ids"],
+            positions=model_inputs["position_ids"],
+            key_caches=model_inputs["key_cache"],
+            value_caches=model_inputs["value_cache"],
+            is_prefill=is_prefill,
+            slot_mapping=model_inputs["slot_mapping"],
+            attn_mask=model_inputs["attention_mask"],
+            batch_valid_length=model_inputs["batch_valid_length"],
+            q_seq_lens=model_inputs["q_seq_lens"],
+            block_tables=model_inputs["block_tables"],
+            intermediate_tensors=model_inputs["intermediate_tensors"],
+            inputs_embeds=model_inputs["inputs_embeds"],
+            dp_pad_index=dp_pad_index if self.dp_pad_input else None,
+            dp_unpad_index=dp_unpad_index if self.dp_pad_input else None,
+            dp_pad_index_total_with_offset=dp_pad_index_total_with_offset if self.dp_pad_input else None,
+            dp_unpad_index_total_with_offset=dp_unpad_index_total_with_offset if self.dp_pad_input else None
+        )
+
+        return model_output
 
 
 class DeepseekV3ForCausalLM(DeepseekV2ForCausalLM):
