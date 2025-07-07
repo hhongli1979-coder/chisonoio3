@@ -330,11 +330,13 @@ class FusedExperts(nn.Cell):
 
         # recv_list = self.all_to_all_v_across_ep(send_list, self.even_list, self.even_list)
         # recv_list  [20, 40, 60, 70]
+        recv_list = self.depend(recv_list, local_group_list)
         local_input_tensor = self.all_to_all_v_across_ep_with_block_size(sorted_input_tensor.reshape(-1),
                                                                          send_list,
                                                                          recv_list)
 
         topk_ids_1d, _ = mint.sort(topk_ids.reshape(-1))
+        topk_ids_1d = self.depend(topk_ids_1d, local_input_tensor)
         topk_ids_local = self.all_to_all_v_across_ep(topk_ids_1d, send_list, recv_list)
 
         local_group_list = local_group_list.sum(dim=0)
@@ -351,6 +353,7 @@ class FusedExperts(nn.Cell):
             expert_output = mint.index_select(expert_output, 0, unresort_index)
         else:
             expert_output = self.dummy_token
+            expert_output = self.depend(expert_output, topk_ids_local)
         expert_output = self.all_to_all_v_across_ep_with_block_size(expert_output.reshape(-1),
                                                                     recv_list,
                                                                     send_list)
