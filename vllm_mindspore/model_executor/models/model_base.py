@@ -34,7 +34,7 @@ import mindspore as ms
 from mindspore import Tensor, nn, mutable
 from mindspore.common import dtype as mstype
 
-from vllm_mindspore.model_executor.models.attention_mask import LowerTriangularMask
+from vllm_mindspore.model_executor.models.attention_mask import LowerTriangularMask, MLALowerTriangularMask
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 from vllm_mindspore.v1.attention.backends.ms_attn import MsAttentionMetadata
 
@@ -224,6 +224,15 @@ class MsModelBase:
             value_cache.append(v_cache)
         return mutable(key_cache), mutable(value_cache)
 
+    def get_kvcache(self):
+        key_cache = []
+        forward_context = get_forward_context()
+        for i in range(self.config.num_hidden_layers):
+            k_cache = self.kv_caches[i].kv_cache[  # type: ignore[attr-defined]
+                forward_context.virtual_engine][0]
+            key_cache.append(k_cache)
+        return mutable(key_cache)
+
     @abstractmethod
     def compute_logits(
         self,
@@ -275,12 +284,15 @@ class MsModelBase:
             max_context_lens=0 if not self.set_flags else 1,
             query_start_loc=None)
 
-    def prepare_base_inputs(self, input_ids, positions):
+    def prepare_base_inputs(self, input_ids, positions, use_mla=False):
         attn_metadata = get_forward_context().attn_metadata
         if attn_metadata is None:
             attn_metadata = self._dummy_attention_metadata(
                 input_ids, positions)
-        key_cache, value_cache = self.get_kvcache()
+        if use_mla:
+            key_cache = self.get_kvcache()
+        else:
+            key_cache, value_cache = self.get_kvcache()
         if not envs.VLLM_USE_V1:
             # V0
             seq_lens = attn_metadata.seq_lens
@@ -323,7 +335,8 @@ class MsModelBase:
         model_inputs["q_seq_lens"] = q_seq_lens
         model_inputs["attention_mask"] = attention_mask
         model_inputs["key_cache"] = key_cache
-        model_inputs["value_cache"] = value_cache
+        if not use_mla:
+            model_inputs["value_cache"] = value_cache
 
         return model_inputs, is_prefill
 
@@ -340,18 +353,26 @@ class NativeModel(MsModelBase):
         self.prev_prefill = False
         self.run_model = None
 
-    def common_preprocess(self, vllm_config, prefix=""):
+    def common_preprocess(self, vllm_config, use_mla=False, prefix=""):
         self.set_modules({
             "model": self.model,
             "lm_head": self.lm_head
         })  # type: ignore[attr-defined]
 
-        self.casual_mask = LowerTriangularMask(
-            dtype=self.model_config.dtype,
-            max_model_len=self.model_config.max_model_len)
-        self.kv_caches = [
-            AttentionWrapper() for i in range(self.config.num_hidden_layers)
-        ]
+        if use_mla:
+            self.casual_mask = MLALowerTriangularMask(
+                dtype=self.model_config.dtype,
+                max_model_len=self.model_config.max_model_len)
+            self.kv_caches = [
+                MLAAttentionWrapper() for i in range(self.config.num_hidden_layers)
+            ]
+        else:
+            self.casual_mask = LowerTriangularMask(
+                dtype=self.model_config.dtype,
+                max_model_len=self.model_config.max_model_len)
+            self.kv_caches = [
+                AttentionWrapper() for i in range(self.config.num_hidden_layers)
+            ]
 
         compilation_config = vllm_config.compilation_config
         if prefix in compilation_config.static_forward_context:
@@ -431,9 +452,9 @@ class NativeModel(MsModelBase):
             dynamic_hidden_states)  # type: ignore[attr-defined]
 
     def prepare_inputs(self, input_ids, positions, intermediate_tensors,
-                       inputs_embeds):
+                       inputs_embeds, use_mla=False):
         model_inputs, is_prefill = self.prepare_base_inputs(
-            input_ids, positions)
+            input_ids, positions, use_mla=use_mla)
 
         # for multimodal model
         model_inputs["intermediate_tensors"] = intermediate_tensors
