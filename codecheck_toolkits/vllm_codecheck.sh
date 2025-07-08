@@ -60,6 +60,16 @@ fi
 
 PYTHON_VERSION=$(python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
 
+# download vllm
+
+cd codecheck_toolkits
+git clone https://gitee.com/moran3/vllm.git -b v0.8.3
+cd -
+
+export MYPYPATH=codecheck_toolkits/vllm
+
+# check mypy
+
 if ! git diff --cached --diff-filter=ACM --quiet --exit-code "$MERGEBASE" -- '*.py' '*.pyi' &> /dev/null; then
   git diff --cached --name-only --diff-filter=ACM "$MERGEBASE" -- '*.py' '*.pyi' | xargs \
   mypy --follow-imports skip --python-version "${PYTHON_VERSION}" "$@"
