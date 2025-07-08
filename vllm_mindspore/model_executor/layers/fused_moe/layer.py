@@ -35,6 +35,7 @@ from vllm_mindspore.distributed.communication_op import ReduceFromModelParallelR
 
 from mindspore import nn, Tensor, Parameter, mint, ops
 import mindspore as ms
+from mindspore.ops import ReduceOp
 
 logger = init_logger(__name__)
 
@@ -522,6 +523,9 @@ class FusedMoE(nn.Cell):
                 self.all_reduce_from_dp_group = ops.AllReduce(group=self.dp_group)
                 self.reduce_scatter_from_ep_group = ops.ReduceScatter(group=self.ep_group)
 
+        if self.dp_size > 1 and self.ep_size > 1:
+            self.all_reduce_max_across_dp = ops.AllReduce(op=ReduceOp.MAX, group=self.dp_group)
+
     @property
     def tp_size(self):
         return self.moe_parallel_config.tp_size
@@ -808,9 +812,7 @@ class FusedMoE(nn.Cell):
                   dp_pad_index_with_offset,
                   dp_unpad_index_total_with_offset):
         if self.use_dispatch_kernels:
-            return self.forward_impl_chunked(hidden_states, router_logits, dp_pad_index,
-                                             dp_unpad_index, dp_pad_index_with_offset,
-                                             dp_unpad_index_total_with_offset)
+            return self.forward_impl_chunked(hidden_states, router_logits)
 
         return self.forward_impl(hidden_states, router_logits, dp_pad_index,
                                  dp_unpad_index, dp_pad_index_with_offset,
@@ -908,9 +910,13 @@ class FusedMoE(nn.Cell):
             if not skip_result_store:
                 full_final_hidden_states[chunk_start:chunk_end, :] = final_hidden_states
 
-        ctx = get_forward_context()
-        max_tokens_across_dp = ctx.dp_metadata.max_tokens_across_dp_cpu
+        # ctx = get_forward_context()
+        # max_tokens_across_dp = ctx.dp_metadata.max_tokens_across_dp_cpu
+        # moe_dp_chunk_size_per_rank = self.moe_config.max_num_tokens
+        tokens_num = full_hidden_states.shape[0]
+        max_tokens_across_dp = self.all_reduce_max_across_dp(ms.Tensor(tokens_num))
         moe_dp_chunk_size_per_rank = self.moe_config.max_num_tokens
+        max_tokens_across_dp = max_tokens_across_dp.item()
 
         num_tokens = full_hidden_states.size(0)
         for chunk_start_ in range(0, max_tokens_across_dp,
