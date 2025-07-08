@@ -78,6 +78,12 @@ MODEL_RELATED_MAPPING = {
         "gated_linear_unit": True,
         'params_dtype': 'float32',  # need an input
         'add_qkv_bias': False,
+    },
+    'deepseek_v3': {
+        "gated_linear_unit": True,
+        'params_dtype': 'bfloat16',  # need an input
+        'add_qkv_bias': False,
+        'normalization': 'RMSNorm'
     }
     # Add anther model type...
 }
