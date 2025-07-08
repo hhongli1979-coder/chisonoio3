@@ -243,6 +243,16 @@ def test_cases_parallel_part5():
          "pytest -s -v cases_parallel/vllm_llama3.py::test_vllm_llama3_1b "
          "> vllm_llama3_1b_test_vllm_llama3.log",
          "vllm_llama3_1b_test_vllm_llama3.log"),
+        ("export ASCEND_RT_VISIBLE_DEVICES=6 && export LCAL_COMM_ID=127.0.0.1:10072 && "
+         "export HCCL_IF_BASE_PORT=61008 && "
+         "pytest -s -v cases_parallel/vllm_qwen3.py::test_vllm_qwen3_8b "
+         "> vllm_qwen3_test_vllm_qwen3_8b.log",
+         "vllm_qwen3_test_vllm_qwen3_8b.log"),
+        ("export ASCEND_RT_VISIBLE_DEVICES=7 && export LCAL_COMM_ID=127.0.0.1:10073 && "
+         "export HCCL_IF_BASE_PORT=61010 && "
+         "pytest -s -v cases_parallel/vllm_qwen3.py::test_vllm_qwen3_0_6b "
+         "> vllm_qwen3_test_vllm_qwen3_0_6b.log",
+         "vllm_qwen3_test_vllm_qwen3_0_6b.log")
     ]
 
     with Pool(len(commands)) as pool:
