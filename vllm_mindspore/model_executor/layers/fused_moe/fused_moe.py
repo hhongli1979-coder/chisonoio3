@@ -387,7 +387,7 @@ class FusedExperts(nn.Cell):
             ep_rank_id=self.ep_rank,
             moe_expert_num=global_num_experts,
             group_ep=self.ep_group,
-            tp_world_size=self.tp_world_size,
+            tp_world_size=self.dispatch_tp_world_size,
             shared_expert_num=self.dispatch_shared_expert_num,
             global_bs=self.max_bs,
             expert_token_nums_type=1)
