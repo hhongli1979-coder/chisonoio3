@@ -48,8 +48,8 @@ from research.deepseek3.deepseek3_config import (
 from research.deepseek3.deepseek3 import (
     DeepseekV3ForCausalLM as DeepseekV3ForCausalLM_MF,
 )
+from vllm.model_executor.layers.sampler import get_sampler
 
-from vllm_mindspore.model_executor.layers.sampler import get_sampler
 from vllm_mindspore.model_executor.models.model_base import MLAAttentionWrapper
 from vllm_mindspore.model_executor.models.mf_models.mf_model_base import MfModelBase
 from vllm_mindspore.model_executor.models.mf_models.deepseekv3_weight_processor import DeepseekV3WeightProcessor
