@@ -401,7 +401,7 @@ class FusedExperts(nn.Cell):
             expert_ids=topk_ids,
             expand_idx=expand_idx,
             ep_send_counts=ep_recv_counts,
-            expert_scales=topk_weights,
+            expert_scales=topk_weights.astype(ms.float32),
             ep_world_size=self.ep_size,
             ep_rank_id=self.ep_rank,
             moe_expert_num=global_num_experts,
