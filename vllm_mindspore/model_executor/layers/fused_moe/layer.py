@@ -872,6 +872,7 @@ class FusedMoE(nn.Cell):
                 final_hidden_states = final_hidden_states.reshape(-1, final_hidden_states.shape[-1])
                 final_hidden_states = self.reduce_scatter_from_dp_group(final_hidden_states)
                 final_hidden_states = mint.index_select(final_hidden_states, 0, dp_unpad_index)
+            return final_hidden_states
 
         if self.reduce_results and (self.tp_size > 1 or self.ep_size > 1):
             # Default set to False. (May have to add shared expert outputs.)
