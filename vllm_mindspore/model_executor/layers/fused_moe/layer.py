@@ -915,6 +915,7 @@ class FusedMoE(nn.Cell):
         # moe_dp_chunk_size_per_rank = self.moe_config.max_num_tokens
         num_tokens = ops.shape(full_hidden_states)[0]
         max_tokens_across_dp = self.all_reduce_max_across_dp(ops.scalar_to_tensor(num_tokens, dtype=ms.int32))
+        max_tokens_across_dp = max_tokens_across_dp.item()
         moe_dp_chunk_size_per_rank = self.moe_config.max_num_tokens
 
         for chunk_start_ in range(0, max_tokens_across_dp,
