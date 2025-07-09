@@ -22,7 +22,7 @@ from enum import Enum
 from safetensors import safe_open
 from mindspore.communication.management import get_rank, get_group_size
 from mindformers.parallel_core.inference.utils import get_tp_world_size
-from mindformers.parallel_core.inference.parallel_state import get_data_parallel_world_size
+from mindformers.parallel_core.inference.parallel_state import get_data_parallel_world_size, get_pp_world_size
 
 
 class EPMethod(Enum):
@@ -70,6 +70,26 @@ class BaseWeightProcessor:
 
         self.parameter_dict = {}
         self.file_handles = {}
+
+    def get_layer_index(self, num_layers):
+        pp_nums = get_pp_world_size()
+        tp_nums = self.tp_group_size
+        offset = self.config.model.model_config.offset
+        offset_index = self.global_rank_id // tp_nums
+        stage_layers = num_layers // pp_nums
+        start_layer_index = offset_index * stage_layers
+        end_layer_index = start_layer_index + stage_layers
+
+        if pp_nums > 1 and num_layers % pp_nums != 0:
+            if isinstance(offset, list):
+                raise ValueError(f"The parameter 'offset' is expected to be a list, but got {offset} instead."
+                                 f" Please check whether your offset parameter is set correctly!")
+            for num in range(0, offset_index):
+                start_layer_index += offset[num]
+                end_layer_index += offset[num]
+            end_layer_index += offset[offset_index]
+
+        return start_layer_index, end_layer_index
 
     def get_file_handles(self, filename):
         if filename not in self.file_handles:

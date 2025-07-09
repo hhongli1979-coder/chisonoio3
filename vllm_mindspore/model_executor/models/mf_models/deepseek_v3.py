@@ -209,7 +209,7 @@ class DeepseekV3ForCausalLM(MfModelBase):
 
     def create_ptq(self, quant_type: str, quant_mode: PTQMode):
         """create_ptq"""
-        if quant_type.lower() == 'ptq':
+        if quant_type.lower() in ['ptq', 'ptq-duo']:
             cfg = PTQConfig(mode=quant_mode, backend=BackendTarget.ASCEND, weight_quant_dtype=msdtype.int8,
                             act_quant_dtype=msdtype.int8,
                             outliers_suppression=OutliersSuppressionType.OUTLIER_SUPPRESSION_PLUS,
