@@ -522,6 +522,7 @@ class FusedMoE(nn.Cell):
                 self.all_gather_from_dp_group = ops.AllGather(group=self.dp_group)
                 self.all_reduce_from_dp_group = ops.AllReduce(group=self.dp_group)
                 self.reduce_scatter_from_ep_group = ops.ReduceScatter(group=self.ep_group)
+                self.reduce_scatter_from_dp_group = ops.ReduceScatter(group=self.dp_group)
 
         if self.dp_size > 1 and self.ep_size > 1:
             self.all_reduce_max_across_dp = ops.AllReduce(op=ReduceOp.MAX, group=self.dp_group)
@@ -793,7 +794,7 @@ class FusedMoE(nn.Cell):
         # And meanwhile if ep_size == 1, it means using tensor parallel to compute routed expert.
         # So we can delay the shared expert outputs reduce after the routed expert and
         # the shared expert are added.
-        return not (self.pure_tp and self.dp_size == 1)
+        return not self.pure_tp
 
     def maybe_all_reduce_tensor_model_parallel(
             self, final_hidden_states: Tensor):
@@ -801,7 +802,7 @@ class FusedMoE(nn.Cell):
         To all_reduce after routed expert and shared expert are added.
         """
         # Do delay allreduce If "must_reduce_shared_expert_outputs" return True
-        if self.pure_tp and self.dp_size == 1:
+        if self.pure_tp:
             return self.reduce_from_tp_group(final_hidden_states)
         return final_hidden_states
 
@@ -860,16 +861,17 @@ class FusedMoE(nn.Cell):
         )
 
         if self.pure_tp and self.dp_size > 1:
-                final_hidden_states = mint.index_select(final_hidden_states, 0, dp_pad_index_total_with_offset)
-                final_hidden_states = final_hidden_states.reshape(self.dp_size, -1, final_hidden_states.shape[-1])
+            final_hidden_states = mint.index_select(final_hidden_states, 0, dp_pad_index_total_with_offset)
+            final_hidden_states = final_hidden_states.reshape(self.dp_size, -1, final_hidden_states.shape[-1])
+            if self.reduce_results:
                 final_hidden_states = mint.repeat_interleave(final_hidden_states, self.tp_world_size, dim=0)
                 final_hidden_states = final_hidden_states.reshape(-1, final_hidden_states.shape[-1])
                 final_hidden_states = self.reduce_scatter_from_ep_group(final_hidden_states)
                 final_hidden_states = mint.index_select(final_hidden_states, 0, dp_unpad_index)
-                # final_hidden_states = mint.index_select(final_hidden_states, 0, dp_unpad_index)
-                # start = dp_pad_index[-2]
-                # end = start + tokens_num
-                # final_hidden_states = final_hidden_states[start:end]
+            else:
+                final_hidden_states = final_hidden_states.reshape(-1, final_hidden_states.shape[-1])
+                final_hidden_states = self.reduce_scatter_from_dp_group(final_hidden_states)
+                final_hidden_states = mint.index_select(final_hidden_states, 0, dp_unpad_index)
 
         if self.reduce_results and (self.tp_size > 1 or self.ep_size > 1):
             # Default set to False. (May have to add shared expert outputs.)
