@@ -396,3 +396,11 @@ sys.modules[
     'vllm.entrypoints.openai.tool_parsers.deepseekv3_tool_parser'] = deepseekv3_tool_parser
 
 check_ready()
+
+# v1 uses ray as the distributed backend, 
+# and it relies on torch.Tensor.view(dtype) functionality within ray.
+
+from vllm_mindspore.utils import view
+from mindspore import Tensor
+
+Tensor.view = view
