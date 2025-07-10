@@ -25,6 +25,8 @@ from mindspore import mutable
 from vllm_mindspore.v1.attention.backends.ms_attn import MsAttentionMetadata
 from vllm_mindspore.utils import get_valid_dtype
 from vllm_mindspore.model_executor.layers.rotary_embedding import InferMRotaryEmbedding as MRotaryEmbedding  # type: ignore[attr-defined]
+from vllm_mindspore.config import get_layers_from_vllm_config
+from vllm_mindspore.model_executor.models.model_base import AttentionWrapper
 
 from vllm.v1.outputs import ModelRunnerOutput
 from vllm.attention import AttentionType
@@ -444,7 +446,8 @@ def get_kv_cache_spec(self) -> dict[str, KVCacheSpec]:
     block_size = self.vllm_config.cache_config.block_size
     use_mla = self.vllm_config.model_config.use_mla
     kv_cache_spec: dict[str, KVCacheSpec] = {}
-    for layer_name, attn_module in forward_ctx.items():
+    attn_layers = get_layers_from_vllm_config(self.vllm_config, AttentionWrapper)
+    for layer_name, attn_module in attn_layers.items():
         # vllm-mindspore AttentionWrapper is not an Attention isinstance
         # assert isinstance(attn_module, Attention)
         if attn_module.attn_type == AttentionType.DECODER:
