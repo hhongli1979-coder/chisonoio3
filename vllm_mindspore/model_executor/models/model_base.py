@@ -313,7 +313,12 @@ class MsModelBase:
         model_inputs = {}
         model_inputs["input_ids"] = input_ids
         model_inputs["batch_valid_length"] = ms.from_numpy(seq_lens_np)
-        model_inputs["block_tables"] = attn_metadata.block_tables
+        # Convert block_tables into a contiguous tensor.
+        # Since `contiguous()` does not support converting contiguous slices
+        # into regular tensors, use multiplication to make tensor contiguous.
+        # TODO: Multiplication will be replaced by `contiguous()` after it support
+        # contiguous slices.
+        model_inputs["block_tables"] = attn_metadata.block_tables * 1
         model_inputs["slot_mapping"] = attn_metadata.slot_mapping
         model_inputs["position_ids"] = position_ids
         model_inputs["q_seq_lens"] = q_seq_lens
