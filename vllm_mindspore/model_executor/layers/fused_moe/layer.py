@@ -22,7 +22,7 @@ from vllm.model_executor.layers.fused_moe.layer import (determine_expert_map,
                                                         FusedMoeWeightScaleSupported,
                                                         FusedMoEMethodBase,
                                                          )
-
+from vllm.config import get_current_vllm_config
 
 # from vllm_mindspore.model_executor.layers.fused_moe.fused_moe import (fused_topk,
 #                                                                       grouped_topk,
@@ -153,17 +153,33 @@ class FusedMoEParallelConfig:
                                           use_ep=False)
         # DP + EP / TP + EP / DP + TP + EP
         assert use_ep
-        # In EP, each device owns a set of experts fully. There is no tensor
-        # parallel update tp_size, tp_rank, ep_size and ep_rank to reflect that.
-        ep_size = tp_size
-        ep_rank = tp_rank
-        return FusedMoEParallelConfig(tp_size=1,
-                                      tp_rank=0,
-                                      dp_size=dp_size,
-                                      dp_rank=dp_rank,
-                                      ep_size=ep_size,
-                                      ep_rank=ep_rank,
-                                      use_ep=True)
+
+        vllm_config = get_current_vllm_config()
+        if vllm_config.additional_config is not None and vllm_config.additional_config.get("ep_size", None) is not None:
+            custom_ep_size = int(vllm_config.additional_config.get("ep_size", None))
+            ep_size = custom_ep_size
+            ep_rank = get_ep_group().rank_in_group // custom_ep_size
+            tp_size = tp_size // custom_ep_size
+            tp_rank = tp_rank % custom_ep_size
+            return FusedMoEParallelConfig(tp_size=tp_size,
+                                          tp_rank=tp_rank,
+                                          dp_size=dp_size,
+                                          dp_rank=dp_rank,
+                                          ep_size=ep_size,
+                                          ep_rank=ep_rank,
+                                          use_ep=True)
+        else:
+            # In EP, each device owns a set of experts fully. There is no tensor
+            # parallel update tp_size, tp_rank, ep_size and ep_rank to reflect that.
+            ep_size = tp_size
+            ep_rank = tp_rank
+            return FusedMoEParallelConfig(tp_size=1,
+                                        tp_rank=0,
+                                        dp_size=dp_size,
+                                        dp_rank=dp_rank,
+                                        ep_size=ep_size,
+                                        ep_rank=ep_rank,
+                                        use_ep=True)
 
 
 @dataclass
@@ -511,21 +527,33 @@ class FusedMoE(nn.Cell):
 
         self.tp_world_size = get_tensor_model_parallel_world_size()
 
-        self.reduce_from_tp_group = ReduceFromModelParallelRegion()
+        self.all_reduce_from_tp_group = ReduceFromModelParallelRegion()
 
         # pure_tp means using tensor parallelism only, no expert parallelism.
         self.pure_tp = False
+        self.tp_ep = False
+        self.pure_ep = False
 
-        if self.tp_size >= 1 and self.ep_size == 1:
+        # self.ep_size == 1, means use tensor parallelism to compute moe.
+        if self.ep_size == 1:
             self.pure_tp = True
-            if self.dp_size > 1:
-                self.all_gather_from_dp_group = ops.AllGather(group=self.dp_group)
-                self.all_reduce_from_dp_group = ops.AllReduce(group=self.dp_group)
-                self.reduce_scatter_from_ep_group = ops.ReduceScatter(group=self.ep_group)
-                self.reduce_scatter_from_dp_group = ops.ReduceScatter(group=self.dp_group)
+        # self.ep_size > 1, means use expert parallelism or expert parallelism mix tensor parallelism.
+        else:
+            if self.tp_size == 1:
+                self.pure_ep = True
+                self.all_reduce_max_across_dp = ops.AllReduce(op=ReduceOp.MAX, group=self.dp_group)
+            else:
+                self.tp_ep = True
+                # self.moe_tp_group = get_moe_tp_group()
+                # self.moe_dp_group = get_moe_dp_group()
+                # self.all_reduce_from_moe_tp_group = ops.AllReduce(group=self.moe_tp_group)
+                # self.reduce_scatter_from_dp_group = ops.ReduceScatter(group=self.moe_dp_group)
 
-        if self.dp_size > 1 and self.ep_size > 1:
-            self.all_reduce_max_across_dp = ops.AllReduce(op=ReduceOp.MAX, group=self.dp_group)
+        if (self.pure_tp or self.tp_ep) and self.dp_size > 1:
+            self.all_gather_from_dp_group = ops.AllGather(group=self.dp_group)
+            self.all_reduce_from_dp_group = ops.AllReduce(group=self.dp_group)
+            self.reduce_scatter_from_ep_group = ops.ReduceScatter(group=self.ep_group)
+            self.reduce_scatter_from_dp_group = ops.ReduceScatter(group=self.dp_group)
 
     @property
     def tp_size(self):
@@ -802,8 +830,8 @@ class FusedMoE(nn.Cell):
         To all_reduce after routed expert and shared expert are added.
         """
         # Do delay allreduce If "must_reduce_shared_expert_outputs" return True
-        if self.pure_tp:
-            return self.reduce_from_tp_group(final_hidden_states)
+        if self.pure_tp or self.tp_ep:
+            return self.all_reduce_from_tp_group(final_hidden_states)
         return final_hidden_states
 
     def construct(self, hidden_states: Tensor,
@@ -830,7 +858,7 @@ class FusedMoE(nn.Cell):
             dp_pad_index_total_with_offset = [0, 0, 0, 0, 1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 0, 0]
             dp_unpad_index_total_with_offset = [0, 4, 5, 6, 8, 9, 10, 11, 12, 13]
         """
-        if self.pure_tp and self.dp_size > 1:
+        if (self.pure_tp or self.tp_ep) and self.dp_size > 1:
             # ops.AllGather is not supported for uneven size tensor, so need to pad to same size.
             hidden_buffer = mint.index_select(hidden_states, 0, dp_pad_index)
             hidden_buffer = self.all_gather_from_dp_group(hidden_buffer)
@@ -860,7 +888,7 @@ class FusedMoE(nn.Cell):
             apply_router_weight_on_input=self.apply_router_weight_on_input,
         )
 
-        if self.pure_tp and self.dp_size > 1:
+        if (self.pure_tp or self.tp_ep) and self.dp_size > 1:
             final_hidden_states = mint.index_select(final_hidden_states, 0, dp_pad_index_total_with_offset)
             final_hidden_states = final_hidden_states.reshape(self.dp_size, -1, final_hidden_states.shape[-1])
             if self.reduce_results:

@@ -564,7 +564,12 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
         self.common_preprocess(vllm_config, prefix)
 
         self.dp_pad_input = False
-        if get_dp_group().world_size > 1 and not self.parallel_config.enable_expert_parallel:
+        custom_ep_size = False
+        if vllm_config.additional_config is not None:
+            custom_ep_size = vllm_config.additional_config.get("ep_size", None)
+        if get_dp_group().world_size > 1 and (
+            not self.parallel_config.enable_expert_parallel or custom_ep_size
+        ):
             self.dp_pad_input = True
             self.dp_group = get_dp_group().device_group._name
             self.dp_world_size = get_dp_group().world_size

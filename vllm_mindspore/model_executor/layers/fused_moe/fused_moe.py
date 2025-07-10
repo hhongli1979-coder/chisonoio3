@@ -72,6 +72,18 @@ class FusedExperts(nn.Cell):
         self.pure_tp = False
         self.pure_ep = False
 
+        self.experts_num = moe_config.num_experts
+        self.local_expert_num = moe_config.num_local_experts
+        self.ep_size = moe_config.moe_parallel_config.ep_size
+        self.ep_rank = moe_config.moe_parallel_config.ep_rank
+        if self.ep_size > 1:
+            experts_num_map = [(self.experts_num // self.ep_size)
+                                for _ in range(self.ep_size - 1)]
+            experts_num_map.append(self.experts_num - ((self.experts_num // self.ep_size) * (self.ep_size - 1)))
+            self.experts_num_map = experts_num_map
+            self.ep_group = get_ep_group().device_group._name
+            # self.ep_rank = get_ep_group().rank_in_group
+
         # pure ep mode
         if moe_config.moe_parallel_config.ep_size > 1 and \
            moe_config.moe_parallel_config.tp_size == 1:
@@ -83,14 +95,6 @@ class FusedExperts(nn.Cell):
             self.tp_group = get_tp_group().device_group._name
             self.all_reduce_across_tp = ReduceFromModelParallelRegion()
             self.broadcast_to_tensor_parallel_region = ops.Broadcast(0, group=self.tp_group)
-
-
-            # some configuration for expert parallel region
-            ep_size = moe_config.moe_parallel_config.ep_size
-            self.ep_size = ep_size
-            self.ep_group = get_ep_group().device_group._name
-            self.ep_rank = get_ep_group().rank_in_group
-            self.expert_num = moe_config.num_experts
 
             self.use_dispatch_kernels = moe_config.use_dispatch_kernels
 
@@ -105,22 +109,16 @@ class FusedExperts(nn.Cell):
             else:
                 # some configuration for experts
                 self.hidden_size = moe_config.hidden_dim
-                self.local_expert_num = moe_config.num_local_experts
 
                 # some configuration for alltoall communication
-                experts_num = self.expert_num
-                experts_num_map = [(experts_num // ep_size)
-                                for _ in range(ep_size - 1)]
-                experts_num_map.append(experts_num - ((experts_num // ep_size) * (ep_size - 1)))
-                # self.experts_num_map = ms.Tensor(expert_num_map, dtype=ms.int64)
-                experts_num_map_np = np.array(experts_num_map, dtype=np.int64)
+                experts_num_map_np = np.array(self.experts_num_map, dtype=np.int64)
                 experts_num_map_cu_np = np.cumsum(experts_num_map_np, dtype=np.int64)
                 self.experts_num_map_cu_index = ms.Tensor(experts_num_map_cu_np - 1, dtype=ms.int64)
 
                 if self.tp_rank == 0:
                     self.send_experts_num_map = ms.Tensor(experts_num_map, dtype=ms.int64)
                 else:
-                    self.send_experts_num_map = mint.zeros(ep_size, dtype=ms.int64)
+                    self.send_experts_num_map = mint.zeros(self.ep_size, dtype=ms.int64)
 
                 recv_num_map_list = []
                 recv_list_index = []
@@ -138,7 +136,7 @@ class FusedExperts(nn.Cell):
                 self.all_to_all_v_across_ep_with_block_size = ops.AlltoAllV(block_size=self.hidden_size,
                                                                             group=self.ep_group)
                 self.all_to_all_v_across_ep = ops.AlltoAllV(group=self.ep_group)
-                self.even_list = [1 for _ in range(ep_size)]
+                self.even_list = [1 for _ in range(self.ep_size)]
 
                 self.dummy_token = mint.zeros((1, self.hidden_size), dtype=moe_config.in_dtype)
 
@@ -150,7 +148,11 @@ class FusedExperts(nn.Cell):
             self.pure_tp = True
         # tp + ep mode
         else:
-            raise NotImplementedError("tp + ep mode not support yet.")
+            experts_num_map_np = np.array(self.experts_num_map, dtype=np.int32)
+            experts_num_map_cu_np = np.cumsum(experts_num_map_np, dtype=np.int32)
+            self.expert_start_index = 0 if self.ep_rank == 0 else int(experts_num_map_cu_np[self.ep_rank - 1])
+            self.expert_end_index = int(experts_num_map_cu_np[self.ep_rank])
+            # raise NotImplementedError("tp + ep mode not support yet.")
 
     def construct(self,
                   hidden_states: Tensor,
@@ -244,13 +246,47 @@ class FusedExperts(nn.Cell):
                     hidden_states,
                     w1,
                     w2,
-                    group_list,
-                    group_logits,
+                    topk_ids,
+                    topk_weights,
                     activation,
                     global_num_experts,
                     apply_router_weight_on_input):
-        raise NotImplementedError(
-            "TP + EP MoE is not implemented yet. Please use pure TP or pure EP MoE instead.")
+        topk_weights = topk_weights.astype(hidden_states.dtype)
+        topk_ids = topk_ids.astype(ms.int32)
+
+        topk_mask = topk_ids < self.expert_start_index
+        local_topk_ids = topk_ids - self.expert_start_index
+        local_topk_ids = local_topk_ids.astype(ms.int32)
+        # trick: if tp + ep moe, means ep_size > 1, and expert will be
+        # distributed across ep_size, so max(local_topk_ids) < self.experts_num - 1.
+        # It will allow ffn not compute the expert output which are not assigned to this ep rank.
+        local_topk_ids = ops.masked_fill(local_topk_ids, topk_mask, self.experts_num - 1)
+
+        weight_mask = local_topk_ids >= self.local_expert_num
+        topk_weights = ops.masked_fill(topk_weights, weight_mask, 0)
+
+        sorted_input_tensor, unsort_map, group_list, _ = \
+            self.moe_init_routing_op(
+                hidden_states,
+                local_topk_ids,
+                active_num=0,
+                expert_capacity=0,
+                expert_num=global_num_experts,
+                drop_pad_mode=0,
+                expert_tokens_count_or_cumsum_flag=2,
+                expert_tokens_before_capacity_flag=True)
+
+        group_list = group_list[:self.local_expert_num]
+        group_list = group_list.astype(ms.int64)
+        expert_output = self._ffn(sorted_input_tensor, w1, w2, group_list, activation)
+        expert_output = mint.nan_to_num(expert_output, 0, 0, 0)
+        moe_output = self.moe_token_unpermute(permuted_tokens=expert_output,
+                                              sorted_indices=unsort_map,
+                                              probs=topk_weights,
+                                              padded_mode=False,
+                                              restore_shape=None)
+        return moe_output
+
 
     def run_ep_moe(self,
                     hidden_states,
