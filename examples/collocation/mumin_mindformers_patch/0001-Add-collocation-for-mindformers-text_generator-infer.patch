@@ -1,0 +1,837 @@
+From 2efa1dcb8ae6f6bbb171af1652a1ba2ef1c17075 Mon Sep 17 00:00:00 2001
+From: Nelson Lossing <nelson.lossing@huawei.com>
+Date: Thu, 26 Jun 2025 17:55:02 +0800
+Subject: [PATCH] Add collocation for mindformers text_generator inference
+
+---
+ mindformers/generation/text_generator.py  |  49 ++
+ mindformers/mumin/__init__.py             |   0
+ mindformers/mumin/collocator.py           | 586 ++++++++++++++++++++++
+ mindformers/mumin/mumin_memory_clean.py   |  38 ++
+ mindformers/mumin/mumin_memory_init.py    |  22 +
+ mindformers/mumin/mumin_memory_restart.sh |   7 +
+ requirements.txt                          |   3 +-
+ 7 files changed, 704 insertions(+), 1 deletion(-)
+ create mode 100644 mindformers/mumin/__init__.py
+ create mode 100644 mindformers/mumin/collocator.py
+ create mode 100644 mindformers/mumin/mumin_memory_clean.py
+ create mode 100644 mindformers/mumin/mumin_memory_init.py
+ create mode 100755 mindformers/mumin/mumin_memory_restart.sh
+
+diff --git a/mindformers/generation/text_generator.py b/mindformers/generation/text_generator.py
+index 03fa5ad24..136b7e272 100644
+--- a/mindformers/generation/text_generator.py
++++ b/mindformers/generation/text_generator.py
+@@ -16,6 +16,7 @@
+ """
+ For text generation
+ """
++import os
+ import copy
+ import time
+ from typing import Optional, List, Union, Dict
+@@ -50,6 +51,8 @@ from mindformers.parallel_core.inference.utils import (
+     divide,
+ )
+ 
++import mindformers.mumin.collocator as mumin
++
+ __all__ = ["GenerationMixin"]
+ 
+ 
+@@ -99,6 +102,10 @@ class GenerationMixin:
+         self.key_cache = None
+         self.value_cache = None
+ 
++        self.collocator = None
++        if os.environ.get("MUMIN_COLLOCATION", False) in ["True", "true", True]:
++            self.collocator = mumin.CollocatorDevices()
++
+     def _set_network_phase(self, phase):
+         self._pre_set_phase = phase
+         self._exec_add_flags = True
+@@ -979,6 +986,8 @@ class GenerationMixin:
+         # greedy search or sample
+         else:
+             total_time = time.time()
++            ttft = time.time()
++            generate_time = time.time()
+             prepare_time = time.time()
+ 
+             origin_inputs = input_ids
+@@ -1033,9 +1042,12 @@ class GenerationMixin:
+ 
+             origin_len = np.sum(valid_length_each_example)
+             prepare_time = time.time() - prepare_time
++            prefill_time = time.time()
+             logger.debug("forward prepare time: %s s", prepare_time)
+ 
+             prefill = True
++            is_first_token = False
++            nb_iterations = 0
+             model_kwargs["origin_inputs"] = origin_inputs
+ 
+             if hasattr(self.config, 'pet_config') and self.config.pet_config.pet_type == "slora":
+@@ -1063,7 +1075,19 @@ class GenerationMixin:
+                     else:
+                         block_tables, slot_mapping = self.block_mgr.assemble_pa_inc_inputs(valid_length_each_example,
+                                                                                            is_finished)
++                nb_iterations += 1
++                logger.debug(f"Iteration: {nb_iterations}")
+                 self.profile.start_profiling(valid_length_each_example[0] - input_ids_length)
++
++                if self.collocator is not None:
++                    if prefill:
++                        self.collocator.wait_prefill_ready()
++                        logger.info("Launch prefill")
++                    else:
++                        self.collocator.wait_decode_ready()
++                        if is_first_token:
++                            logger.info("Launch decode")
++
+                 if use_legacy:
+                     infer_output, is_finished = self.infer(input_ids=input_ids,
+                                                            valid_length_each_example=valid_length_each_example,
+@@ -1089,6 +1113,16 @@ class GenerationMixin:
+                                                                  prefill=prefill,
+                                                                  is_finished=is_finished,
+                                                                  **model_kwargs)
++
++                if self.collocator is not None:
++                    if prefill:
++                        self.collocator.prefill_done()
++                        logger.info("Launch prefill Done")
++                    else:
++                        self.collocator.decode_done()
++                        if is_first_token:
++                            logger.info("Launch decode Done")
++
+                 self.profile.stop_profiling(valid_length_each_example[0] - input_ids_length)
+                 if generation_config.return_dict_in_generate:
+                     target_list = infer_output["target_list"]
+@@ -1101,6 +1135,17 @@ class GenerationMixin:
+                 if not use_legacy or generation_config.use_past:
+                     if prefill and "origin_inputs" in model_kwargs:
+                         model_kwargs.pop("origin_inputs")
++                    if is_first_token:
++                        ttft = time.time() - ttft
++                        logger.info("TTFT: %s s", ttft)
++                        is_first_token = False
++                    if prefill:
++                        prefill_time = time.time() - prefill_time
++                        generate_time = time.time()
++                        nb_iterations = 0
++                        logger.info("prefill time: %s s; prefilled tokens: %s tokens; prefill speed: %s tokens/s, batch_size %s, input_ids_length %s, prefill padded speed: %s tokens/s",
++                                    prefill_time, origin_len, origin_len / prefill_time, batch_size, input_ids_length, (batch_size * input_ids_length) / prefill_time)
++                        is_first_token = True
+                     prefill = False
+ 
+                 for i in range(batch_size):
+@@ -1139,7 +1184,11 @@ class GenerationMixin:
+                 streamer.end()
+ 
+             generate_len = np.sum(valid_length_each_example) - origin_len
++            generate_time = time.time() - generate_time
+             total_time = time.time() - total_time
++            logger.info("decode time: %s s; generated tokens: %s tokens; generate speed: %s tokens/s, batch_size %s, nb decode iteration %s, ITL %s",
++                        generate_time, generate_len, generate_len / generate_time, batch_size, nb_iterations, generate_time / nb_iterations)
++
+             logger.info("total time: %s s; generated tokens: %s tokens; generate speed: %s tokens/s",
+                         total_time, generate_len, generate_len / total_time)
+             self.detailed_latency.print_info()
+diff --git a/mindformers/mumin/__init__.py b/mindformers/mumin/__init__.py
+new file mode 100644
+index 000000000..e69de29bb
+diff --git a/mindformers/mumin/collocator.py b/mindformers/mumin/collocator.py
+new file mode 100644
+index 000000000..042fbdfe4
+--- /dev/null
++++ b/mindformers/mumin/collocator.py
+@@ -0,0 +1,586 @@
++import time
++import os
++from typing import Optional
++
++import posix_ipc
++import mmap
++
++from mindformers.tools.logger import logger
++
++def _init_semaphore(name:str, initial_value:int):
++    sem = posix_ipc.Semaphore(name=name, flags=posix_ipc.O_CREAT, initial_value=initial_value)
++    while (sem.value > initial_value):
++        sem.acquire()
++    while (sem.value < initial_value):
++        sem.release()
++    return sem
++
++def _init_shared_memory(name:str, size:int, initial_value:int):
++    sm = posix_ipc.SharedMemory(name=name, flags=posix_ipc.O_CREAT, size=size)
++    sm_file = mmap.mmap(sm.fd, sm.size)
++    sm_file.seek(0)
++    sm_file.write_byte(initial_value)
++    sm_file.seek(0)
++    sm.close_fd()
++    return (sm, sm_file)
++
++class CollocatorDevices:
++    '''Class to collocate execution through IPC
++    When all devices synchronizes the launch of prefill/decode and logits
++    '''
++
++    def __init__(self):
++        logger.info("CollocatorDevices: __init__")
++        if os.environ.get("MS_ENABLE_LCCL", False) not in ['on']:
++            logger.warning("May need to export MS_ENABLE_LCCL=on")
++        ms_dev_runtime_conf = os.environ.get("MS_DEV_RUNTIME_CONF", False)
++        if ms_dev_runtime_conf is False or "comm_init_lccl_only:true" not in ms_dev_runtime_conf:
++            logger.warning("May need to export MS_DEV_RUNTIME_CONF=\"comm_init_lccl_only:true\"")
++        disable_custom_kernel = os.environ.get("MS_INTERNAL_DISABLE_CUSTOM_KERNEL_LIST", False)
++        if disable_custom_kernel is False or "MatMulAllReduce" not in disable_custom_kernel:
++            logger.warning("May need to export MS_INTERNAL_DISABLE_CUSTOM_KERNEL_LIST=MatMulAllReduce")
++
++        self.nb_devices = int(os.environ.get('MS_WORKER_NUM', -1))
++        rt_devices = os.environ.get("ASCEND_RT_VISIBLE_DEVICES", None)
++        if rt_devices is not None:
++            rt_devices = [int(i) for i in rt_devices.split(',')]
++            assert (self.nb_devices <= len(rt_devices))
++            if self.nb_devices < len(rt_devices):
++                rt_devices = rt_devices[:self.nb_devices]
++        elif self.nb_devices != -1:
++            rt_devices = list(range(self.nb_devices))
++        else:
++            rt_devices = list(range(8))
++        assert rt_devices is not None
++
++        self.lock_prefill_launch = posix_ipc.Semaphore(name="/lock_prefill_launch", flags=0)
++        self.lock_prefill_launch_devices = []
++        for i in rt_devices:
++            self.lock_prefill_launch_devices.append(posix_ipc.Semaphore(name=f"/lock_prefill_launch{i}", flags=0))
++        self.lock_decode_launch = posix_ipc.Semaphore(name="/lock_decode_launch", flags=0)
++        self.lock_decode_launch_devices = []
++        for i in rt_devices:
++            self.lock_decode_launch_devices.append(posix_ipc.Semaphore(name=f"/lock_decode_launch{i}", flags=0))
++        self.lock_logits_launch = posix_ipc.Semaphore(name="/lock_logits_launch", flags=0)
++        self.lock_logits_launch_devices = []
++        for i in rt_devices:
++            self.lock_logits_launch_devices.append(posix_ipc.Semaphore(name=f"/lock_logits_launch{i}", flags=0))
++
++        self.id = os.environ.get("MASTER_PORT", 0)
++        if self.id == 0:
++            logger.warning("please set a MASTER_PORT,  export MASTER_PORT=XXX")
++
++        self.rw = _init_semaphore(name=f"/{self.id}.rw", initial_value=1)
++        self.barrier_ready = _init_semaphore(name=f"/{self.id}.barrier_ready", initial_value=0)
++        (self.counter_memory_ready, self.counter_file_ready) = _init_shared_memory(name=f"/{self.id}.counter_ready", size=1, initial_value=0)
++        self.barrier_done = _init_semaphore(name=f"/{self.id}.barrier_done", initial_value=0)
++        (self.counter_memory_done, self.counter_file_done) = _init_shared_memory(name=f"/{self.id}.counter_done", size=1, initial_value=0)
++
++        self.need_release_logits = False
++
++    def __del__(self):
++        # clean global shared memory
++        self.lock_prefill_launch.close()
++        for lock_prefill_launch_device in self.lock_prefill_launch_devices:
++            lock_prefill_launch_device.close()
++        self.lock_decode_launch.close()
++        for lock_decode_launch_device in self.lock_decode_launch_devices:
++            lock_decode_launch_device.close()
++        self.lock_logits_launch.close()
++        for lock_logits_launch_device in self.lock_logits_launch_devices:
++            lock_logits_launch_device.close()
++
++        # clean local LLM shared memory generated
++        self.rw.close()
++        self.barrier_ready.close()
++        self.counter_file_ready.close()
++        self.barrier_done.close()
++        self.counter_file_done.close()
++        try:
++            self.rw.unlink()
++        except posix_ipc.ExistentialError:
++            pass
++        try:
++            self.barrier_ready.unlink()
++        except posix_ipc.ExistentialError:
++            pass
++        try:
++            self.counter_memory_ready.unlink()
++        except posix_ipc.ExistentialError:
++            pass
++        try:
++            self.barrier_done.unlink()
++        except posix_ipc.ExistentialError:
++            pass
++        try:
++            self.counter_memory_done.unlink()
++        except posix_ipc.ExistentialError:
++            pass
++
++    def __exit__(self):
++        # clean global shared memory
++        self.lock_prefill_launch.close()
++        for lock_prefill_launch_device in self.lock_prefill_launch_devices:
++            lock_prefill_launch_device.close()
++        self.lock_decode_launch.close()
++        for lock_decode_launch_device in self.lock_decode_launch_devices:
++            lock_decode_launch_device.close()
++        self.lock_logits_launch.close()
++        for lock_logits_launch_device in self.lock_logits_launch_devices:
++            lock_logits_launch_device.close()
++
++        # clean local LLM shared memory generated
++        self.rw.close()
++        self.barrier_ready.close()
++        self.counter_file_ready.close()
++        self.barrier_done.close()
++        self.counter_file_done.close()
++        try:
++            self.rw.unlink()
++        except posix_ipc.ExistentialError:
++            pass
++        try:
++            self.barrier_ready.unlink()
++        except posix_ipc.ExistentialError:
++            pass
++        try:
++            self.counter_memory_ready.unlink()
++        except posix_ipc.ExistentialError:
++            pass
++        try:
++            self.barrier_done.unlink()
++        except posix_ipc.ExistentialError:
++            pass
++        try:
++            self.counter_memory_done.unlink()
++        except posix_ipc.ExistentialError:
++            pass
++
++
++    def _update_semaphore_list(self):
++        if len(self.lock_prefill_launch_devices) != self.nb_devices:
++            rt_devices = os.environ.get("ASCEND_RT_VISIBLE_DEVICES", None)
++            if rt_devices is not None:
++                rt_devices = [int(i) for i in rt_devices.split(',')]
++                assert (self.nb_devices <= len(rt_devices))
++                if self.nb_devices < len(rt_devices):
++                    rt_devices = rt_devices[:self.nb_devices]
++            else:
++                rt_devices = list(range(self.nb_devices))
++
++            for lock_prefill_launch_device in self.lock_prefill_launch_devices:
++                lock_prefill_launch_device.close()
++            self.lock_prefill_launch_devices.clear()
++            for lock_decode_launch_device in self.lock_decode_launch_devices:
++                lock_decode_launch_device.close()
++            self.lock_decode_launch_devices.clear()
++            for lock_logits_launch_device in self.lock_logits_launch_devices:
++                lock_logits_launch_device.close()
++            self.lock_logits_launch_devices.clear()
++
++            for i in rt_devices:
++                self.lock_prefill_launch_devices.append(posix_ipc.Semaphore(name=f"/lock_prefill_launch{i}", flags=0))
++                self.lock_decode_launch_devices.append(posix_ipc.Semaphore(name=f"/lock_decode_launch{i}", flags=0))
++                self.lock_logits_launch_devices.append(posix_ipc.Semaphore(name=f"/lock_logits_launch{i}", flags=0))
++
++    def check_number_devices(self):
++        if self.nb_devices == -1:
++            self.nb_devices = int(os.environ.get('MS_WORKER_NUM', -1))
++            assert (self.nb_devices != -1)
++            self._update_semaphore_list()
++
++
++    def prefill_ready(self, timeout: Optional[float] = None):
++        '''
++        Check that the LLM is ready to launch prefill, if so return True else return False
++        Can be call before launching the prefill instead of wait_prefill_ready
++
++        Acquire the prefill locks
++
++        Garantee all process is ready
++        Check that no other LLM (using this lib) is currently launching a prefill
++
++        NB: (not implemented yet) can add a timeout, in this case return False
++
++        @param timeout(None|float) Optional: time to wait to acquire the lock (not implemented yet)
++        @return True if prefill can be launched, else retrn False
++
++        @see wait_prefill_ready
++        '''
++        self.rw.acquire()
++
++        self.counter_file_ready.seek(0)
++        ctn = self.counter_file_ready.read_byte()
++        ctn += 1
++
++        if ctn == self.nb_devices:
++            self.lock_prefill_launch.acquire() # Need if we considere that the device id are not order and consecutive
++            for lock_prefill_launch_device in self.lock_prefill_launch_devices:
++                lock_prefill_launch_device.acquire()
++
++            self.counter_file_ready.seek(0)
++            self.counter_file_ready.write_byte(0)
++            for _ in range(self.nb_devices):
++                self.barrier_ready.release()
++            self.lock_prefill_launch.release()
++        else:
++            self.counter_file_ready.seek(0)
++            self.counter_file_ready.write_byte(ctn)
++
++        self.rw.release()
++        self.barrier_ready.acquire()
++        return True
++
++    def wait_prefill_ready(self, period:float=0.001, timeout: Optional[float] = None):
++        '''
++        Call before launching the prefill
++
++        Wait until the prefill is ready to be launched
++
++        @param period(float): sleep period between call prefill_ready
++        @param timeout(None|float) Optional: time to wait to acquire the lock (not implemented yet)
++
++        @see prefill_ready
++        '''
++        while (not self.prefill_ready()):
++            time.sleep(period)
++
++    def prefill_done(self):
++        '''
++        Call when the prefill is finish to run
++
++        Release prefill lock
++        '''
++        self.rw.acquire()
++
++        self.counter_file_ready.seek(0)
++        ctn = self.counter_file_ready.read_byte()
++        ctn += 1
++
++        if ctn == self.nb_devices:
++            # self.lock_prefill_launch.acquire() # Need if we considere that the device id are not order and consecutive
++            for lock_prefill_launch_device in self.lock_prefill_launch_devices:
++                lock_prefill_launch_device.release()
++
++            self.counter_file_ready.seek(0)
++            self.counter_file_ready.write_byte(0)
++            for _ in range(self.nb_devices):
++                self.barrier_ready.release()
++            # self.lock_prefill_launch.release()
++        else:
++            self.counter_file_ready.seek(0)
++            self.counter_file_ready.write_byte(ctn)
++
++        self.rw.release()
++        self.barrier_ready.acquire()
++
++
++    def decode_ready(self, timeout: Optional[float] = None):
++        '''
++        Check that the LLM is ready to launch decode, if so return True else return False
++        Can be call before launching the decode instead of wait_decode_ready
++
++        @param timeout(None|float) Optional: time to wait to acquire the lock (not implemented yet)
++        @return True if decode can be launched, else retrn False
++
++        @see wait_decode_ready
++        '''
++        return True
++
++    def wait_decode_ready(self, period:float=0.001, timeout: Optional[float] = None):
++        '''
++        Call before launching the decode
++
++        Wait until the decode is ready to be launched
++
++        @param period(float): sleep period between call decode_ready
++        @param timeout(None|float) Optional: time to wait to acquire the lock (not implemented yet)
++
++        @see decode_ready
++        '''
++        while (not self.decode_ready()):
++            time.sleep(period)
++
++    def decode_done(self):
++        '''
++        Call when the decode is finish to run
++        '''
++        pass
++
++
++    def logits_ready(self, timeout: Optional[float] = None):
++        '''
++        Check that the LLM is ready to launch logits, if so return True else return False
++        Can be call before launching the logits instead of wait_logits_ready
++
++        Acquire the logits locks
++
++        Garantee all process is ready
++        Check that no other LLM (using this lib) is currently launching a logits
++
++        NB: (not implemented yet) can add a timeout, in this case return False
++
++        @param timeout(None|float) Optional: time to wait to acquire the lock (not implemented yet)
++        @return True if logits can be launched, else retrn False
++
++        @see wait_logits_ready
++        '''
++        if self.lock_prefill_launch_devices[0].value != 0 or self.lock_decode_launch_devices[0].value != 0:
++            self.rw.acquire()
++
++            self.counter_file_ready.seek(0)
++            ctn = self.counter_file_ready.read_byte()
++            ctn += 1
++
++            if ctn == self.nb_devices:
++                self.lock_logits_launch.acquire() # Need if we considere that the device id are not order and consecutive
++                for lock_logits_launch_device in self.lock_logits_launch_devices:
++                    lock_logits_launch_device.acquire()
++
++                self.counter_file_ready.seek(0)
++                self.counter_file_ready.write_byte(0)
++                for _ in range(self.nb_devices):
++                    self.barrier_ready.release()
++                self.lock_logits_launch.release()
++            else:
++                self.counter_file_ready.seek(0)
++                self.counter_file_ready.write_byte(ctn)
++
++            self.rw.release()
++            self.barrier_ready.acquire()
++            self.need_release_logits = True
++        else:
++            self.need_release_logits = False
++        return True
++
++    def wait_logits_ready(self, period:float=0.001, timeout: Optional[float] = None):
++        '''
++        Call before launching the logits
++
++        Wait until the logits is ready to be launched
++
++        @param period(float): sleep period between call logits_ready
++        @param timeout(None|float) Optional: time to wait to acquire the lock (not implemented yet)
++
++        @see logits_ready
++        '''
++        while (not self.logits_ready()):
++            time.sleep(period)
++
++    def logits_done(self):
++        '''
++        Call when the logits is finish to run
++
++        Release logits lock
++        '''
++        if self.need_release_logits:
++            self.rw.acquire()
++
++            self.counter_file_ready.seek(0)
++            ctn = self.counter_file_ready.read_byte()
++            ctn += 1
++
++            if ctn == self.nb_devices:
++                # self.lock_logits_launch.acquire() # Need if we considere that the device id are not order and consecutive
++                for lock_logits_launch_device in self.lock_logits_launch_devices:
++                    lock_logits_launch_device.release()
++
++                self.counter_file_ready.seek(0)
++                self.counter_file_ready.write_byte(0)
++                for _ in range(self.nb_devices):
++                    self.barrier_ready.release()
++                # self.lock_logits_launch.release()
++            else:
++                self.counter_file_ready.seek(0)
++                self.counter_file_ready.write_byte(ctn)
++
++            self.rw.release()
++            self.barrier_ready.acquire()
++
++
++class CollocatorMaster:
++    '''Class to collocate execution through IPC
++    When a master process manage the synchronization the launch of prefill/decode for all the devices
++    '''
++
++    def __init__(self):
++        logger.info("CollocatorMaster: __init__")
++        if os.environ.get("MS_ENABLE_LCCL", False) not in ['on']:
++            logger.warning("May need to export MS_ENABLE_LCCL=on")
++        ms_dev_runtime_conf = os.environ.get("MS_DEV_RUNTIME_CONF", False)
++        if ms_dev_runtime_conf is False or "comm_init_lccl_only:true" not in ms_dev_runtime_conf:
++            logger.warning("May need to export MS_DEV_RUNTIME_CONF=\"comm_init_lccl_only:true\"")
++        disable_custom_kernel = os.environ.get("MS_INTERNAL_DISABLE_CUSTOM_KERNEL_LIST", False)
++        if disable_custom_kernel is False or "MatMulAllReduce" not in disable_custom_kernel:
++            logger.warning("May need to export MS_INTERNAL_DISABLE_CUSTOM_KERNEL_LIST=MatMulAllReduce")
++
++        rt_devices = os.environ.get("ASCEND_RT_VISIBLE_DEVICES", None)
++        if rt_devices is not None:
++            rt_devices = [int(i) for i in rt_devices.split(',')]
++        else:
++            nb_devices = int(os.environ.get('MS_WORKER_NUM'))
++            rt_devices = list(range(nb_devices))
++        assert rt_devices is not None
++
++        self.lock_prefill_launch = posix_ipc.Semaphore(name="/lock_prefill_launch", flags=0)
++        self.lock_prefill_launch_devices = []
++        for i in rt_devices:
++            self.lock_prefill_launch_devices.append(posix_ipc.Semaphore(name=f"/lock_prefill_launch{i}", flags=0))
++        self.lock_decode_launch = posix_ipc.Semaphore(name="/lock_decode_launch", flags=0)
++        self.lock_decode_launch_devices = []
++        for i in rt_devices:
++            self.lock_decode_launch_devices.append(posix_ipc.Semaphore(name=f"/lock_decode_launch{i}", flags=0))
++        self.lock_logits_launch = posix_ipc.Semaphore(name="/lock_logits_launch", flags=0)
++        self.lock_logits_launch_devices = []
++        for i in rt_devices:
++            self.lock_logits_launch_devices.append(posix_ipc.Semaphore(name=f"/lock_logits_launch{i}", flags=0))
++
++    def __del__(self):
++        self.lock_prefill_launch.close()
++        for lock_prefill_launch_device in self.lock_prefill_launch_devices:
++            lock_prefill_launch_device.close()
++        self.lock_decode_launch.close()
++        for lock_decode_launch_device in self.lock_decode_launch_devices:
++            lock_decode_launch_device.close()
++        self.lock_logits_launch.close()
++        for lock_logits_launch_device in self.lock_logits_launch_devices:
++            lock_logits_launch_device.close()
++
++    def __exit__(self):
++        self.lock_prefill_launch.close()
++        for lock_prefill_launch_device in self.lock_prefill_launch_devices:
++            lock_prefill_launch_device.close()
++        self.lock_decode_launch.close()
++        for lock_decode_launch_device in self.lock_decode_launch_devices:
++            lock_decode_launch_device.close()
++        self.lock_logits_launch.close()
++        for lock_logits_launch_device in self.lock_logits_launch_devices:
++            lock_logits_launch_device.close()
++
++    def prefill_ready(self, timeout: Optional[float] = None):
++        '''
++        Check that the LLM is ready to launch prefill, if so return True else return False
++        Can be call before launching the prefill instead of wait_prefill_ready
++
++        Acquire the prefill locks
++
++        Check that no other LLM (using this lib) is currently launching a prefill
++
++        NB: (not implemented yet) can add a timeout, in this case return False
++
++        @param timeout(None|float) Optional: time to wait to acquire the lock (not implemented yet)
++        @return True if prefill can be launched, else retrn False
++
++        @see wait_prefill_ready
++        '''
++        self.lock_prefill_launch.acquire() # Need if we considere that the device id are not order and consecutive
++        for lock_prefill_launch_device in self.lock_prefill_launch_devices:
++            lock_prefill_launch_device.acquire()
++        self.lock_prefill_launch.release()
++        return True
++
++    def wait_prefill_ready(self, period:float=0.001, timeout: Optional[float] = None):
++        '''
++        Call before launching the prefill
++
++        Wait until the prefill is ready to be launched
++
++        @param period(float): sleep period between call prefill_ready
++        @param timeout(None|float) Optional: time to wait to acquire the lock (not implemented yet)
++
++        @see prefill_ready
++        '''
++        while (not self.prefill_ready()):
++            time.sleep(period)
++
++    def prefill_done(self):
++        '''
++        Call when the prefill is finish to run
++
++        Release prefill lock
++        '''
++        # self.lock_prefill_launch.acquire()
++        for lock_prefill_launch_device in self.lock_prefill_launch_devices:
++            lock_prefill_launch_device.release()
++        # self.lock_prefill_launch.release()
++
++
++    def decode_ready(self, timeout: Optional[float] = None):
++        '''
++        Check that the LLM is ready to launch decode, if so return True else return False
++        Can be call before launching the decode instead of wait_decode_ready
++
++        @param timeout(None|float) Optional: time to wait to acquire the lock (not implemented yet)
++        @return True if decode can be launched, else retrn False
++
++        @see wait_decode_ready
++        '''
++        return True
++
++    def wait_decode_ready(self, period:float=0.001, timeout: Optional[float] = None):
++        '''
++        Call before launching the decode
++
++        Wait until the decode is ready to be launched
++
++        @param period(float): sleep period between call decode_ready
++        @param timeout(None|float) Optional: time to wait to acquire the lock (not implemented yet)
++
++        @see decode_ready
++        '''
++        while (not self.decode_ready()):
++            time.sleep(period)
++
++    def decode_done(self):
++        '''
++        Call when the decode is finish to run
++        '''
++        pass
++
++
++    def logits_ready(self, timeout: Optional[float] = None):
++        '''
++        Check that the LLM is ready to launch logits, if so return True else return False
++        Can be call before launching the logits instead of wait_logits_ready
++
++        Acquire the logits locks
++
++        Check that no other LLM (using this lib) is currently launching a logits
++
++        NB: (not implemented yet) can add a timeout, in this case return False
++
++        @param timeout(None|float) Optional: time to wait to acquire the lock (not implemented yet)
++        @return True if logits can be launched, else retrn False
++
++        @see wait_logits_ready
++        '''
++        self.lock_logits_launch.acquire() # Need if we considere that the device id are not order and consecutive
++        for lock_logits_launch_device in self.lock_logits_launch_devices:
++            lock_logits_launch_device.acquire()
++        self.lock_logits_launch.release()
++        return True
++
++    def wait_logits_ready(self, period:float=0.001, timeout: Optional[float] = None):
++        '''
++        Call before launching the logits
++
++        Wait until the logits is ready to be launched
++
++        @param period(float): sleep period between call logits_ready
++        @param timeout(None|float) Optional: time to wait to acquire the lock (not implemented yet)
++
++        @see logits_ready
++        '''
++        while (not self.logits_ready()):
++            time.sleep(period)
++
++    def logits_done(self):
++        '''
++        Call when the logits is finish to run
++
++        Release logits lock
++        '''
++        # self.lock_logits_launch.acquire()
++        for lock_logits_launch_device in self.lock_logits_launch_devices:
++            lock_logits_launch_device.release()
++        # self.lock_logits_launch.release()
+diff --git a/mindformers/mumin/mumin_memory_clean.py b/mindformers/mumin/mumin_memory_clean.py
+new file mode 100644
+index 000000000..f3512dbea
+--- /dev/null
++++ b/mindformers/mumin/mumin_memory_clean.py
+@@ -0,0 +1,38 @@
++import posix_ipc
++
++def clean_semaphore(name:str):
++  try:
++    posix_ipc.unlink_semaphore(name)
++    print(f"Semaphore {name} unlink")
++  except posix_ipc.ExistentialError:
++    print(f"Semaphore {name} does not exist")
++
++def clean_shared_memory(name:str):
++    try:
++        posix_ipc.unlink_shared_memory(name)
++        print(f"SharedMemory unlink {name}")
++    except posix_ipc.ExistentialError:
++        print(f"SharedMemory {name} does not exit")
++
++print("Clean MuMIn global shared memory")
++clean_semaphore(name="/lock_prefill_launch")
++for i in range(8):
++  clean_semaphore(name=f"/lock_prefill_launch{i}")
++clean_semaphore(name="/lock_decode_launch")
++for i in range(8):
++  clean_semaphore(name=f"/lock_decode_launch{i}")
++clean_semaphore(name="/lock_logits_launch")
++for i in range(8):
++  clean_semaphore(name=f"/lock_logits_launch{i}")
++print()
++
++print("Clean MuMIn local shared memory")
++for i in ["8008", "1001", "2002", "3003", "3003"]:
++    clean_semaphore(f"/{i}.barrier")
++    clean_semaphore(f"/{i}.barrier_ready")
++    clean_semaphore(f"/{i}.barrier_done")
++    clean_semaphore(f"/{i}.rw")
++    clean_shared_memory(f"/{i}.counter")
++    clean_shared_memory(f"/{i}.counter_ready")
++    clean_shared_memory(f"/{i}.counter_done")
++print()
+diff --git a/mindformers/mumin/mumin_memory_init.py b/mindformers/mumin/mumin_memory_init.py
+new file mode 100644
+index 000000000..8f5da5473
+--- /dev/null
++++ b/mindformers/mumin/mumin_memory_init.py
+@@ -0,0 +1,22 @@
++import posix_ipc
++
++def init_semaphore(name:str, initial_value:int):
++  sem = posix_ipc.Semaphore(name=name, flags=posix_ipc.O_CREAT, initial_value=initial_value)
++  while (sem.value > initial_value):
++    sem.acquire()
++  while (sem.value < initial_value):
++    sem.release()
++  print(f"Semapore {sem.name=} created with {sem.value=}")
++  return sem
++
++print("Init MuMIn global shared memory")
++init_semaphore(name="/lock_prefill_launch", initial_value=1)
++for i in range(8):
++  init_semaphore(name=f"/lock_prefill_launch{i}", initial_value=1)
++init_semaphore(name="/lock_decode_launch", initial_value=1)
++for i in range(8):
++  init_semaphore(name=f"/lock_decode_launch{i}", initial_value=1)
++init_semaphore(name="/lock_logits_launch", initial_value=1)
++for i in range(8):
++  init_semaphore(name=f"/lock_logits_launch{i}", initial_value=1)
++print()
+diff --git a/mindformers/mumin/mumin_memory_restart.sh b/mindformers/mumin/mumin_memory_restart.sh
+new file mode 100755
+index 000000000..66d43b634
+--- /dev/null
++++ b/mindformers/mumin/mumin_memory_restart.sh
+@@ -0,0 +1,7 @@
++#!/bin/bash
++
++# clean the memory
++python mumin_memory_clean.py
++
++# init the memory
++python mumin_memory_init.py
+diff --git a/requirements.txt b/requirements.txt
+index 170015197..557278ebd 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -21,4 +21,5 @@ safetensors
+ tensorboardX
+ deprecated>=1.2.0
+ pybind11 # for megatron dataset
+-transformers==4.51.3
+\ No newline at end of file
++transformers==4.51.3
++posix_ipc
+\ No newline at end of file
+-- 
+2.50.0.windows.1
+
