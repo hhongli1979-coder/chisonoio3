@@ -43,6 +43,7 @@ class BaseWeightProcessor:
         self.is_310 = is_310p()
         self.pp_group_size = get_pp_world_size()
         # self.tp_group_size = get_group_size()
+        self.pp_group_size = get_pp_world_size()
         self.tp_group_size = get_tensor_model_parallel_world_size()
         self.global_rank_id = get_rank()
         self.rank_id = get_tensor_model_parallel_rank()

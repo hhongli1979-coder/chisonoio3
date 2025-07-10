@@ -16,6 +16,7 @@
 # limitations under the License.
 # ============================================================================
 
+import numpy as np
 from typing import Tuple, Type
 
 from torch import nn
@@ -24,7 +25,7 @@ from vllm.config import ModelConfig, ModelImpl
 
 from vllm.model_executor.models import ModelRegistry
 from vllm_mindspore.model_executor.models.registry import MindSporeModelRegistry
-from vllm.model_executor.model_loader.utils import resolve_transformers_fallback
+# from vllm.model_executor.model_loader.utils import resolve_transformers_fallback
 
 def get_ms_model_architecture(model_config: ModelConfig) -> Tuple[Type[nn.Module], str]:
     architectures = getattr(model_config.hf_config, "architectures", [])
@@ -43,3 +44,26 @@ def get_ms_model_architecture(model_config: ModelConfig) -> Tuple[Type[nn.Module
         raise RecursionError("MindSpore unsupport reward model task now!")
 
     return model_cls, arch
+
+def convert_uint64_to_fp32(arr: np.ndarray):
+    arr_fp32 = arr.view(np.float32)
+    output = arr_fp32[:, :, 0::2]
+    return output
+
+def np_int4data_pack_to_int8_3d(np_data):
+    np_data = np_data.astype(np.int8)
+    np_data &= 0x000F
+    np_data[::, ::, 0::2] <<= 0
+    np_data[::, ::, 1::2] <<= 4
+    np_int4_data = np_data[::, ::, 0::2] | np_data[::, ::, 1::2]
+    return np_int4_data
+
+def unpack_int8_to_int4_3d(packed_data):
+    low_nibbles = (packed_data & 0x0F).astype(np.uint8)
+    high_nibbles = ((packed_data >> 4) & 0x0F).astype(np.uint8)
+
+    unpacked = np.empty((*packed_data.shape[:2], packed_data.shape[2] * 2), dtype=np.uint8)
+    unpacked[..., 0::2] = low_nibbles
+    unpacked[..., 1::2] = high_nibbles
+
+    return unpacked

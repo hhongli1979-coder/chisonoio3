@@ -84,7 +84,7 @@ class DeepseekV3ForCausalLM(MfModelBase, SupportsPP):
         self.sampler = get_sampler()
         self.set_modules({"model": self.network})
         self.num_layers = self.model_config.get_num_layers(self.parallel_config)
-        
+
         self.kv_caches = [Fake_MLA() for i in range(self.num_layers)]
         compilation_config = get_current_vllm_config().compilation_config
 
@@ -217,6 +217,29 @@ class DeepseekV3ForCausalLM(MfModelBase, SupportsPP):
                             act_quant_dtype=msdtype.int8, act_quant_granularity=QuantGranularity.PER_TOKEN,
                             opname_blacklist=['lm_head', 'lkv2kv'])
             layer_policies = OrderedDict()
+        elif quant_type.lower() == 'a8w4':
+            cfg = PTQConfig(mode=quant_mode, backend=BackendTarget.ASCEND, weight_quant_dtype=msdtype.int8,
+                            act_quant_dtype=msdtype.int8,
+                            outliers_suppression=OutliersSuppressionType.OUTLIER_SUPPRESSION_LITE,
+                            opname_blacklist=['lm_head', 'lkv2kv'], weight_clip=True)
+            mlp_config = PTQConfig(mode=quant_mode, backend=BackendTarget.ASCEND, weight_quant_dtype=msdtype.int8,
+                                   act_quant_dtype=msdtype.int8,
+                                   outliers_suppression=OutliersSuppressionType.NONE,
+                                   precision_recovery=PrecisionRecovery.NONE,
+                                   act_quant_granularity=QuantGranularity.PER_TOKEN,
+                                   weight_quant_granularity=QuantGranularity.PER_CHANNEL,
+                                   weight_clip=True)
+            gptq_config = GPTQQuantConfig(static_groups=True, desc_act=True)
+            moe_cfg = PTQConfig(mode=quant_mode, backend=BackendTarget.ASCEND, weight_quant_dtype=msdtype.qint4x2,
+                                act_quant_dtype=msdtype.int8, act_quant_granularity=QuantGranularity.PER_TOKEN,
+                                weight_quant_granularity=QuantGranularity.PER_GROUP, group_size=256,
+                                algo_args=gptq_config, precision_recovery=PrecisionRecovery.GPTQ, weight_clip=True)
+            layer_policies = OrderedDict({r'.*\.feed_forward\.w2.*': mlp_config,
+                                          r'.*\.feed_forward\.w_gate_hidden.*': mlp_config,
+                                          r'.*\.shared_experts\.w2.*': mlp_config,
+                                          r'.*\.shared_experts\.w_gate_hidden.*': mlp_config,
+                                          r'.*\.routed_experts\.ffn\.w_gate_hidden.*': moe_cfg,
+                                          r'.*\.routed_experts\.ffn\.w2.*': moe_cfg})
         else:
             logger.warning("Input unsupported quant type: %s.", quant_type)
             return None
