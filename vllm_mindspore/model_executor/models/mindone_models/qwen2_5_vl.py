@@ -17,7 +17,7 @@
 """Inference-only Qwen2.5-VL model compatible with HuggingFace weights."""
 # yapf:disable
 from functools import cached_property, partial
-from typing import Any, Iterable, List, Mapping, Optional, Tuple, Union
+from typing import Any, Iterable, Mapping, Optional, Tuple, Union
 
 import mindspore
 import numpy as np
@@ -29,7 +29,6 @@ from mindone.transformers.models.qwen2_5_vl.modeling_qwen2_5_vl import (
     Qwen2_5_VLPreTrainedModel)
 from mindspore import Tensor, mint, mutable, nn, ops
 from mindspore.common.api import _pynative_executor
-from vllm.attention.backends.abstract import AttentionMetadata
 from vllm.config import VllmConfig
 from vllm.model_executor.models.qwen2_5_vl import (
     Qwen2_5_VLConfig, Qwen2_5_VLDummyInputsBuilder)
@@ -43,6 +42,7 @@ from vllm.model_executor.models.qwen2_5_vl import (
 from vllm.model_executor.models.qwen2_5_vl import (
     Qwen2_5_VLProcessingInfo, Qwen2_5_VLVideoEmbeddingInputs,
     Qwen2_5_VLVideoInputs, Qwen2_5_VLVideoPixelInputs)
+from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.multimodal import MULTIMODAL_REGISTRY
 from vllm.multimodal.inputs import MultiModalKwargs
 from vllm.multimodal.parse import MultiModalDataItems
@@ -53,8 +53,9 @@ from vllm.transformers_utils.config import uses_mrope
 from vllm_mindspore.model_executor.layers.sampler import (SamplerOutput,
                                                           get_sampler)
 from vllm_mindspore.model_executor.models.attention_mask import (
-    LowerTriangularMask)
-from vllm_mindspore.model_executor.models.interfaces import SupportsMultiModal
+    MultiModalLowerTriangularMask)
+from vllm_mindspore.model_executor.models.interfaces import (
+    MultiModalEmbeddings, SupportsMultiModal)
 from vllm_mindspore.model_executor.models.mindone_models.qwen2 import (
     MindONEModelBase)
 from vllm_mindspore.model_executor.models.mindone_models.qwen2 import (
@@ -63,11 +64,8 @@ from vllm_mindspore.model_executor.models.mindone_models.qwen2 import (
     vLLMQwen2Model)
 from vllm_mindspore.model_executor.models.mindone_models.utils import (
     enable_dynamic_shape)
-from vllm_mindspore.model_executor.models.model_base import Fake_Attention
 from vllm_mindspore.model_executor.models.utils import (
     maybe_prefix, merge_multimodal_embeddings)
-from vllm_mindspore.model_executor.sampling_metadata import SamplingMetadata
-from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
 # yapf:enable
 
@@ -91,17 +89,10 @@ class Qwen2ForCausalLM(vLLM_Qwen2ForCausalLM):
         self.quant_config = quant_config
         self.sampler = get_sampler()
 
-        self.set_modules({"model": self.model, "lm_head": self.lm_head})
-        self.kv_caches = [
-            Fake_Attention() for i in range(config.num_hidden_layers)
-        ]
-        compilation_config = vllm_config.compilation_config
-
-        if prefix in compilation_config.static_forward_context:
-            raise ValueError(f"Duplicate layer name: {prefix}")
-        for i in range(config.num_hidden_layers):
-            compilation_config.static_forward_context[str(
-                i)] = self.kv_caches[i]
+        self.common_preprocess(vllm_config, prefix)
+        self.casual_mask = MultiModalLowerTriangularMask(
+            dtype=vllm_config.model_config.dtype,
+            max_model_len=vllm_config.model_config.max_model_len)
 
 
 class Qwen2_5_VLMultiModalProcessor(vLLM_Qwen2_5_VLMultiModalProcessor):
@@ -191,11 +182,12 @@ class Qwen2_5_VLForConditionalGeneration(MindONEModelBase, SupportsMultiModal):
             "visual": self.visual,
             "language_model": self.language_model
         })
-        self.prefill = True
-        self.mstype = STR_DTYPE_TO_MS_DTYPE.get(self.model_config.dtype,
-                                                self.model_config.dtype)
-        self.casual_mask = LowerTriangularMask(
-            dtype=self.mstype, max_model_len=self.model_config.max_model_len)
+        #self.prefill = True
+        self.casual_mask = self.language_model.casual_mask
+        self.kv_caches = self.language_model.kv_caches
+        self.prev_prefill = False
+        self.is_graph_mode = not vllm_config.model_config.enforce_eager
+        self.run_model = None
 
     @cached_property
     def sampler(self):
@@ -301,12 +293,12 @@ class Qwen2_5_VLForConditionalGeneration(MindONEModelBase, SupportsMultiModal):
     _process_image_input = vLLM_Qwen2_5_VLForConditionalGeneration._process_image_input
     _process_video_input = vLLM_Qwen2_5_VLForConditionalGeneration._process_video_input
     _parse_and_validate_multimodal_inputs = vLLM_Qwen2_5_VLForConditionalGeneration._parse_and_validate_multimodal_inputs
-    get_multimodal_embeddings = None
+    get_multimodal_embeddings = vLLM_Qwen2_5_VLForConditionalGeneration.get_multimodal_embeddings
 
     def get_input_embeddings(
         self,
         input_ids: mindspore.Tensor,
-        multimodal_embeddings: Optional[tuple[mindspore.Tensor, ...]] = None,
+        multimodal_embeddings: Optional[MultiModalEmbeddings] = None,
     ) -> mindspore.Tensor:
         inputs_embeds = self.language_model.model.embed_tokens(input_ids)
         if multimodal_embeddings is not None:
@@ -318,8 +310,8 @@ class Qwen2_5_VLForConditionalGeneration(MindONEModelBase, SupportsMultiModal):
     def get_input_embeddings_v0(
         self,
         input_ids: mindspore.Tensor,
-        image_input: Optional[tuple[mindspore.Tensor, ...]] = None,
-        video_input: Optional[tuple[mindspore.Tensor, ...]] = None,
+        image_input: Optional[Qwen2_5_VLImageInputs] = None,
+        video_input: Optional[Qwen2_5_VLVideoInputs] = None,
     ) -> mindspore.Tensor:
         inputs_embeds = self.get_input_embeddings(input_ids)
         if image_input is not None:
@@ -345,91 +337,47 @@ class Qwen2_5_VLForConditionalGeneration(MindONEModelBase, SupportsMultiModal):
         self,
         input_ids: Tensor,
         positions: Tensor,
-        kv_caches: List[Tuple[Tensor, Tensor]],
-        attn_metadata: AttentionMetadata,
         intermediate_tensors: IntermediateTensors = None,
         inputs_embeds: Tensor = None,
     ):
-        key_caches, value_caches = self.language_model.get_kvcache()
-
-        seq_lens = attn_metadata.seq_lens
-        max_query_len = attn_metadata.max_query_len
-        # When Mutli-Step is enabled with Chunked-Prefill, prefills and
-        # decodes are scheduled together. In the first step, all the
-        # prefills turn into decodes and max_query_len will be 1.
-        if self.is_multi_step_chunked_prefill and max_query_len == 1:
-            query_lens = [1] * len(seq_lens)
-        else:
-            query_lens = attn_metadata.query_lens
-
-        seq_lens_np = np.array(seq_lens, dtype=np.int32)
-        query_lens_np = np.array(query_lens, dtype=np.int32)
-        kv_cache_lens = seq_lens_np - query_lens_np
-        is_prefill = bool(attn_metadata.num_decode_tokens == 0
-                          and kv_cache_lens.max() == 0)
-
-        if is_prefill > 0:
-            if input_ids is not None:
-                input_ids = input_ids.expand_dims(0)
-            else:
-                inputs_embeds = inputs_embeds.expand_dims(0)
-        else:
-            if input_ids is not None:
-                input_ids = input_ids.expand_dims(1)
-            else:
-                inputs_embeds = inputs_embeds.expand_dims(1)
-
+        ori_model_inputs, is_prefill = self.prepare_base_inputs(
+            input_ids, positions)
+        is_prefill = bool(is_prefill)
         if inputs_embeds is None:
             inputs_embeds = self.language_model.model.embed_tokens(input_ids)
         input_ids = None
-
-        slot_mapping = attn_metadata.slot_mapping
-        attn_mask = self.casual_mask.gen_attention_mask(
-            is_prefill, positions, query_lens)
-        seq_lens_np = np.array(attn_metadata.seq_lens, dtype=np.int32)
-        batch_valid_length = Tensor.from_numpy(seq_lens_np)
-        q_seq_lens = Tensor.from_numpy(
-            np.array(attn_metadata.query_lens, dtype=np.int32))
-        block_tables = attn_metadata.block_tables
 
         # keep position.ndim to 2, for work on mindspore dynamic shape
         if positions.ndim == 1:
             positions = positions[None]
 
         model_inputs = (\
-            input_ids,
-            positions,
-            key_caches,
-            value_caches,
+            ori_model_inputs["input_ids"],
+            ori_model_inputs["position_ids"],
+            ori_model_inputs["key_cache"],
+            ori_model_inputs["value_cache"],
             mutable(is_prefill),
-            slot_mapping,
-            attn_mask,
-            batch_valid_length,
-            q_seq_lens,
-            block_tables,
+            ori_model_inputs["slot_mapping"],
+            ori_model_inputs["attention_mask"],
+            ori_model_inputs["batch_valid_length"],
+            ori_model_inputs["q_seq_lens"],
+            ori_model_inputs["block_tables"],
             intermediate_tensors,
-            inputs_embeds
+            inputs_embeds,
         )
 
-        if is_prefill:
-            if not self.prefill:
-                self.prefill = True
-            enable_dynamic_shape(
-                self.language_model.model, *model_inputs
-            )  # enable dynamic shape once on first prefill step
-        else:
-            if self.prefill:
-                self.prefill = False
-                enable_dynamic_shape(
-                    self.language_model.model, *model_inputs
-                )  # enable dynamic shape once on first decode step
+        if self.prev_prefill != is_prefill and self.is_graph_mode:
+            enable_dynamic_shape(self.language_model.model, *model_inputs)
+        self.prev_prefill = is_prefill
+        # for dummy_attention_metadata
+        if is_prefill and not self.set_flags:  # type: ignore
+            self.set_flags = True
 
-        hidden_states = self.language_model.model(*model_inputs)
-
-        if is_prefill:
-            hidden_states = ops.squeeze(hidden_states, 0)
-        else:
-            hidden_states = ops.squeeze(hidden_states, 1)
+        if self.run_model is None:
+            self.run_model = mindspore.jit(
+                function=self.language_model.model, jit_level='O0'
+            ) if self.is_graph_mode else self.language_model.model
+        hidden_states = self.run_model(*model_inputs)  # type: ignore
 
         return hidden_states
 
@@ -437,8 +385,6 @@ class Qwen2_5_VLForConditionalGeneration(MindONEModelBase, SupportsMultiModal):
         self,
         input_ids: mindspore.Tensor,
         positions: mindspore.Tensor,
-        kv_caches: List[mindspore.Tensor],
-        attn_metadata: AttentionMetadata,
         intermediate_tensors: Optional[IntermediateTensors] = None,
         inputs_embeds: Optional[mindspore.Tensor] = None,
         **kwargs: object,
@@ -490,7 +436,6 @@ class Qwen2_5_VLForConditionalGeneration(MindONEModelBase, SupportsMultiModal):
                 input_ids = None
 
         hidden_states = self.run_language_model(input_ids, positions,
-                                                kv_caches, attn_metadata,
                                                 intermediate_tensors,
                                                 inputs_embeds)
 
