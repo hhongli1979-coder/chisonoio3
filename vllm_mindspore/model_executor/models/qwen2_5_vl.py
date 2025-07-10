@@ -38,12 +38,12 @@ import mindspore.mint as mint
 import mindspore.ops as ops
 import mindspore.mint.nn.functional as F
 from mindspore import dtype as mstype
+from vllm.model_executor.layers.sampler import SamplerOutput, get_sampler
 
 from vllm_mindspore.model_executor.layers.layernorm import RMSNorm
 from vllm_mindspore.model_executor.layers.linear import ColumnParallelLinear, RowParallelLinear
 from vllm_mindspore.model_executor.layers.logits_processor import LogitsProcessor
 from vllm_mindspore.model_executor.layers.quantization.base_config import QuantizationConfig
-from vllm_mindspore.model_executor.layers.sampler import SamplerOutput, get_sampler
 from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import ParallelLMHead
 from vllm_mindspore.model_executor.model_loader.weight_utils import default_weight_loader
 from vllm_mindspore.model_executor.models.model_base import NativeModel, AttentionWrapper
