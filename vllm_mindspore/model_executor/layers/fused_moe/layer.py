@@ -158,9 +158,9 @@ class FusedMoEParallelConfig:
         if vllm_config.additional_config is not None and vllm_config.additional_config.get("ep_size", None) is not None:
             custom_ep_size = int(vllm_config.additional_config.get("ep_size", None))
             ep_size = custom_ep_size
-            ep_rank = get_ep_group().rank_in_group // custom_ep_size
             tp_size = tp_size // custom_ep_size
-            tp_rank = tp_rank % custom_ep_size
+            tp_rank = tp_rank % tp_size
+            ep_rank = get_ep_group().rank_in_group // tp_size
             return FusedMoEParallelConfig(tp_size=tp_size,
                                           tp_rank=tp_rank,
                                           dp_size=dp_size,
