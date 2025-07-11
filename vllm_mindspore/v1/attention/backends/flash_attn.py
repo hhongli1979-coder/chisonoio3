@@ -193,8 +193,8 @@ class MsAttentionImpl(AttentionImpl):
 
 
 class FlashAttentionMetadataBuilder:
-    def __init__(self, runner: "GPUModelRunner", kv_cache_spec,
-                 block_table):
+    def __init__(self, runner: "GPUModelRunner", kv_cache_spec=None,
+                 block_table=None):
         self.runner = runner
         self.block_table = block_table
 
@@ -208,7 +208,13 @@ class FlashAttentionMetadataBuilder:
         # because it will cause a certain amount of host time.
         query_start_loc = ms.from_numpy(self.runner.query_start_loc_np[:num_reqs + 1])
         max_context_lens = self.runner.input_batch.num_computed_tokens_cpu[:num_reqs].max()
-        slot_mapping = ms.from_numpy(self.block_table.slot_mapping_np[:num_actual_tokens])
+        if self.block_table is None:
+            # If block_table is not provided, use the slot_mapping from the runner.
+            slot_mapping = ms.from_numpy(self.runner.slot_mapping_np[:num_actual_tokens])
+            block_tables = self.runner.input_batch.block_table[0].get_device_tensor()[:num_reqs]
+        else:
+            slot_mapping = ms.from_numpy(self.block_table.slot_mapping_np[:num_actual_tokens])
+            block_tables = self.block_table.get_device_tensor()[:num_reqs]
         seq_lens_np = self.runner.seq_lens_np[:num_reqs]
         max_seq_len = seq_lens_np.max()
         seq_lens = ms.from_numpy(seq_lens_np)
@@ -220,13 +226,13 @@ class FlashAttentionMetadataBuilder:
         attn_metadata = FlashAttentionMetadata(
             seq_lens=seq_lens,
             seq_lens_np=seq_lens_np,
-            block_tables=(self.block_table.get_device_tensor()[:num_reqs]),
+            block_tables=(block_tables),
             slot_mapping=slot_mapping,
             q_seq_lens=q_seq_lens,
             q_seq_lens_np=q_seq_lens_np,
             max_seq_len=max_seq_len,
             context_lens=context_lens,
             max_context_lens=max_context_lens,
-            query_start_loc = query_start_loc
+            query_start_loc=query_start_loc
         )
         return attn_metadata

@@ -216,6 +216,7 @@ setup(
     include_package_data=True,
     package_data=package_data,
     entry_points={
+        "vllm.general_plugins":["mindspore_plugin = vllm_mindspore:patch_vllm"],
         "console_scripts": [
             "vllm-mindspore=vllm_mindspore.scripts:main",
         ],

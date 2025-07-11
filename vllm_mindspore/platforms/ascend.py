@@ -109,7 +109,6 @@ class AscendPlatform(Platform):
             if use_mla:
                 return "vllm_mindspore.v1.attention.backends.flash_attn.MLABackend"
             return "vllm_mindspore.v1.attention.backends.flash_attn.FlashAttentionBackend"
-            raise RuntimeError("vLLM-MindSpore do not support v1 egine now!")
         if use_mla:
             logger.info("Using MindSpore MLA backend.")
             return "vllm_mindspore.attention.backends.ms_attn.MLABackend"
