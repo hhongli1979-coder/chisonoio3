@@ -25,60 +25,54 @@ from vllm.v1.utils import bind_kv_cache
 from vllm.v1.kv_cache_interface import FullAttentionSpec
 
 from vllm_ascend.platform import NPUPlatform
+from vllm_ascend.ascend_config import get_ascend_config
 
 logger = init_logger(__name__)
 
-@torch.inference_mode()
 def determine_available_memory(self) -> int:
-    # kv_caches: Dict[str, torch.Tensor] = {}
-    # kv_cache_spec = self.model_runner.get_kv_cache_spec()
-    # for layer_name, layer_spec in kv_cache_spec.items():
-    #     if isinstance(layer_spec, FullAttentionSpec):
-    #         # Use an empty tensor instead of `None`` to force Dynamo to pass
-    #         # it by reference, rather by specializing on the value ``None``.
-    #         npu_k_cache = torch.zeros([0, 0, 0, 0],
-    #                                     dtype=layer_spec.dtype,
-    #                                     device=self.device)
-    #         npu_v_cache = torch.zeros([0, 0, 0, 0],
-    #                                     dtype=layer_spec.dtype,
-    #                                     device=self.device)
-    #         kv_caches[layer_name] = (npu_k_cache, npu_v_cache)
-    #     else:
-    #         raise NotImplementedError
-
-    # runner_kv_caches: List[torch.Tensor] = []
-    # bind_kv_cache(
-    #     kv_caches,
-    #     self.vllm_config.compilation_config.static_forward_context,
-    #     runner_kv_caches)
-
     # Profile the memory usage of the model and get the maximum number of
     # cache blocks that can be allocated with the remaining free memory.
-    NPUPlatform.empty_cache()
+    NPUPlatform.clear_npu_memory()
 
     # Execute a forward pass with dummy inputs to profile the memory usage
     # of the model.
+    _, total_npu_memory = NPUPlatform.mem_get_info()
     self.model_runner.profile_run()
 
     # Calculate the number of blocks that can be allocated with the
     # profiled peak memory.
-    free_npu_memory, total_npu_memory = NPUPlatform.mem_get_info()
+    free_npu_memory, _ = NPUPlatform.mem_get_info()
     # NOTE(woosuk): Here we assume that the other processes using the same
     # GPU did not change their memory usage during the profiling.
-    peak_memory = self.init_npu_memory - free_npu_memory
-    assert peak_memory > 0, (
+    assert self.init_npu_memory > free_npu_memory, (
         "Error in memory profiling. "
         f"Initial free memory {self.init_npu_memory}, current free memory"
         f" {free_npu_memory}. This happens when the NPU memory was "
         "not properly cleaned up before initializing the vLLM instance.")
 
-    gc.collect()
+    # Get the peak memory allocation recorded by torch
+    peak_memory = torch.cuda.memory_stats()["allocated_bytes.all.peak"]
     # TODO: don`t need impl this func after empty_cache in
     # Worker.determine_num_available_blocks() unified`
     NPUPlatform.empty_cache()
-    usable_memory_size = total_npu_memory * self.cache_config.gpu_memory_utilization - peak_memory
-    npu_kv_cache_bytes = max(usable_memory_size, 0)
+    torch_allocated_bytes = torch.cuda.memory_stats(
+    )["allocated_bytes.all.current"]
+    total_allocated_bytes = torch.cuda.mem_get_info(
+    )[1] - torch.cuda.mem_get_info()[0]
+    non_torch_allocations = total_allocated_bytes - torch_allocated_bytes
+    if non_torch_allocations > 0:
+        peak_memory += non_torch_allocations
+    available_kv_cache_memory = int(
+        total_npu_memory * self.cache_config.gpu_memory_utilization -
+        peak_memory)
+    available_kv_cache_memory = int(max(available_kv_cache_memory, 0))
     logger.info(
-        f"Available memory: {usable_memory_size}, total memory: {total_npu_memory}"
+        f"Available memory: {available_kv_cache_memory}, total memory: {total_npu_memory}"
     )
-    return int(npu_kv_cache_bytes)
+    if get_ascend_config().torchair_graph_config.enabled:
+        raise RuntimeError(
+            "The torchair graph is enabled, but the vLLM does not support "
+            "the torchair graph yet. Please disable the torchair graph in "
+            "the vLLM configuration file.")
+
+    return available_kv_cache_memory

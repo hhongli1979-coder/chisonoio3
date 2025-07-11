@@ -297,6 +297,24 @@ fake_fused_moe.grouped_topk = lambda *a, **kw: None
 sys.modules["vllm.model_executor.layers.fused_moe.fused_moe"] = fake_fused_moe
 import vllm_ascend.ops
 vllm_ascend.ops.register_dummy_fusion_op = lambda *a, **kw: None
+
+if "torch_npu.npu" not in sys.modules:
+    fake_npu_mod = types.ModuleType("torch_npu.npu")
+    sys.modules["torch_npu.npu"] = fake_npu_mod
+else:
+    fake_npu_mod = sys.modules["torch_npu.npu"]
+
+# Add a fake _lazy_init method to torch_npu.npu
+fake_npu_mod._lazy_init = lambda *args, **kwargs: None
+
+if "torch_npu._C" not in sys.modules:
+    fake_c_mod = types.ModuleType("torch_npu._C")
+    sys.modules["torch_npu._C"] = fake_c_mod
+else:
+    fake_c_mod = sys.modules["torch_npu._C"]
+
+# Add a fake _npu_get_soc_version method to torch_npu._C
+fake_c_mod._npu_get_soc_version = lambda *args, **kwargs: None
 # ============ For 0.9.0 end ===========
 
 # ================ For vllm-ascend ================
@@ -310,11 +328,10 @@ sys.modules.update({"vllm_ascend.vllm_ascend_C": fake_mod})
 from vllm_mindspore.config import _get_and_verify_dtype
 vllm.config._get_and_verify_dtype = _get_and_verify_dtype
 
-from vllm_mindspore.worker.model_runner_v1 import _dummy_run, _process_reqs, wrapper_runner_init
+from vllm_mindspore.worker.model_runner_v1 import _dummy_run, _process_reqs
 from vllm_ascend.worker.model_runner_v1 import NPUModelRunner
-NPUModelRunner._dummy_run = _dummy_run
+# NPUModelRunner._dummy_run = _dummy_run
 NPUModelRunner._process_reqs = _process_reqs
-NPUModelRunner.__init__ = wrapper_runner_init(NPUModelRunner.__init__)
 
 from vllm_mindspore.worker.worker_v1 import determine_available_memory
 from vllm_ascend.worker.worker_v1 import NPUWorker

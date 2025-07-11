@@ -49,24 +49,14 @@ from vllm.logger import init_logger
 from vllm.v1.worker.gpu_input_batch import CachedRequestState
 from vllm.model_executor.layers.rotary_embedding import MRotaryEmbedding
 from vllm.sampling_params import SamplingType
+from vllm.distributed.kv_transfer import (get_kv_transfer_group,
+                                          has_kv_transfer_group)
 ###################
 import vllm_ascend.envs as envs_ascend
+from vllm_ascend.utils import ACL_FORMAT_FRACTAL_ND, ACL_FORMAT_FRACTAL_NZ, ProfileExecuteDuration, maybe_converting_weight_acl_format
 
 
 logger = init_logger(__name__)
-
-
-def wrapper_runner_init(func):
-    def wrapper(*args, **kwargs):
-        func(*args, **kwargs)
-        self = args[0]
-        self.query_start_loc_cpu = torch.zeros(self.max_num_reqs + 1,
-                                                dtype=torch.int32,
-                                                device="cpu",
-                                                pin_memory=True)
-        self.query_start_loc_np = self.query_start_loc_cpu.numpy()
-
-    return wrapper
 
 
 @torch.inference_mode()
@@ -263,14 +253,34 @@ def _process_reqs(
         positions = self.positions[:num_input_tokens]
 
     # Run forward pass
-    with set_forward_context(attn_metadata, self.vllm_config):
-        assert self.model is not None
-        hidden_states = self.model(
-            input_ids=input_ids,
-            positions=positions,
-            intermediate_tensors=intermediate_tensors,
-            inputs_embeds=None,
-        )
+        with set_forward_context(attn_metadata,
+                                 self.vllm_config,
+                                 num_tokens=num_input_tokens):
+            with ProfileExecuteDuration().capture_async("forward"):
+                self.maybe_setup_kv_connector(scheduler_output)
+                model_kwargs = {}
+                if self.torchair_graph_enabled:
+                    model_kwargs["kv_caches"] = self.kv_caches
+                    model_kwargs["attn_metadata"] = attn_metadata
+                if self.torchair_graph_enabled:
+                    raise RuntimeError("vllm-mindspore does not support ")
+                else:
+                    assert self.model is not None
+                    maybe_converting_weight_acl_format(self.model,
+                                                       ACL_FORMAT_FRACTAL_ND)
+
+                    hidden_states = self.model(
+                        input_ids=input_ids,
+                        positions=positions,
+                        intermediate_tensors=intermediate_tensors,
+                        inputs_embeds=inputs_embeds,
+                        **model_kwargs,
+                    )
+
+
+    self.maybe_wait_for_kv_save()
+    finished_sending, finished_recving = self.get_finished_kv_transfer(
+        scheduler_output)
 
     use_spec_decode = len(
             scheduler_output.scheduled_spec_decode_tokens) > 0
@@ -300,7 +310,8 @@ def _process_reqs(
         hidden_states, aux_hidden_states = hidden_states
 
     return (attn_metadata, hidden_states, spec_decode_metadata, positions,
-                total_num_scheduled_tokens, sample_indices, aux_hidden_states)
+                total_num_scheduled_tokens, sample_indices, aux_hidden_states,
+                num_scheduled_tokens, finished_sending, finished_recving)
 
 
 def create_block(shape, dtype, name=None, device=None):
@@ -310,14 +321,23 @@ def create_block(shape, dtype, name=None, device=None):
 
 
 def initialize_kv_cache(self, kv_cache_config) -> None:
-    from vllm.v1.worker.gpu_input_batch import InputBatch
+    import math
+    from vllm_ascend.worker.npu_input_batch import InputBatch
     """
     Initialize KV cache based on `kv_cache_config`.
     Args:
         kv_cache_config: Configuration for the KV cache, including the KV 
         cache size of each layer
     """
+    self.kv_cache_config = kv_cache_config
     kv_caches: Dict[str, torch.Tensor] = {}
+
+    def align_memory(tensor: torch.Tensor, alignment: int) -> torch.Tensor:
+        data_ptr = tensor.data_ptr()
+        aligned_addr = (data_ptr + alignment - 1) // alignment * alignment
+        offset = (aligned_addr - data_ptr) // tensor.element_size()
+        
+        return tensor[int(offset):]
 
     self.input_batch = InputBatch(
         max_num_reqs=self.max_num_reqs,
@@ -327,6 +347,7 @@ def initialize_kv_cache(self, kv_cache_config) -> None:
         pin_memory=True,
         vocab_size=self.model_config.get_vocab_size(),
         block_sizes=[self.cache_config.block_size],
+        is_spec_decode=bool(self.vllm_config.speculative_config),
     )
 
     kv_cache_sizes = {}
@@ -351,20 +372,43 @@ def initialize_kv_cache(self, kv_cache_config) -> None:
             # different GPUs, and `kv_cache_config.num_blocks` is set to
             # the min of all `num_blocks`. Verify it here.
             assert num_blocks >= kv_cache_config.num_blocks
+            alignment = 2 * 1024 * 1024
             if isinstance(kv_cache_spec, FullAttentionSpec):
-                kv_cache_shape = self.attn_backend.get_kv_cache_shape(
-                    num_blocks, kv_cache_spec.block_size, kv_cache_spec.num_kv_heads,
-                    kv_cache_spec.head_size)
+                if self.vllm_config.additional_config.get(
+                            "kv_cache_dtype", None) == 'int8':
+                        kv_cache_shape = self.attn_backend.get_bsh_kv_cache_shape(
+                            num_blocks, kv_cache_spec.block_size,
+                            kv_cache_spec.num_kv_heads,
+                            kv_cache_spec.head_size)
+                else:
+                    kv_cache_shape = self.attn_backend.get_kv_cache_shape(
+                        num_blocks, kv_cache_spec.block_size, kv_cache_spec.num_kv_heads,
+                        kv_cache_spec.head_size)
                 dtype = kv_cache_spec.dtype
                 dtype = get_valid_dtype(dtype)
                 current_cache = []
                 device_type = "CPU" if self.device.type == "cpu" else "Ascend"
-                for i in range(kv_cache_shape[0]):
-                    cache_blocks = create_block(
-                        kv_cache_shape[1:], dtype, device=device_type
-                    )
-                    current_cache.append(mutable(cache_blocks))
-                kv_caches[layer_name] = mutable(tuple(current_cache))
+                if self.model_config.is_deepseek_mla:
+                    raise NotImplementedError(
+                        "Deepseek MLA is not supported in vllm-mindspore")
+                else:
+                    for i in range(kv_cache_shape[0]):
+                        cache_shape = kv_cache_shape[1:]
+                        if self.vllm_config.kv_transfer_config is None:
+                            cache_blocks = create_block(
+                                cache_shape, dtype, device=device_type
+                            )
+                        else:
+                            cache_size = math.prod(cache_shape)
+                            cache_size_aligned = cache_size + alignment
+                            cache_blocks = create_block(
+                                cache_size_aligned, dtype, device=device_type
+                            )
+                            cache_blocks = align_memory(
+                                    cache_blocks,
+                                    alignment)[:cache_size].contiguous().view(cache_shape)
+                        current_cache.append(cache_blocks)
+                    kv_caches[layer_name] = tuple(current_cache)
             else:
                 raise NotImplementedError
 
@@ -372,3 +416,6 @@ def initialize_kv_cache(self, kv_cache_config) -> None:
         kv_caches,
         self.vllm_config.compilation_config.static_forward_context,
         self.kv_caches)
+    
+    if has_kv_transfer_group():
+        get_kv_transfer_group().register_kv_caches(kv_caches)
