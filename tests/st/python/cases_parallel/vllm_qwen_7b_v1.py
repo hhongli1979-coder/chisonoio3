@@ -42,9 +42,9 @@ import vllm_mindspore  # noqa: F401, E402
 from vllm import LLM, SamplingParams  # noqa: E402
 
 
-def test_vllm_qwen():
+def test_vllm_qwen_tp2():
     """
-    test case qwen2.5 7B
+    test case qwen2.5 7B with tp=2
     """
 
     # Sample prompts.
@@ -63,6 +63,37 @@ def test_vllm_qwen():
         tensor_parallel_size=2)
     # Generate texts from the prompts. The output is a list of RequestOutput
     # objects that contain the prompt, generated text, and other information.
+    outputs = llm.generate(prompts, sampling_params)
+    except_list = ['中性<｜Assistant｜> 这句话']
+    # Print the outputs.
+    for i, output in enumerate(outputs):
+        prompt = output.prompt
+        generated_text = output.outputs[0].text
+        print(f"Prompt: {prompt!r}, Generated text: {generated_text!r}")
+        assert generated_text == except_list[i]
+
+    # unset env
+    env_manager.unset_all()
+
+
+def test_vllm_qwen_pp2():
+    """
+    test case qwen2.5 7B with pp=2
+    """
+
+    # Sample prompts.
+    prompts = [
+        "You are a helpful assistant.<｜User｜>将文本分类为中性、负面或正面。 \n文本：我认为这次假期还可以。 \n情感：<｜Assistant｜>\n",
+    ]
+
+    # Create a sampling params object.
+    sampling_params = SamplingParams(temperature=0.0, max_tokens=10, top_k=1)
+
+    # Create an LLM.
+    llm = LLM(model="/home/workspace/mindspore_dataset/weight/Qwen2.5-7B-Instruct",
+              gpu_memory_utilization=0.9, pipeline_parallel_size=2)
+    # Generate texts from the prompts. The output is a list of RequestOutput objects
+    # that contain the prompt, generated text, and other information.
     outputs = llm.generate(prompts, sampling_params)
     except_list = ['中性<｜Assistant｜> 这句话']
     # Print the outputs.

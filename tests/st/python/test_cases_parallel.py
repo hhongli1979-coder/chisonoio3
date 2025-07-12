@@ -108,8 +108,8 @@ def test_cases_parallel_part2():
     """
     cases = [(2, "cases_parallel/vllm_qwen_7b.py::test_vllm_qwen",
               "vllm_qwen_7b_test_vllm_qwen.log"),
-             (2, "cases_parallel/vllm_qwen_7b_v1.py::test_vllm_qwen",
-              "vllm_qwen_7b_v1_test_vllm_qwen.log"),
+             (2, "cases_parallel/vllm_qwen_7b_v1.py::test_vllm_qwen_tp2",
+              "vllm_qwen_7b_v1_test_vllm_qwen_tp2.log"),
              (4, "cases_parallel/shm_broadcast.py::test_shm_broadcast",
               "shm_broadcast_test_shm_broadcast.log")]
     run_tasks(cases)
@@ -173,7 +173,9 @@ def test_cases_parallel_part5():
     cases = [(2, "cases_parallel/vllm_mf_qwen3_8b.py::test_mf_qwen3_v0",
               "vllm_mf_qwen3_8b_test_mf_qwen3.log"),
              (2, "cases_parallel/vllm_mf_qwen3_8b.py::test_mf_qwen3_v1",
-              "vllm_mf_qwen3_8b_v1_test_mf_qwen3.log")]
+              "vllm_mf_qwen3_8b_v1_test_mf_qwen3.log"),
+             (2, "cases_parallel/vllm_qwen_7b_v1.py::test_vllm_qwen_pp2",
+              "vllm_qwen_7b_v1_test_vllm_qwen_pp2.log"),]
     run_tasks(cases)
 
 
