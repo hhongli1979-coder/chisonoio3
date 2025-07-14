@@ -131,19 +131,19 @@ class BaseWeightProcessor:
         np_data = sf_file.get_slice(hf_param_name)
         shape = np_data.get_shape()
         if split_axis == 0:
-            split_size = shape[0] // self.global_group_size
-            start = self.global_rank_id * split_size
-            stop = (self.global_rank_id + 1) * split_size
+            split_size = shape[0] // self.tp_group_size
+            start = self.tp_rank_id * split_size
+            stop = (self.tp_rank_id + 1) * split_size
             split_data = np_data[start:stop]
         elif split_axis == 1:
-            split_size = shape[1] // self.global_group_size
-            start = self.global_rank_id * split_size
-            stop = (self.global_rank_id + 1) * split_size
+            split_size = shape[1] // self.tp_group_size
+            start = self.tp_rank_id * split_size
+            stop = (self.tp_rank_id + 1) * split_size
             split_data = np_data[:, start:stop]
         elif split_axis == 2:
-            split_size = shape[2] // self.global_group_size
-            start = self.global_rank_id * split_size
-            stop = (self.global_rank_id + 1) * split_size
+            split_size = shape[2] // self.tp_group_size
+            start = self.tp_rank_id * split_size
+            stop = (self.tp_rank_id + 1) * split_size
             split_data = np_data[:, :, start:stop]
         else:
             raise ValueError("split_axis:{} is not supported.".format(split_axis))

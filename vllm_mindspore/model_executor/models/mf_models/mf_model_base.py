@@ -155,7 +155,7 @@ class MfModelBase(MsModelBase):
             attention_mask = self.casual_mask.gen_attention_mask(is_prefill, position_ids, query_lens)
 
             model_inputs = {}
-            model_inputs["input_ids"] = input_ids.astype(ms.int32)
+            model_inputs["input_ids"] = input_ids.astype(ms.int32) * 1
             model_inputs["batch_valid_length"] = ms.from_numpy(seq_lens_np)
             model_inputs["block_tables"] = attn_metadata.block_tables * 1
             model_inputs["slot_mapping"] = attn_metadata.slot_mapping
@@ -174,7 +174,7 @@ class MfModelBase(MsModelBase):
             attention_mask = self.casual_mask.gen_attention_mask(is_prefill, positions, query_lens_np)
 
             model_inputs = {}
-            model_inputs["input_ids"] = input_ids.astype(ms.int32)
+            model_inputs["input_ids"] = input_ids.astype(ms.int32) * 1
             model_inputs["batch_valid_length"] = ms.from_numpy(attn_metadata.seq_lens_np)
             model_inputs["block_tables"] = attn_metadata.block_tables * 1
             model_inputs["slot_mapping"] = attn_metadata.slot_mapping
