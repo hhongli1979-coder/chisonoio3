@@ -20,7 +20,7 @@
 
 from typing import Any, Dict, Optional, Union
 
-from mindspore import Tensor, nn, ops
+from mindspore import Tensor, nn, ops, mint
 from mindspore.communication.comm_func import all_reduce, broadcast
 from vllm.distributed.parallel_state import (
     get_tensor_model_parallel_rank, get_tensor_model_parallel_world_size,
@@ -84,11 +84,10 @@ class GatherFromModelParallelRegion(nn.Cell):
         if self.world_size == 1:
             return input_
         output = ops.CollectiveGather(dest_rank=dst,
-                                      group=self.tp_group)(input_.transpose(
-                                          2, 1, 0))
+                                      group=self.tp_group)(mint.transpose(input_, 0, dim))
         if self.tp_rank != dst:
-            return ops.depend(ops.zeros_like(input_), output)
-        return output.transpose(2, 1, 0)
+            return None
+        return mint.transpose(output, 0, dim)
 
 
 class AllGatherFromModelParallelRegion(nn.Cell):

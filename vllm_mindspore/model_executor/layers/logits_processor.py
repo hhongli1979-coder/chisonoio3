@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 
 import mindspore.nn as nn
-from mindspore import Tensor, ops, mint, nn
+from mindspore import Tensor, ops, mint, nn, Parameter, jit
 
 import vllm.envs as envs
 from vllm.config import get_current_vllm_config
@@ -32,14 +32,18 @@ from vllm.distributed import (
 from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import (
     VocabParallelEmbedding,
 )
+from vllm_mindspore.distributed.communication_op import (
+    AllGatherFromModelParallelRegion,
+    GatherFromModelParallelRegion,
+)
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.platforms import current_platform
-
 
 _logits_processor_threadpool: Optional[ThreadPoolExecutor] = None
 if envs.VLLM_LOGITS_PROCESSOR_THREADS is not None:
     _logits_processor_threadpool = ThreadPoolExecutor(
         envs.VLLM_LOGITS_PROCESSOR_THREADS)
+
 
 class LogitsProcessor(nn.Cell):
     """Process logits and apply logits processors from sampling metadata.
@@ -63,6 +67,9 @@ class LogitsProcessor(nn.Cell):
             scale: A scaling factor to apply to the logits.
         """
         super().__init__()
+        vllm_config = get_current_vllm_config()
+        self.vllm_config = vllm_config
+        self.is_graph_mode = bool(not vllm_config.model_config.enforce_eager)
         self.scale = scale
         self.vocab_size = vocab_size
         # Whether the input is logits (default is hidden states).
@@ -74,25 +81,110 @@ class LogitsProcessor(nn.Cell):
         # Whether to use gather or all-gather to gather the logits.
         parallel_config = get_current_vllm_config().parallel_config
         self.use_all_gather = envs.VLLM_USE_V1 \
-                              or parallel_config.distributed_executor_backend == "external_launcher"
+            or parallel_config.distributed_executor_backend == "external_launcher"
+        self.tensor_model_parallel_gather = GatherFromModelParallelRegion()
+        self.tensor_model_parallel_all_gather = AllGatherFromModelParallelRegion()
+        self.lm_head = None
+        self.run_model = None
+        self.cached_input_info = {}
 
-    def construct(
+    def set_dynamic_inputs(self):
+        dyn_hidden_states = Tensor(
+            shape=[None, None], dtype=self.vllm_config.model_config.dtype)
+        dyn_indices = None if self.cached_input_info["indices"] is None else \
+            Tensor(
+                shape=[None for _ in range(
+                    self.cached_input_info["indices"]["ndim"])],
+                dtype=self.cached_input_info["indices"]["dtype"]
+        )
+        dyn_bias = None if self.cached_input_info["bias"] is None else \
+            Tensor(
+                shape=[None for _ in range(
+                    self.cached_input_info["bias"]["ndim"])],
+                dtype=self.cached_input_info["bias"]["dtype"]
+        )
+        self.set_inputs(
+            dyn_hidden_states,
+            dyn_indices,
+            dyn_bias,
+        )
+
+    def __call__(
         self,
         lm_head: VocabParallelEmbedding,
         hidden_states: Tensor,
         sampling_metadata: Optional[SamplingMetadata] = None,
         embedding_bias: Optional[Tensor] = None,
     ) -> Optional[Tensor]:
+        return self.forward(
+            lm_head,
+            hidden_states,
+            sampling_metadata=sampling_metadata,
+            embedding_bias=embedding_bias,
+        )
+
+    def forward(
+        self,
+        lm_head: VocabParallelEmbedding,
+        hidden_states: Tensor,
+        sampling_metadata: Optional[SamplingMetadata] = None,
+        embedding_bias: Optional[Tensor] = None,
+    ) -> Optional[Tensor]:
+        if self.lm_head is None:
+            self.lm_head = lm_head
+        if self.run_model is None:
+            self.run_model = jit(
+                function=self.construct,
+                jit_level='O0') if self.is_graph_mode else self.construct
+        selected_token_indices = None
+        if sampling_metadata is not None:
+            selected_token_indices = sampling_metadata.selected_token_indices
+        dyn_indices_info = None if selected_token_indices is None else {
+            "ndim": selected_token_indices.ndim,
+            "dtype": selected_token_indices.dtype,
+        }
+        dyn_bias_info = None if embedding_bias is None else {
+            "ndim": embedding_bias.ndim,
+            "dtype": embedding_bias.dtype,
+        }
+        if self.cached_input_info != {"indices": dyn_indices_info,
+                                      "bias": dyn_bias_info}:
+            self.cached_input_info = {
+                "indices": dyn_indices_info,
+                "bias": dyn_bias_info,
+            }
+            self.set_dynamic_inputs()
+
+        logits = self.run_model(
+            hidden_states,
+            selected_token_indices,
+            embedding_bias
+        )
+
+        if sampling_metadata is not None and \
+                sampling_metadata.seq_groups is not None:
+            logits = _apply_logits_processors(logits, sampling_metadata)
+
+        return logits
+
+    def construct(
+        self,
+        hidden_states: Tensor,
+        selected_token_indices: Optional[Tensor] = None,
+        embedding_bias: Optional[Tensor] = None,
+    ) -> Optional[Tensor]:
         if self.logits_as_input:
             logits = hidden_states
         else:
-            if sampling_metadata is not None:
-                if sampling_metadata.selected_token_indices.numel() <= 0:
+            if selected_token_indices is not None:
+                if selected_token_indices.numel() <= 0:
                     return mint.zeros((0, self.vocab_size), dtype=hidden_states.dtype)
-                hidden_states = _prune_hidden_states(hidden_states, sampling_metadata)
+                hidden_states = mint.index_select(
+                    hidden_states, 0, selected_token_indices)
 
             # Get the logits for the next tokens.
-            logits = self._get_logits(hidden_states, lm_head, embedding_bias)
+            logits = self._get_logits(
+                hidden_states, self.lm_head, embedding_bias)
         if logits is not None:
             if self.soft_cap is not None:
                 logits = logits / self.soft_cap
@@ -103,10 +195,6 @@ class LogitsProcessor(nn.Cell):
                 logits *= self.scale
 
             # Apply logits processors (if any).
-            if sampling_metadata is not None and \
-                    sampling_metadata.seq_groups is not None:
-                logits = _apply_logits_processors(logits, sampling_metadata)
-
         return logits
 
     def _get_logits(
@@ -125,10 +213,10 @@ class LogitsProcessor(nn.Cell):
             # NOTE(woosuk): Here, the outputs of every device should not be None
             # because XLA requires strict SPMD among all devices. Every device
             # should execute the same operations after gathering the logits.
-            logits = tensor_model_parallel_all_gather(logits)
+            logits = self.tensor_model_parallel_all_gather(logits)
         else:
             # None may be returned for rank > 0
-            logits = tensor_model_parallel_gather(logits)
+            logits = self.tensor_model_parallel_gather(logits)
         # Remove paddings in vocab (if any).
         if logits is not None:
             logits = logits[..., : self.org_vocab_size]
@@ -143,15 +231,12 @@ class LogitsProcessor(nn.Cell):
 
 def _prune_hidden_states(
     hidden_states: Tensor,
-    sampling_metadata: SamplingMetadata,
+    selected_token_indices: SamplingMetadata,
 ) -> Tensor:
     # NOTE(kzawora): The if guard is needed for Gaudi - in some scenarios
     # (warmup, profile_run) we might not have selected_token_indices,
     # so we skip pruning.
-    indices = sampling_metadata.selected_token_indices
-    if indices is not None and indices.numel() > 0:
-        return mint.index_select(hidden_states, 0, sampling_metadata.selected_token_indices)
-    return hidden_states
+    return mint.index_select(hidden_states, selected_token_indices)
 
 
 def _apply_logits_processors(
