@@ -89,7 +89,7 @@ class LlamaMLP(nn.Cell):
             bias=bias,
             quant_config=quant_config,
             prefix=f"{prefix}.gate_up_proj",
-        )
+        ) # this is test
         self.down_proj = RowParallelLinear(
             input_size=intermediate_size,
             output_size=hidden_size,
