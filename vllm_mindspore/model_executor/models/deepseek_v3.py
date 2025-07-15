@@ -154,7 +154,7 @@ class DeepseekV3MoE(nn.Cell):
                                      bias=False,
                                      quant_config=None,
                                      prefix=f"{prefix}.gate")
-        self.gate.e_score_correction_bias = 0.1 # zhq: TODO
+        self.gate.e_score_correction_bias = ms.Tensor(np.zeros([32]), dtype=mstype.float32) # zhq: TODO
 
         # Load balancing settings. zhq: needed?
         logger.warning(
@@ -162,7 +162,7 @@ class DeepseekV3MoE(nn.Cell):
         )
 
         parallel_config = get_current_vllm_config().parallel_config
-        parallel_config.num_redundant_experts = 0
+        parallel_config.num_redundant_experts = 1 # zhq: TODO
 
         logger.warning(
             parallel_config
@@ -231,7 +231,7 @@ class DeepseekV3MoE(nn.Cell):
                                            dp_pad_index_with_offset=dp_pad_index_with_offset,
                                            dp_unpad_index_total_with_offset=dp_unpad_index_total_with_offset)
         if shared_output is not None:
-            if hidden_states.dtype != torch.float16:
+            if hidden_states.dtype != mstype.float16:
                 final_hidden_states = final_hidden_states + shared_output
             else:
                 # Fix FP16 overflow
@@ -244,7 +244,16 @@ class DeepseekV3MoE(nn.Cell):
                 self.experts.maybe_all_reduce_tensor_model_parallel(
                     final_hidden_states))
 
-        return final_hidden_states.view(num_tokens, hidden_dim)
+        return final_hidden_states.view(orig_shape)
+
+
+class DeepseekV3FakedAttention(nn.Cell):
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__()
+
+    def construct(self, hidden_states) -> Tensor:
+        return hidden_states
 
 
 class DeepseekV3Attention(nn.Cell):
@@ -446,7 +455,7 @@ class DeepseekV3Attention(nn.Cell):
             q_absorb = self.kv_b_proj_k.weight.view(self.num_heads, self.qk_nope_head_dim, self.kv_lora_rank)
             q_nope = self.qabsorb_k_matmul(q_nope.transpose(1, 0, 2), q_absorb).transpose(1, 0, 2) #  (head, t, 128) (head, 128, 512) -> (head, t, 512) -> (t, head, 512)
             query_states = self.pe_concat((q_nope, q_pe)) # (t, head, 512) (t, head, 64) -> (t, head, 576)
-            query_states = self.reshape(query_states, (-1, self.n_local_heads * (self.kv_lora_rank + self.qk_rope_head_dim))) # 2维
+            query_states = self.reshape(query_states, (-1, self.num_heads * (self.kv_lora_rank + self.qk_rope_head_dim))) # 2维
 
             # attention
             context_layer = self.paged_attention(query_states, key_cache, key_cache, block_tables, batch_valid_length,
@@ -659,10 +668,12 @@ class DeepseekV3Model(nn.Cell):
             ckpt_gate_proj_name="gate_proj",
             ckpt_down_proj_name="down_proj",
             ckpt_up_proj_name="up_proj",
-            num_experts=self.config.n_routed_experts,
-            num_redundant_experts=self.num_redundant_experts)
+            num_experts=self.config.n_routed_experts)
 
         loaded_params: set[str] = set()
+
+        for k in params_dict.keys():
+            logger.warning(f"params_dict:{k}")
 
         for name, loaded_weight in weights:
             if "rotary_emb.inv_freq" in name:
@@ -676,8 +687,11 @@ class DeepseekV3Model(nn.Cell):
                 k_weight = loaded_weight[:, :self.config.qk_nope_head_dim, :].reshape(self.config.num_attention_heads * self.config.qk_nope_head_dim, -1)
                 v_weight = loaded_weight[:, self.config.qk_nope_head_dim:, :].reshape(self.config.num_attention_heads * self.config.qk_nope_head_dim, -1)
 
+                if k_name not in params_dict.keys() or v_name not in params_dict.keys():
+                    continue
                 k_param = params_dict[k_name]
                 v_param = params_dict[v_name]
+
                 k_param.weight_loader(k_param, k_weight)
                 v_param.weight_loader(v_param, v_weight)
                 loaded_params.add(k_name)
@@ -707,9 +721,12 @@ class DeepseekV3Model(nn.Cell):
                     continue
                 if is_pp_missing_parameter(name, self):
                     continue
+                if name not in params_dict:
+                    continue
                 param = params_dict[name]
                 weight_loader = param.weight_loader
                 weight_loader(param, loaded_weight, shard_id)
+                loaded_params.add(name)
                 break
             else:
                 is_expert_weight = False
@@ -728,18 +745,21 @@ class DeepseekV3Model(nn.Cell):
                     if is_pp_missing_parameter(name_mapped, self):
                         continue
 
+                    if name_mapped not in params_dict.keys():
+                        continue
+
                     param = params_dict[name_mapped]
                     weight_loader = param.weight_loader
 
-                    success = weight_loader(param,
-                                            loaded_weight,
-                                            name_mapped,
-                                            shard_id=shard_id,
-                                            expert_id=expert_id,
-                                            return_success=True)
-                    if success:
-                        name = name_mapped
-                        break
+                    weight_loader(param,
+                                  loaded_weight,
+                                  name_mapped,
+                                  shard_id=shard_id,
+                                  expert_id=expert_id)
+                    logger.warning(
+                        f"Replace: weight_name:{weight_name} => param_name:{param_name}, Get Result: {name} => {name_mapped}")
+                    loaded_params.add(name_mapped)
+                    break
                 else:
                     if is_expert_weight:
                         # We've checked that this is an expert weight
@@ -760,11 +780,15 @@ class DeepseekV3Model(nn.Cell):
                     if is_pp_missing_parameter(name, self):
                         continue
 
+                    if name not in params_dict.keys():
+                        logger.warning(f"name_mapped: {name} not found in params_dict")
+                        continue
+
                     param = params_dict[name]
                     weight_loader = getattr(param, "weight_loader",
                                             default_weight_loader)
                     weight_loader(param, loaded_weight)
-            loaded_params.add(name)
+                    loaded_params.add(name)
         return loaded_params
 
 class DeepseekV3ForCausalLM(NativeModel, SupportsPP):
