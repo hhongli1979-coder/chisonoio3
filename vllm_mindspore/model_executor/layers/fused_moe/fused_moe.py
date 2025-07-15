@@ -5,8 +5,12 @@ from mindspore.ops.auto_generate import (GroupedMatmulV4,
                                          FusedAddTopKDiv,
                                          MoeInitRoutingV2,
                                          MoeTokenUnpermute)
+from mindspore.ops import operations as P
 import mindspore as ms
+import mindspore.common.dtype as mstype
 from vllm.distributed.parallel_state import get_ep_group, get_dp_group
+from vllm.logger import init_logger
+logger = init_logger(__name__)
 
 def fused_topk(
     hidden_states: Tensor,
@@ -40,10 +44,12 @@ def grouped_topk(
     e_score_correction_bias: Optional[Tensor] = None
 ) -> tuple[Tensor, Tensor]:
     fused_add_topk_div = FusedAddTopKDiv()
+    cast = P.Cast()
     assert hidden_states.shape[0] == gating_output.shape[0], (
         "Number of tokens mismatch")
     scoring_type = 0  # sigmoid
     topk_in_group = 2
+    gating_output = cast(gating_output, mstype.float32)
     topk_weights, topk_ids = fused_add_topk_div(
                                 gating_output,
                                 e_score_correction_bias,

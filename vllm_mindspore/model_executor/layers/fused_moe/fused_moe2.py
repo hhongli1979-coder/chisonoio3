@@ -1,12 +1,17 @@
 from typing import Optional
-
+import numpy as np
 from mindspore import Tensor, mint, ops, nn
 from mindspore.ops.auto_generate import (GroupedMatmulV4,
                                          FusedAddTopKDiv,
                                          MoeInitRoutingV2,
                                          MoeTokenUnpermute)
 import mindspore as ms
-from vllm.distributed.parallel_state import get_ep_group, get_dp_group
+from vllm.distributed.parallel_state import (get_ep_group, get_tp_group, get_tensor_model_parallel_rank,
+                                             get_tensor_model_parallel_world_size)
+from vllm.logger import init_logger
+
+logger = init_logger(__name__)
+
 
 def fused_topk(
     hidden_states: Tensor,
@@ -60,11 +65,64 @@ def grouped_topk(
 
 
 class FusedExperts(nn.Cell):
-    def __init__(self):
+    def __init__(self, moe_config):
         super().__init__()
         self.group_matmul_ops = GroupedMatmulV4()
         self.moe_init_routing_op = MoeInitRoutingV2()
         self.moe_token_unpermute = MoeTokenUnpermute()
+
+        self.pure_tp = False
+        self.pure_ep = False
+
+        if moe_config.moe_parallel_config.ep_size > 1 and \
+                moe_config.moe_parallel_config.tp_size == 1:
+            # pure ep
+            self.pure_ep = True
+            self.tp_rank = get_tensor_model_parallel_rank()
+            self.tp_world_size = get_tensor_model_parallel_world_size()
+            ep_size = moe_config.moe_parallel_config.ep_size
+            self.ep_size = ep_size
+            self.ep_group = get_ep_group().device_group._name
+            experts_num = moe_config.num_experts
+            experts_num_map = [(experts_num // ep_size)
+                               for _ in range(ep_size - 1)]
+            experts_num_map.append(experts_num - ((experts_num // ep_size) * (ep_size - 1)))
+            # self.experts_num_map = ms.Tensor(expert_num_map, dtype=ms.int64)
+            experts_num_map_np = np.array(experts_num_map, dtype=np.int64)
+            experts_num_map_cu_np = np.cumsum(experts_num_map_np, dtype=np.int64)
+            self.experts_num_map_cu_index = ms.Tensor(experts_num_map_cu_np - 1, dtype=ms.int64)
+
+            if self.tp_rank == 0:
+                self.send_experts_num_map = ms.Tensor(experts_num_map, dtype=ms.int64)
+            else:
+                self.send_experts_num_map = mint.zeros(ep_size, dtype=ms.int64)
+
+            tp_world_size = get_tensor_model_parallel_world_size()
+            recv_num_map_list = []
+            for i in range(self.ep_size):
+                if i % tp_world_size == 0:
+                    recv_num_map_list.append(moe_config.num_local_experts)
+                else:
+                    recv_num_map_list.append(0)
+            self.recv_experts_num_map = ms.Tensor(recv_num_map_list, dtype=ms.int64)
+            self.local_expert_num = moe_config.num_local_experts
+
+            self.prepend_tensor = ms.Tensor([0], dtype=ms.int64)
+
+            self.hidden_size = moe_config.hidden_dim
+            self.all_to_all_v_across_ep_with_block_size = ops.AlltoAllV(block_size=self.hidden_size,
+                                                                        group=self.ep_group)
+            self.all_to_all_v_across_ep = ops.AlltoAllV(group=self.ep_group)
+            self.even_list = [1 for _ in range(ep_size)]
+
+            self.tp_group = get_tp_group().device_group._name
+            self.broadcast_to_tensor_parallel_region = ops.Broadcast(0, group=self.tp_group)
+
+            self.dummy_token = mint.zeros((1, self.hidden_size), dtype=moe_config.in_dtype)
+
+        if moe_config.moe_parallel_config.ep_size == 1 and \
+                moe_config.moe_parallel_config.tp_size >= 1:
+            self.pure_tp = True
 
     def construct(self, 
                   hidden_states: Tensor,
@@ -79,27 +137,20 @@ class FusedExperts(nn.Cell):
                   tp_size: int = 1,
                   ep_size: int = 0) -> Tensor:
 
-        if tp_size >= 1:
-            # no ep, pure tp
-            if ep_size == 1:
-                hidden_states = self._run_tp_moe(hidden_states, w1, w2, topk_ids, topk_weights,
-                                            activation, global_num_experts,
-                                            apply_router_weight_on_input)
-            # ep_size > 1 : pure ep or tp + ep
-            else:
-                # pure ep
-                if tp_size == 1:
-                    hidden_states = self._run_ep_moe(hidden_states, w1, w2, topk_ids, topk_weights,
+        if self.pure_tp:
+            hidden_states = self._run_tp_moe(hidden_states, w1, w2, topk_ids, topk_weights,
+                                        activation, global_num_experts,
+                                        apply_router_weight_on_input)
+        elif self.pure_ep:
+            hidden_states = self._run_ep_moe(hidden_states, w1, w2, topk_ids, topk_weights,
+                                             activation, global_num_experts,
+                                             apply_router_weight_on_input)
+        else:
+            hidden_states = self._run_tp_ep_moe(hidden_states, w1, w2, topk_ids, topk_weights,
                                                 activation, global_num_experts,
                                                 apply_router_weight_on_input)
-                # tp_size > 1 : tp + ep
-                else:
-                    hidden_states = self._run_tp_ep_moe(hidden_states, w1, w2, topk_ids, topk_weights,
-                                                activation, global_num_experts,
-                                                apply_router_weight_on_input)   
 
         return hidden_states
-
 
     def _gate_activation(self, gate, activation):
         if activation == "silu":
@@ -108,9 +159,6 @@ class FusedExperts(nn.Cell):
             return mint.nn.functional.gelu(gate)
         else:
             raise ValueError(f"Unsupported activation function: {activation}")
-
-
-
 
     def _group_matmul(self, hidden_states, weight, group_list):
         return self.group_matmul_ops([hidden_states], [weight],
@@ -126,11 +174,74 @@ class FusedExperts(nn.Cell):
                     activation,
                     global_num_experts,
                     apply_router_weight_on_input):
-        hidden_states = self._group_matmul(hidden_states, w1, topk_ids)
-        hidden_states = self._gate_activation(hidden_states, activation)
-        hidden_states = self._group_matmul(hidden_states, w2, topk_ids)
-        return hidden_states
+        topk_weights = topk_weights.astype(hidden_states.dtype)
+        topk_ids = topk_ids.astype(ms.int32)
 
+        sorted_input_tensor, unsort_map, group_list, _ = \
+            self.moe_init_routing_op(
+                hidden_states,
+                topk_ids,
+                active_num=0,
+                expert_capacity=0,
+                expert_num=global_num_experts,
+                drop_pad_mode=0,
+                expert_tokens_count_or_cumsum_flag=2,
+                expert_tokens_before_capacity_flag=True)
+
+        # group_list = group_list.reshape(1, -1)
+
+        if self.tp_rank == 0:
+            group_list_cumsum = mint.cumsum(group_list, 0, dtype=ms.int64)
+            # expert index = [3, 7, 11, 15]   (self.ep_group_size,)
+            # 看下每个rank， 发送多少tensor 数据给其他的rank
+            send_list = group_list_cumsum[self.experts_num_map_cu_index]        # [20, 30, 40, 50]
+            send_list = mint.diff(send_list, prepend=self.prepend_tensor)
+        else:
+            send_list = mint.zeros(self.ep_size, dtype=ms.int64) # [0, 0, 0, 0]
+
+        group_list = group_list.astype(ms.int64)
+
+        # recv_list = self.all_to_all_across_ep(send_list)
+        recv_list = self.all_to_all_v_across_ep(send_list, self.even_list, self.even_list)
+        # recv_list  [20, 40, 60, 70]
+        local_input_tensor = self.all_to_all_v_across_ep_with_block_size(sorted_input_tensor.reshape(-1),
+                                                                         send_list,
+                                                                         recv_list)
+
+        local_group_list = self.all_to_all_v_across_ep(group_list,
+                                                       self.send_experts_num_map,
+                                                       self.recv_experts_num_map)
+        local_group_list = local_group_list.reshape(-1, self.local_expert_num)
+        local_group_list = local_group_list.sum(dim=0)
+
+        recv_tokens = recv_list.sum()
+        if recv_tokens > 0:
+            local_input_tensor = local_input_tensor.reshape(-1, self.hidden_size)
+            gate_hidden_out = self._group_matmul(local_input_tensor, mint.transpose(w1, -1, -2), local_group_list)
+            gate, hidden = mint.split(gate_hidden_out,
+                                    (w1.shape[1] // 2, w1.shape[1] // 2), -1)
+            gate = self._gate_activation(gate, activation)
+            hidden = mint.mul(hidden, gate)
+            expert_output = self._group_matmul(hidden, mint.transpose(w2, -1, -2), local_group_list)
+            expert_output = mint.nan_to_num(expert_output, 0, 0, 0)
+        else:
+            expert_output = self.dummy_token
+        expert_output = self.all_to_all_v_across_ep_with_block_size(expert_output.reshape(-1),
+                                                                    recv_list,
+                                                                    send_list)
+        if self.tp_rank == 0:
+            expert_output = expert_output.reshape(-1, self.hidden_size)
+            moe_output = self.moe_token_unpermute(permuted_tokens=expert_output,
+                                            sorted_indices=unsort_map,
+                                            probs=topk_weights,
+                                            padded_mode=False,
+                                            restore_shape=None)
+        if self.tp_world_size > 0:
+            if self.tp_rank == 0:
+                moe_output = self.broadcast_to_tensor_parallel_region((moe_output,))[0]
+            else:
+                moe_output = self.broadcast_to_tensor_parallel_region((hidden_states,))[0]
+        return moe_output
 
     def _run_tp_moe(self,
                     hidden_states,

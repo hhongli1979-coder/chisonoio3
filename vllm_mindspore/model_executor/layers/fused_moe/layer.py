@@ -6,8 +6,6 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, Optional
 
-import torch
-from torch.nn.parameter import UninitializedParameter
 
 import vllm.envs as envs
 from vllm.config import ParallelConfig, get_current_vllm_config
@@ -15,24 +13,18 @@ from vllm.distributed import (get_dp_group, get_ep_group,
                               get_tensor_model_parallel_rank,
                               get_tensor_model_parallel_world_size,
                               tensor_model_parallel_all_reduce)
-from vllm.forward_context import ForwardContext, get_forward_context
+
 from vllm.logger import init_logger
-from vllm.model_executor.custom_op import CustomOp
-from vllm.model_executor.layers.fused_moe.rocm_aiter_fused_moe import (
-    is_rocm_aiter_moe_enabled)
+
 from vllm.model_executor.layers.quantization.base_config import QuantizationConfig
 from vllm.model_executor.utils import set_weight_attrs
-from vllm.platforms import current_platform
-from vllm.platforms.interface import CpuArchEnum
-from vllm.utils import direct_register_custom_op
-# from vllm.model_executor.layers.fused_moe.layer import FusedMoEParallelConfig
+
 
 from vllm.model_executor.layers.fused_moe.layer import (determine_expert_map,
                                                          FusedMoeWeightScaleSupported,
                                                          FusedMoEMethodBase,
-                                                         #MoEConfig,
                                                          )
-
+from vllm_mindspore.model_executor.layers.fused_moe.fused_moe2 import FusedExperts
 
 from vllm_mindspore.model_executor.layers.fused_moe.fused_moe import (fused_topk,
                                                                       grouped_topk,
@@ -191,8 +183,8 @@ class MoEConfig:
     num_local_experts: int
     moe_parallel_config: FusedMoEParallelConfig
 
-    in_dtype: torch.dtype  # The activation type.
-    quant_dtype: torch.dtype = None
+    in_dtype: ms.dtype  # The activation type.
+    quant_dtype: ms.dtype = None
 
     # TODO: add more quantization params, blocked, per-token, etc.
     block_size: int = 128
@@ -248,30 +240,30 @@ class MoEConfig:
 class FusedMoEMethodBase(QuantizeMethodBase):
 
     @abstractmethod
-    def create_weights(self, layer: torch.nn.Module, num_experts: int,
+    def create_weights(self, layer: nn.Cell, num_experts: int,
                        hidden_size: int, intermediate_size_per_partition: int,
-                       params_dtype: torch.dtype, **extra_weight_attrs):
+                       params_dtype, **extra_weight_attrs):
         raise NotImplementedError
 
     @abstractmethod
     def apply(
         self,
-        layer: torch.nn.Module,
-        x: torch.Tensor,
-        router_logits: torch.Tensor,
+        layer: nn.Cell,
+        x: Tensor,
+        router_logits: Tensor,
         top_k: int,
         renormalize: bool,
         use_grouped_topk: bool = False,
         topk_group: Optional[int] = None,
         num_expert_group: Optional[int] = None,
         global_num_experts: int = -1,
-        expert_map: Optional[torch.Tensor] = None,
+        expert_map: Optional[Tensor] = None,
         custom_routing_function: Optional[Callable] = None,
         scoring_func: str = "softmax",
-        e_score_correction_bias: Optional[torch.Tensor] = None,
+        e_score_correction_bias: Optional[Tensor] = None,
         apply_router_weight_on_input: bool = False,
         activation: str = "silu",
-    ) -> torch.Tensor:
+    ) -> Tensor:
         raise NotImplementedError
 
 class UnquantizedFusedMoEMethod(FusedMoEMethodBase, nn.Cell):
@@ -279,7 +271,7 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase, nn.Cell):
 
     def __init__(self, moe: MoEConfig):
         super().__init__()
-        self.fused_experts = fused_experts  # type: ignore
+        self.fused_experts = FusedExperts(moe)  # type: ignore
         self.moe = moe
 
     def create_weights(self, layer: nn.Cell, num_experts: int,
@@ -378,11 +370,11 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase, nn.Cell):
             topk_weights=topk_weights,
             topk_ids=topk_ids,
             activation=activation,
-            global_num_experts=global_num_experts,
+            global_num_experts=256, # zhq: TODO
             apply_router_weight_on_input=apply_router_weight_on_input,
             expert_map=expert_map,
-            tp_size=self.moe.tp_size,
-            ep_size=self.moe.ep_size,
+            # tp_size=self.moe.tp_size, # zhq: TODO
+            # ep_size=self.moe.ep_size, # zhq: TODO
         )
 
 
@@ -517,7 +509,8 @@ class FusedMoE(nn.Cell):
         self.quant_method = quant_method
 
         moe_quant_params = {
-            "num_experts": self.local_num_experts,
+            # "num_experts": self.local_num_experts,  # zhq: TODO
+            "num_experts": 256,
             "hidden_size": hidden_size,
             "intermediate_size_per_partition":
             self.intermediate_size_per_partition,
@@ -704,7 +697,7 @@ class FusedMoE(nn.Cell):
                            tp_rank=tp_rank,
                            load_full=load_full_w3)
 
-    def weight_loader(self, param: torch.nn.Parameter,
+    def weight_loader(self, param: Parameter,
                       loaded_weight: Tensor, weight_name: str,
                       shard_id: str, expert_id: int) -> None:
 
@@ -776,7 +769,7 @@ class FusedMoE(nn.Cell):
                        custom_routing_function: Optional[Callable] = None,
                        scoring_func: str = "softmax",
                        e_score_correction_bias: Optional[Tensor] = None,
-                       indices_type: Optional[torch.dtype] = None):
+                       indices_type=None):
 
         # DeekSeekv2 uses grouped_top_k
         if use_grouped_topk:
