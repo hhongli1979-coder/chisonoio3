@@ -440,3 +440,7 @@ try:
 except:
     pass
 check_ready()
+
+from vllm_mindspore.utils import view
+from mindspore import Tensor
+Tensor.view = view

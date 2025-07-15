@@ -371,19 +371,16 @@ class LlamaModel(nn.Cell):
         batch_valid_length: Tensor,
         q_seq_lens: Tensor,
         block_tables: Tensor,
-        intermediate_tensors: Optional[IntermediateTensors] = None,
+        hidden_states: Optional[Tensor] = None,
+        residual: Optional[Tensor] = None,
         inputs_embeds: Optional[Tensor] = None,
-    ) -> Union[Tensor, IntermediateTensors]:
+    ) -> Tuple[Tensor, Tensor]:
         if get_pp_group().is_first_rank:
             if inputs_embeds is not None:
                 hidden_states = inputs_embeds
             else:
                 hidden_states = self.get_input_embeddings(input_ids)
             residual = None
-        else:
-            assert intermediate_tensors is not None
-            hidden_states = intermediate_tensors["hidden_states"]
-            residual = intermediate_tensors["residual"]
 
         for i in range(self.start_layer, self.end_layer):
             layer = self.layers[i]
@@ -394,14 +391,9 @@ class LlamaModel(nn.Cell):
                                             attn_mask, batch_valid_length,
                                             q_seq_lens, block_tables, residual)
 
-        if not get_pp_group().is_last_rank:
-            return IntermediateTensors({
-                "hidden_states": hidden_states,
-                "residual": residual
-            })
-
-        hidden_states, _ = self.norm(hidden_states, residual)
-        return hidden_states
+        if get_pp_group().is_last_rank:
+            hidden_states, residual = self.norm(hidden_states, residual)
+        return hidden_states, residual
 
     def load_weights(self, weights: Iterable[Tuple[str, Tensor]], params_dict):
         loaded_params: Set[str] = set()
@@ -493,8 +485,13 @@ class LlamaForCausalLM(NativeModel, SupportsPP):
                 intermediate_tensors=None,
                 inputs_embeds=None,
                 **kwargs):
-        hidden_states = self.exec_model(input_ids, positions,
+        hidden_states, residual = self.exec_model(input_ids, positions,
                                         intermediate_tensors, inputs_embeds)
+        if not get_pp_group().is_first_rank:
+            return IntermediateTensors({
+                "hidden_states": hidden_states,
+                "residual": residual,
+            })
         return hidden_states
 
     def load_weights(self, weights: Iterable[Tuple[str, Tensor]]) -> Set[str]:
