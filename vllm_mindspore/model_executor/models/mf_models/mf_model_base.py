@@ -78,6 +78,10 @@ class MfModelBase(MsModelBase):
         self.mf_config.model.model_config.parallel_config.model_parallel = (
             get_tensor_model_parallel_world_size())
         self.mf_config.model.model_config.parallel_config.pipeline_stage = 1
+        self.enable_micro_batch = \
+            bool(vllm_config.additional_config and vllm_config.additional_config.get('enable_micro_batch') == 1)
+        self.use_mla_op = \
+            bool(vllm_config.additional_config and vllm_config.additional_config.get('use_mla_op') == 1)
         self._generate_model_config()
         self.casual_mask = LowerTriangularMask(
             dtype=self.mf_model_config.compute_dtype,
