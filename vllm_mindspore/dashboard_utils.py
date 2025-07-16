@@ -29,7 +29,8 @@ dashboad_html_code = '''
             margin: 0;
             padding: 0;
             box-sizing: border-box;
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont,
+                        'Segoe UI', Roboto, Oxygen;
         }
 
         /* 主题色定义 */
@@ -104,7 +105,8 @@ dashboad_html_code = '''
         }
 
         .btn-start {
-            background: linear-gradient(135deg, var(--primary), var(--secondary));
+            background: linear-gradient(135deg, var(--primary),
+                        var(--secondary));
             color: white;
         }
 
@@ -184,9 +186,6 @@ dashboad_html_code = '''
     <div class="button-group">
         <button id="inferBtn" class="btn btn-start">
             <span>Infer Request</span>
-            <svg class="icon" width="20" height="20" viewBox="0 0 24 24">
-                <path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"/>
-            </svg>
         </button>
         
         <button id="startProfileBtn" class="btn btn-start">
@@ -206,9 +205,6 @@ dashboad_html_code = '''
     <div class="button-group">
         <button id="refreshProfileResultBtn" class="btn">
             <span>Refresh Profile Results</span>
-            <svg class="icon" width="20" height="20" viewBox="0 0 24 24">
-                <path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 2.92-7.99 7s3.57 7 7.99 7c2.21 0 4.2-1.08 5.66-2.42l2.2 2.2c-1.23 1.89-3.48 3.25-6.06 3.25-6.63 0-12-5.37-12-12 0-3.54 1.72-6.8 4.43-8.85l-2.2-2.2zM12 19c-3.31 0-6-2.69-6-6s2.69-6 6-6 6 2.69 6 6-2.69 6 6 6z"/>
-            </svg>
         </button>
     </div>
 
@@ -247,7 +243,7 @@ dashboad_html_code = '''
 				
 				api_path = "v1/completions"
 				dest_url = base_url + api_path
-			    fetch(dest_url, {
+				fetch(dest_url, {
 					method: 'POST',
 					headers: {
 						'Content-Type': 'application/json'
@@ -263,12 +259,13 @@ dashboad_html_code = '''
 				.catch(error => console.error('错误:', error));
 		}
 		
-		document.getElementById('inferBtn').addEventListener('click', sendInferRequest)
+		document.getElementById('inferBtn').addEventListener('click',
+                                sendInferRequest)
 	
 		function sendStartProfile() {
 				api_path = "start_profile"
 				dest_url = base_url + api_path
-			    fetch(dest_url, {
+				fetch(dest_url, {
 					method: 'POST',
 					headers: {
 						'Content-Type': 'application/json'
@@ -279,12 +276,13 @@ dashboad_html_code = '''
 				.catch(error => console.error('错误:', error));
 		}
 		
-		document.getElementById('startProfileBtn').addEventListener('click', sendStartProfile)
+		document.getElementById('startProfileBtn').addEventListener('click',
+                                sendStartProfile)
 		
 		function sendStopProfile() {
 				api_path = "stop_profile"
 				dest_url = base_url + api_path
-			    fetch(dest_url, {
+				fetch(dest_url, {
 					method: 'POST',
 					headers: {
 						'Content-Type': 'application/json'
@@ -295,12 +293,13 @@ dashboad_html_code = '''
 				.catch(error => console.error('错误:', error));
 		}
 		
-		document.getElementById('stopProfileBtn').addEventListener('click', sendStopProfile)
+		document.getElementById('stopProfileBtn').addEventListener('click',
+                                sendStopProfile)
 		
 		function sendGetProfileResults() {
 				api_path = "get_profile_result_files"
 				dest_url = base_url + api_path
-			    fetch(dest_url, {
+				fetch(dest_url, {
 					method: 'GET',
 					headers: {
 						'Content-Type': 'application/json'
@@ -318,21 +317,22 @@ dashboad_html_code = '''
 					const tbody = document.getElementById('profileDatasTable');
 					tbody.innerHTML = ""
 					profile_results.forEach((item, index) => {
-					  const row = document.createElement('tr');
-					  api_path = "get_profile_data/"
-					  download_url = base_url + api_path + item
-					  row.innerHTML = `
-						<td>${index + 1}</td>
-						<td>${item}</td>
-						<td><a href="${download_url}">Download</a></td>
-					  `;
-					  tbody.appendChild(row);
+						const row = document.createElement('tr');
+						api_path = "get_profile_data/"
+						download_url = base_url + api_path + item
+						row.innerHTML = `
+							<td>${index + 1}</td>
+							<td>${item}</td>
+							<td><a href="${download_url}">Download</a></td>
+						`;
+						tbody.appendChild(row);
 					});
 				})
 				.catch(error => console.error('错误:', error));
 		}
 		
-		document.getElementById('refreshProfileResultBtn').addEventListener('click', sendGetProfileResults)
+		document.getElementById('refreshProfileResultBtn').addEventListener('click',
+                                sendGetProfileResults)
     </script>
 </body>
 </html>

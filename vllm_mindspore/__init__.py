@@ -534,7 +534,8 @@ MultiprocExecutor._ensure_worker_termination = staticmethod(
     executor_ensure_worker_termination)
 
 # init vllm-mindspore profile controller
-from vllm_mindspore.worker.profile_controller import init_vllm_mindspore_profile_controller
+from vllm_mindspore.worker.profile_controller \
+    import init_vllm_mindspore_profile_controller
 
 init_vllm_mindspore_profile_controller()
 
