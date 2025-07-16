@@ -27,9 +27,9 @@ from mindformers.parallel_core.inference.parallel_state import (
     get_tensor_and_data_model_parallel_rank,
     get_tensor_and_data_model_parallel_world_size,
     get_tensor_model_parallel_rank, get_tensor_model_parallel_world_size)
-from mindformers.version_control import is_310p
 import mindspore as ms
 from mindspore.communication.management import get_rank, get_group_size
+from vllm_mindspore.utils import atlas_inference
 
 
 class EPMethod(Enum):
@@ -69,7 +69,7 @@ class BaseWeightProcessor:
 
     def __init__(self, config, network, is_quant, vllm_config):
         self.vllm_config = vllm_config
-        self.is_310 = is_310p()
+        self.is_atlas_inference = atlas_inference()
         self.config = config
         self.network = network
         self.is_quant = is_quant
@@ -119,7 +119,7 @@ class BaseWeightProcessor:
 
         np_data = sf_file.get_tensor(hf_param_name)
         data_dtype = convert_np_to_ms_dtype(np_data)
-        if self.is_310 and data_dtype == ms.bfloat16:
+        if self.is_atlas_inference and data_dtype == ms.bfloat16:
             np_data = np_data.astype(np.float32).astype(np.float16)
         return np_data, qint4
 
@@ -151,7 +151,7 @@ class BaseWeightProcessor:
         else:
             raise ValueError("split_axis:{} is not supported.".format(split_axis))
         data_dtype = convert_np_to_ms_dtype(split_data)
-        if self.is_310 and data_dtype == ms.bfloat16:
+        if self.is_atlas_inference and data_dtype == ms.bfloat16:
             split_data = split_data.astype(np.float32).astype(np.float16)
         return split_data, qint4
 
@@ -183,7 +183,7 @@ class BaseWeightProcessor:
         else:
             raise ValueError("split_axis:{} is not supported.".format(split_axis))
         data_dtype = convert_np_to_ms_dtype(split_data)
-        if self.is_310 and data_dtype == ms.bfloat16:
+        if self.is_atlas_inference and data_dtype == ms.bfloat16:
             split_data = split_data.astype(np.float32).astype(np.float16)
         return split_data, qint4
 
@@ -216,7 +216,7 @@ class BaseWeightProcessor:
         else:
             raise ValueError("split_axis:{} is not supported.".format(split_axis))
         data_dtype = convert_np_to_ms_dtype(split_data)
-        if self.is_310 and data_dtype == ms.bfloat16:
+        if self.is_atlas_inference and data_dtype == ms.bfloat16:
             split_data = split_data.astype(np.float32).astype(np.float16)
         return split_data, qint4
 
@@ -243,7 +243,7 @@ class BaseWeightProcessor:
         else:
             raise ValueError("split_axis:{} is not supported.".format(split_axis))
         data_dtype = convert_np_to_ms_dtype(split_data)
-        if self.is_310 and data_dtype == ms.bfloat16:
+        if self.is_atlas_inference and data_dtype == ms.bfloat16:
             split_data = split_data.astype(np.float32).astype(np.float16)
         return split_data, qint4
 
@@ -279,7 +279,7 @@ class BaseWeightProcessor:
         else:
             raise ValueError("tp_axis:{} is not supported.".format(tp_axis))
         data_dtype = convert_np_to_ms_dtype(split_data)
-        if self.is_310 and data_dtype == ms.bfloat16:
+        if self.is_atlas_inference and data_dtype == ms.bfloat16:
             split_data = split_data.astype(np.float32).astype(np.float16)
         return split_data, qint4
 
@@ -310,7 +310,7 @@ class BaseWeightProcessor:
         else:
             raise ValueError("split_tp is True but tp_axis:{} is not supported.".format(tp_axis))
         data_dtype = convert_np_to_ms_dtype(split_data)
-        if self.is_310 and data_dtype == ms.bfloat16:
+        if self.is_atlas_inference and data_dtype == ms.bfloat16:
             split_data = split_data.astype(np.float32).astype(np.float16)
         return split_data, qint4
 
