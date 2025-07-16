@@ -405,9 +405,12 @@ from vllm.v1.executor.multiproc_executor import MultiprocExecutor
 
 MultiprocExecutor._ensure_worker_termination = \
     executor_ensure_worker_termination
-MultiprocExecutor._ensure_worker_termination = executor_ensure_worker_termination
+MultiprocExecutor._ensure_worker_termination = \
+    executor_ensure_worker_termination
 # init vllm-mindspore profile controller
-from vllm_mindspore.worker.profile_controller import init_vllm_mindspore_profile_controller
+from vllm_mindspore.worker.profile_controller \
+    import init_vllm_mindspore_profile_controller
+
 init_vllm_mindspore_profile_controller()
 
 from .utils import check_ready
