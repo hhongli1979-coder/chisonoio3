@@ -26,10 +26,11 @@ import mindspore as ms
 
 from vllm.config import VllmConfig
 from vllm.config import get_current_vllm_config
-from vllm.distributed.parallel_state import get_dp_group, get_tensor_model_parallel_world_size
+from vllm.distributed.parallel_state import get_dp_group, get_tensor_model_parallel_world_size, get_pp_group
 from vllm.forward_context import get_forward_context
 from vllm.logger import init_logger
 from vllm.attention.layer import Attention
+from vllm.model_executor.models.interfaces import SupportsPP
 
 import mindspore as ms
 from mindspore import Tensor, JitConfig, Model, mutable
@@ -56,6 +57,7 @@ from vllm_mindspore.model_executor.models.model_base import MLAAttentionWrapper
 from vllm_mindspore.model_executor.models.mf_models.mf_model_base import MfModelBase
 from vllm_mindspore.model_executor.models.mf_models.deepseekv3_weight_processor import DeepseekV3WeightProcessor
 from vllm_mindspore.model_executor.models.attention_mask import MLALowerTriangularMask
+from vllm_mindspore.model_executor.models.utils import make_empty_intermediate_tensors_factory
 
 try:
     # Need to apply dllm pd patch on vllm to use pd disagg related functions
@@ -121,7 +123,7 @@ def _get_padding_index(q_seq_len):
 
 
 
-class DeepseekV3ForCausalLM(MfModelBase):
+class DeepseekV3ForCausalLM(MfModelBase, SupportsPP):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
         super(DeepseekV3ForCausalLM, self).__init__(
             vllm_config=vllm_config, prefix=prefix
@@ -133,18 +135,21 @@ class DeepseekV3ForCausalLM(MfModelBase):
 
         self.sampler = get_sampler()
         self.set_modules({"model": self.network})
-        self.kv_caches = [MLAAttentionWrapper() for i in range(self.mf_model_config.num_layers)]
+        self.num_layers = self.model_config.get_num_layers(self.parallel_config)
+        self.kv_caches = [MLAAttentionWrapper() for _ in range(self.num_layers)]
         compilation_config = get_current_vllm_config().compilation_config
 
         if prefix in compilation_config.static_forward_context:
             raise ValueError(f"Duplicate layer name: {prefix}")
-        for i in range(self.mf_model_config.num_layers):
+        for i in range(self.num_layers):
             compilation_config.static_forward_context[str(i)] = self.kv_caches[i]
 
         self.set_flags = False
         set_runtime_kernel_launch_group()
         self.casual_mask = MLALowerTriangularMask(dtype=self.mf_model_config.compute_dtype,
                                                   max_model_len=self.model_config.max_model_len)
+        self.make_empty_intermediate_tensors = make_empty_intermediate_tensors_factory(keys=["hidden_states"],
+                                                                                       hidden_size=self.model_config.hf_config.hidden_size)
 
     def _generate_model_config(self):
         self.mf_config.load_checkpoint = self.get_model_path()
@@ -171,12 +176,14 @@ class DeepseekV3ForCausalLM(MfModelBase):
             if ptq is not None:
                 ptq.apply(network)
                 ptq.convert(network)
-        return network, network.lm_head
+        if get_pp_group().is_last_rank:
+            return network, network.lm_head
+        return network, None
 
     def get_kvcache(self):
         key_cache = []
         forward_context = get_forward_context()
-        for i in range(self.mf_model_config.num_layers):
+        for i in range(self.num_layers):
             k_cache = self.kv_caches[i].kv_cache[forward_context.virtual_engine][0]
             key_cache.append(k_cache)
         return mutable(key_cache), None
@@ -185,7 +192,7 @@ class DeepseekV3ForCausalLM(MfModelBase):
         logger.debug(f"reached deepseek_v3 connector_send_kvcache")
         _pynative_executor.sync()
         forward_context = get_forward_context()
-        for i in range(self.mf_model_config.num_layers):
+        for i in range(self.num_layers):
             kv_cache_module = self.kv_caches[i]
             kv_cache = kv_cache_module.kv_cache[forward_context.virtual_engine][0]
             maybe_save_kv_layer_to_connector(str(i), kv_cache)
@@ -201,7 +208,7 @@ class DeepseekV3ForCausalLM(MfModelBase):
                 self.mf_config, model, self.network, infer_data, do_predict=True
             )
         else:
-            weight_processor = DeepseekV3WeightProcessor(self.mf_config, self.network, self.is_quant)
+            weight_processor = DeepseekV3WeightProcessor(self.mf_config, self.network, self.is_quant, self.vllm_config)
             weight_processor.load_safetensors_shard(self.mf_config.load_checkpoint)
         return None
 
@@ -227,7 +234,7 @@ class DeepseekV3ForCausalLM(MfModelBase):
 
     def create_ptq(self, quant_type: str, quant_mode: PTQMode):
         """create_ptq"""
-        if quant_type.lower() == 'ptq':
+        if quant_type.lower() in ['ptq', 'ptq-duo']:
             cfg = PTQConfig(mode=quant_mode, backend=BackendTarget.ASCEND, weight_quant_dtype=msdtype.int8,
                             act_quant_dtype=msdtype.int8,
                             outliers_suppression=OutliersSuppressionType.OUTLIER_SUPPRESSION_PLUS,

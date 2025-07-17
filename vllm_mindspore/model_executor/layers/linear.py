@@ -388,9 +388,15 @@ class MergedColumnParallelLinear(ColumnParallelLinear):
             if not use_bitsandbytes_4bit:
                 loaded_weight = loaded_weight.narrow(output_dim, start_idx, shard_size).contiguous()
             assert param_data.shape == loaded_weight.shape
-            # param_data.copy_(loaded_weight)
-            # param_data.set_data(loaded_weight)
-            param[shard_offset: shard_offset + shard_size, :] = loaded_weight
+            if len(loaded_weight.shape) == 2:
+                param[shard_offset: shard_offset + shard_size, :] = loaded_weight
+            else:
+                param[shard_offset: shard_offset + shard_size] = loaded_weight
+        else:
+            assert param.shape == loaded_weight.shape
+            if loaded_weight.dtype == ms.float32 and param.dtype == ms.float16:
+                loaded_weight = loaded_weight.astype(ms.float16)
+            param.set_data(loaded_weight.contiguous())
 
 
 class QKVParallelLinear(ColumnParallelLinear):
@@ -474,10 +480,10 @@ class QKVParallelLinear(ColumnParallelLinear):
             if not use_bitsandbytes_4bit:
                 loaded_weight = loaded_weight.narrow(output_dim, start_idx, shard_size).contiguous()
             assert param_data.shape == loaded_weight.shape
-            if param.name.endswith("weight"):
-                self.weight[shard_offset: shard_offset + shard_size, :] = loaded_weight
-            if param.name.endswith("bias"):
-                self.bias[shard_offset: shard_offset + shard_size] = loaded_weight
+            if len(loaded_weight.shape) == 2:
+                param[shard_offset: shard_offset + shard_size, :] = loaded_weight
+            else:
+                param[shard_offset: shard_offset + shard_size] = loaded_weight
         # tp_rank = get_tensor_model_parallel_rank()
         # if shard_id is "q":
         #     start_index = self.num_heads * tp_rank * self.head_size
@@ -586,6 +592,7 @@ class RowParallelLinear(LinearBase):
 
     def weight_loader(self, param, loaded_weight):
         tp_rank = get_tensor_model_parallel_rank()
+        param_data = param.data
         input_dim = getattr(param, "input_dim", None)
         use_bitsandbytes_4bit = getattr(param, "use_bitsandbytes_4bit", False)
         is_sharded_weight = getattr(param, "is_sharded_weight", False)
@@ -606,6 +613,5 @@ class RowParallelLinear(LinearBase):
             loaded_weight = loaded_weight.reshape(1)
 
         assert param.shape == loaded_weight.shape
-        # param_data.copy_(loaded_weight)
+        param_data.copy_(loaded_weight)
         # self.weight[:, start_idx : start_idx + shard_size] = loaded_weight
-        param.set_data(loaded_weight.contiguous())

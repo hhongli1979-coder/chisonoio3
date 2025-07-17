@@ -271,6 +271,16 @@ RejectionSampler._smallest_positive_value.__set_name__(
     RejectionSampler, '_smallest_positive_value')
 vllm.model_executor.layers.rejection_sampler._multinomial = _multinomial
 
+import vllm.distributed.communication_op
+import vllm.worker.worker_base
+from vllm_mindspore.distributed.communication_op import cpu_broadcast_tensor_dict
+vllm.distributed.communication_op.broadcast_tensor_dict = cpu_broadcast_tensor_dict
+vllm.worker.worker_base.broadcast_tensor_dict = cpu_broadcast_tensor_dict
+
+import vllm.distributed.parallel_state
+from vllm_mindspore.distributed.parallel_state import gc_broadcast_tensor_dict
+vllm.distributed.parallel_state.GroupCoordinator.broadcast_tensor_dict = gc_broadcast_tensor_dict
+
 ######### for multi-model
 from vllm_mindspore.inputs.registry import call_hf_processor
 from vllm.inputs.registry import InputProcessingContext
@@ -343,6 +353,11 @@ vllm.v1.worker.gpu_input_batch.BlockTable = BlockTable
 
 import vllm.v1.worker.gpu_input_batch
 from vllm_mindspore.v1.worker.gpu_input_batch import _make_sampling_metadata, _make_prompt_token_ids_tensor
+
+# TODO: need this?
+# from vllm_mindspore.model_executor.model_loader.loader import _process_weights_after_loading
+
+# vllm.model_executor.model_loader.loader._process_weights_after_loading = _process_weights_after_loading
 
 vllm.v1.worker.gpu_input_batch.InputBatch._make_sampling_metadata = _make_sampling_metadata
 vllm.v1.worker.gpu_model_runner.InputBatch._make_sampling_metadata = _make_sampling_metadata
@@ -425,3 +440,7 @@ try:
 except:
     pass
 check_ready()
+
+from vllm_mindspore.utils import view
+from mindspore import Tensor
+Tensor.view = view

@@ -29,7 +29,7 @@ from mindspore.common.api import _pynative_executor
 from mindspore.communication import get_rank
 from vllm.config import VllmConfig
 from vllm.distributed import get_tensor_model_parallel_world_size
-from vllm.distributed.parallel_state import get_dp_group
+from vllm.distributed.parallel_state import get_dp_group, get_pp_group
 from vllm.forward_context import get_forward_context
 from vllm.logger import init_logger
 from vllm.model_executor.layers.sampler import SamplerOutput
@@ -77,7 +77,8 @@ class MfModelBase(MsModelBase):
             self.mf_config.parallel_config)
         self.mf_config.model.model_config.parallel_config.model_parallel = (
             get_tensor_model_parallel_world_size())
-        self.mf_config.model.model_config.parallel_config.pipeline_stage = 1
+        self.mf_config.model.model_config.parallel_config.pipeline_stage = (
+            get_pp_group().world_size)
         self._generate_model_config()
         self.casual_mask = LowerTriangularMask(
             dtype=self.mf_model_config.compute_dtype,
@@ -117,7 +118,8 @@ class MfModelBase(MsModelBase):
         self.network.set_dynamic_inputs()
         dynamic_hidden_states = Tensor(
             shape=[None, None], dtype=self.mf_model_config.compute_dtype)
-        self.lm_head.set_inputs(dynamic_hidden_states)
+        if get_pp_group().is_last_rank:
+            self.lm_head.set_inputs(dynamic_hidden_states)
 
     def prepare_inputs(self, input_ids, positions):
         return self.prepare_base_inputs(input_ids, positions)
@@ -149,11 +151,15 @@ class MfModelBase(MsModelBase):
                 **kwargs) -> Union[Tensor, IntermediateTensors]:
         model_inputs, is_prefill = self.prepare_inputs(input_ids, positions)
         model_inputs = self.update_model_inputs(model_inputs, **kwargs)
+        model_inputs["hidden_states"] = None
+        if intermediate_tensors is not None:
+            model_inputs["hidden_states"] = intermediate_tensors["hidden_states"]
 
         # enable_mb_split is True in lager EP enable micro-batch and per-dp-bs > 1
         enable_mb_split = self.is_enable_micro_batch_split(
             is_prefill, model_inputs["q_seq_lens"])
 
+        # print(f'[yyd] model inputs: {model_inputs}')
         if is_prefill:
             if self.enable_micro_batch:
                 self.network.phase = "prefill" if not enable_mb_split else "prefill_micro_batch"
@@ -183,6 +189,11 @@ class MfModelBase(MsModelBase):
                     self.connector_wait_for_kv_layer()
                     logger.debug(f"connector_wait_for_kv_layer success")
             hidden_states = self.network(**model_inputs)
+
+        if not get_pp_group().is_last_rank:
+            return IntermediateTensors({
+                "hidden_states": hidden_states,
+            })
 
         return hidden_states
 

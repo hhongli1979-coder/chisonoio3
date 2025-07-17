@@ -27,28 +27,12 @@ from mindspore import dtype
 from mindspore.communication.management import get_rank
 from tqdm import tqdm
 from vllm.logger import init_logger
+from vllm.distributed import get_pp_group, get_pp_indices
 
 from vllm_mindspore.model_executor.models.mf_models.weight_processor import (
-    BaseWeightProcessor, EPMethod)
+    BaseWeightProcessor, EPMethod, convert_np_to_ms_dtype)
 
 logger = init_logger(__name__)
-
-
-def convert_np_to_ms_dtype(value):
-    """convert_np_to_ms_dtype"""
-    if value.dtype == np.int8:
-        value_dtype = ms.int8
-    elif value.dtype == np.int32:
-        value_dtype = ms.int32
-    elif value.dtype == np.int64:
-        value_dtype = ms.int64
-    elif value.dtype == np.float64:
-        value_dtype = ms.float64
-    elif value.dtype == np.float32:
-        value_dtype = ms.float32
-    else:
-        value_dtype = ms.bfloat16
-    return value_dtype
 
 
 class DeepseekV3WeightProcessor(BaseWeightProcessor):
@@ -60,9 +44,15 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
 
     """
 
-    def __init__(self, config, network, is_quant):
-        super().__init__(config, network, is_quant)
-        self.num_layers = self.config.model.model_config.num_layers
+    def __init__(self, config, network, is_quant, vllm_config):
+        super().__init__(config, network, is_quant, vllm_config)
+        self.num_layers = self.vllm_config.model_config.get_num_layers(self.vllm_config.parallel_config)
+        self.start_layer, self.end_layer = get_pp_indices(
+            self.config.model.model_config.num_layers,
+            get_pp_group().rank_in_group,
+            get_pp_group().world_size,
+        )
+        print(f'[yyd] start_layer: {self.start_layer}, end_layer: {self.end_layer}')
         self.expert_num = self.config.moe_config.expert_num
         self.moe_split_tp = self.moe_tp_size > 1
         self.moe_split_ep = self.moe_ep_size > 1
@@ -318,9 +308,9 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             expert_idx = expert_idx[
                 in_start_expert_idx:] + expert_idx[:in_start_expert_idx]
             router_dense_ms_param = np.array(router_dense_ms_param)[expert_idx]
-
+        dense_dtype = convert_np_to_ms_dtype(router_dense_ms_param)
         self.parameter_dict[router_dense_ms_name] = ms.Parameter(
-            ms.from_numpy(router_dense_ms_param).astype(ms.bfloat16),
+            ms.from_numpy(router_dense_ms_param).astype(dense_dtype),
             name=router_dense_ms_name,
             requires_grad=False)
 
@@ -354,11 +344,21 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
         w2_scale_ms_stack_param = np.stack(w2_scale_list, axis=0)
         w3_scale_ms_stack_param = np.stack(w3_scale_list, axis=0)
 
+        if self.is_atlas_inference:
+            weight_scale_type = ms.float32
+            weight_concat_axis = 2
+            w1_ms_stack_param = w1_ms_stack_param.transpose(0, 2, 1)
+            w2_ms_stack_param = w2_ms_stack_param.transpose(0, 2, 1)
+            w3_ms_stack_param = w3_ms_stack_param.transpose(0, 2, 1)
+        else:
+            weight_scale_type = ms.bfloat16
+            weight_concat_axis = 1
+
         if ffn_concat:
             # w_gate_hidden
             w_gate_hidden_name = f"model.layers.{layer_id}.feed_forward.routed_experts.ffn.w_gate_hidden._layer.weight"
             w_gate_hidden_np = np.concatenate(
-                [w1_ms_stack_param, w3_ms_stack_param], axis=1)
+                [w1_ms_stack_param, w3_ms_stack_param], axis=weight_concat_axis)
             w_gate_hidden_param = ms.from_numpy(w_gate_hidden_np).permute(
                 0, 2, 1).astype(ms.int8)
             self.parameter_dict[w_gate_hidden_name] = ms.Parameter(
@@ -372,7 +372,7 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             w_scale_gate_hidden_np = np.concatenate(
                 [w1_scale_ms_stack_param, w3_scale_ms_stack_param], axis=1)
             w_scale_gate_hidden_param = ms.from_numpy(
-                w_scale_gate_hidden_np).astype(ms.bfloat16)
+                w_scale_gate_hidden_np).astype(weight_scale_type)
             self.parameter_dict[w_scale_gate_hidden_name] = ms.Parameter(
                 w_scale_gate_hidden_param,
                 name=w_scale_gate_hidden_name,
@@ -392,11 +392,11 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
 
             # w1_scale w3_scale
             self.parameter_dict[w1_scale_ms_name] = ms.Parameter(
-                ms.from_numpy(w1_scale_ms_stack_param).astype(ms.bfloat16),
+                ms.from_numpy(w1_scale_ms_stack_param).astype(weight_scale_type),
                 name=w1_ms_name,
                 requires_grad=False)
             self.parameter_dict[w3_scale_ms_name] = ms.Parameter(
-                ms.from_numpy(w3_scale_ms_stack_param).astype(ms.bfloat16),
+                ms.from_numpy(w3_scale_ms_stack_param).astype(weight_scale_type),
                 name=w3_ms_name,
                 requires_grad=False)
 
@@ -406,7 +406,7 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             requires_grad=False)
 
         self.parameter_dict[w2_scale_ms_name] = ms.Parameter(
-            ms.from_numpy(w2_scale_ms_stack_param).astype(ms.bfloat16),
+            ms.from_numpy(w2_scale_ms_stack_param).astype(weight_scale_type),
             name=w2_scale_ms_name,
             requires_grad=False)
 
@@ -415,18 +415,18 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
                                            w2_scale_hf_name, w3_scale_hf_name,
                                            src_hf_dir, hf_weight_map):
         if self.ep_method in [EPMethod.DEFAULT, EPMethod.ALLGATHER]:
-            w1_ms_param, _ = self.get_safetensor_from_file_split_global_group(
+            w1_ms_param, _ = self.get_safetensor_from_file_split_tp_dp_group(
                 w1_hf_name, src_hf_dir, hf_weight_map, split_axis=0)
-            w2_ms_param, _ = self.get_safetensor_from_file_split_global_group(
+            w2_ms_param, _ = self.get_safetensor_from_file_split_tp_dp_group(
                 w2_hf_name, src_hf_dir, hf_weight_map, split_axis=1)
-            w3_ms_param, _ = self.get_safetensor_from_file_split_global_group(
+            w3_ms_param, _ = self.get_safetensor_from_file_split_tp_dp_group(
                 w3_hf_name, src_hf_dir, hf_weight_map, split_axis=0)
-            w1_scale_ms_param, _ = self.get_safetensor_from_file_split_global_group(
+            w1_scale_ms_param, _ = self.get_safetensor_from_file_split_tp_dp_group(
                 w1_scale_hf_name, src_hf_dir, hf_weight_map, split_axis=0)
             w2_scale_ms_param, _ = self.get_safetensor_from_file(
                 w2_scale_hf_name, src_hf_dir, hf_weight_map)
 
-            w3_scale_ms_param, _ = self.get_safetensor_from_file_split_global_group(
+            w3_scale_ms_param, _ = self.get_safetensor_from_file_split_tp_dp_group(
                 w3_scale_hf_name, src_hf_dir, hf_weight_map, split_axis=0)
         elif self.ep_method == EPMethod.ALLTOALL:
             w1_ms_param, _ = self.get_safetensor_from_file(
@@ -476,6 +476,11 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
         w2_scale_ms_param = w2_scale_ms_param.squeeze(axis=-1)
         w3_scale_ms_param = w3_scale_ms_param.squeeze(axis=-1)
 
+        if self.is_atlas_inference:
+            weight_scale_type = ms.float32
+        else:
+            weight_scale_type = ms.bfloat16
+
         if ffn_concat:
             w_gate_hidden_name = f"model.layers.{layer_id}.feed_forward.shared_experts.w_gate_hidden._layer.weight"
             w_gate_hidden_np = np.concatenate([w1_ms_param, w3_ms_param],
@@ -492,7 +497,7 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             w_scale_gate_hidden_np = np.concatenate(
                 [w1_scale_ms_param, w3_scale_ms_param], axis=0)
             w_scale_gate_hidden_param = ms.from_numpy(
-                w_scale_gate_hidden_np).astype(ms.bfloat16)
+                w_scale_gate_hidden_np).astype(weight_scale_type)
             self.parameter_dict[w_scale_gate_hidden_name] = ms.Parameter(
                 w_scale_gate_hidden_param,
                 name=w_scale_gate_hidden_name,
@@ -509,11 +514,11 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
                 requires_grad=False)
 
             self.parameter_dict[w1_scale_ms_name] = ms.Parameter(
-                ms.from_numpy(w1_scale_ms_param).astype(ms.bfloat16),
+                ms.from_numpy(w1_scale_ms_param).astype(weight_scale_type),
                 name=w1_ms_name,
                 requires_grad=False)
             self.parameter_dict[w3_scale_ms_name] = ms.Parameter(
-                ms.from_numpy(w3_scale_ms_param).astype(ms.bfloat16),
+                ms.from_numpy(w3_scale_ms_param).astype(weight_scale_type),
                 name=w3_ms_name,
                 requires_grad=False)
 
@@ -523,7 +528,7 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             requires_grad=False)
 
         self.parameter_dict[w2_scale_ms_name] = ms.Parameter(
-            ms.from_numpy(w2_scale_ms_param).astype(ms.bfloat16),
+            ms.from_numpy(w2_scale_ms_param).astype(weight_scale_type),
             name=w2_ms_name,
             requires_grad=False)
 
@@ -564,6 +569,11 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
         w2_scale_ms_param = w2_scale_ms_param.squeeze(axis=-1)
         w3_scale_ms_param = w3_scale_ms_param.squeeze(axis=-1)
 
+        if self.is_atlas_inference:
+            weight_scale_type = ms.float32
+        else:
+            weight_scale_type = ms.bfloat16
+
         if ffn_concat:
             w_gate_hidden_name = f"model.layers.{layer_id}.feed_forward.w_gate_hidden._layer.weight"
             w_gate_hidden_np = np.concatenate([w1_ms_param, w3_ms_param],
@@ -578,7 +588,7 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             w_scale_gate_hidden_name = f"model.layers.{layer_id}.feed_forward.w_gate_hidden._layer.matmul.weight_scale"
             w_scale_gate_hidden_param = ms.from_numpy(
                 np.concatenate([w1_scale_ms_param, w3_scale_ms_param],
-                               axis=0)).astype(dtype=ms.bfloat16)
+                               axis=0)).astype(dtype=weight_scale_type)
             self.parameter_dict[w_scale_gate_hidden_name] = ms.Parameter(
                 w_scale_gate_hidden_param,
                 name=w_scale_gate_hidden_name,
@@ -595,11 +605,11 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
                 requires_grad=False)
 
             self.parameter_dict[w1_scale_ms_name] = ms.Parameter(
-                ms.from_numpy(w1_scale_ms_param).astype(ms.bfloat16),
+                ms.from_numpy(w1_scale_ms_param).astype(weight_scale_type),
                 name=w1_scale_ms_name,
                 requires_grad=False)
             self.parameter_dict[w3_scale_ms_name] = ms.Parameter(
-                ms.from_numpy(w3_scale_ms_param).astype(ms.bfloat16),
+                ms.from_numpy(w3_scale_ms_param).astype(weight_scale_type),
                 name=w3_scale_ms_name,
                 requires_grad=False)
 
@@ -609,7 +619,7 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             requires_grad=False)
 
         self.parameter_dict[w2_scale_ms_name] = ms.Parameter(
-            ms.from_numpy(w2_scale_ms_param).astype(ms.bfloat16),
+            ms.from_numpy(w2_scale_ms_param).astype(weight_scale_type),
             name=w2_ms_name,
             requires_grad=False)
 
@@ -620,17 +630,19 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             embed_tokens_hf_name)
         np_data, _ = self.get_safetensor_from_file(embed_tokens_hf_name,
                                                    src_hf_dir, hf_weight_map)
+        embed_tokens_dtype = convert_np_to_ms_dtype(np_data)
         self.parameter_dict[embed_tokens_ms_name] = ms.Parameter(
-            ms.from_numpy(np_data).astype(ms.bfloat16),
+            ms.from_numpy(np_data).astype(embed_tokens_dtype),
             name=embed_tokens_ms_name,
             requires_grad=False)
 
         norm_hf_name = "model.norm.weight"
         norm_ms_name = self.quant_convert_weight_name(norm_hf_name)
+        norm_dtype = convert_np_to_ms_dtype(np_data)
         np_data, _ = self.get_safetensor_from_file(norm_hf_name, src_hf_dir,
                                                    hf_weight_map)
         self.parameter_dict[norm_ms_name] = ms.Parameter(
-            ms.from_numpy(np_data).astype(ms.bfloat16),
+            ms.from_numpy(np_data).astype(norm_dtype),
             name=norm_ms_name,
             requires_grad=False)
 
@@ -643,17 +655,13 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             np_data, _ = self.get_safetensor_from_file(lm_head_hf_name,
                                                        src_hf_dir,
                                                        hf_weight_map)
+        lm_head_dtype = convert_np_to_ms_dtype(np_data)
         self.parameter_dict[lm_head_ms_name] = ms.Parameter(
-            ms.from_numpy(np_data).astype(ms.bfloat16),
+            ms.from_numpy(np_data).astype(lm_head_dtype),
             name=lm_head_ms_name,
             requires_grad=False)
 
-    def quant_special_attention_weight(self,
-                                       layer_id,
-                                       src_hf_dir,
-                                       hf_weight_map,
-                                       name,
-                                       is_trans_rope_weigh=False,
+    def quant_special_attention_weight(self, layer_id, src_hf_dir, hf_weight_map, name, is_trans_rope_weigh=False,
                                        is_split_param=False):
         # q_a_proj->q2l_proj
         # kv_a_proj_with_mqa->kv2l
@@ -662,38 +670,30 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
 
         # input_scale, input_zp no split
         input_scale_hf_name = f"model.layers.{layer_id}.self_attn." + name + ".input_scale"
-        input_scale_ms_name = self.quant_convert_weight_name(
-            input_scale_hf_name)
-        input_scale_ms_param, _ = self.get_safetensor_from_file(
-            input_scale_hf_name, src_hf_dir, hf_weight_map)
+        input_scale_ms_name = self.quant_convert_weight_name(input_scale_hf_name)
+        input_scale_ms_param, _ = self.get_safetensor_from_file(input_scale_hf_name, src_hf_dir, hf_weight_map)
+        input_scale_dtype = convert_np_to_ms_dtype(input_scale_ms_param)
         self.parameter_dict[input_scale_ms_name] = ms.Parameter(
-            ms.from_numpy(input_scale_ms_param).astype(ms.bfloat16),
-            name=input_scale_ms_name,
-            requires_grad=False)
+            ms.from_numpy(input_scale_ms_param).astype(input_scale_dtype),
+            name=input_scale_ms_name, requires_grad=False)
 
         input_zp_hf_name = f"model.layers.{layer_id}.self_attn." + name + ".input_offset"
         input_zp_ms_name = self.quant_convert_weight_name(input_zp_hf_name)
-        input_zp_ms_param, _ = self.get_safetensor_from_file(
-            input_zp_hf_name, src_hf_dir, hf_weight_map)
-        self.parameter_dict[input_zp_ms_name] = ms.Parameter(
-            ms.from_numpy(input_zp_ms_param).astype(ms.int8),
-            name=input_zp_ms_name,
-            requires_grad=False)
+        input_zp_ms_param, _ = self.get_safetensor_from_file(input_zp_hf_name, src_hf_dir, hf_weight_map)
+        self.parameter_dict[input_zp_ms_name] = ms.Parameter(ms.from_numpy(input_zp_ms_param).astype(ms.int8),
+                                                             name=input_zp_ms_name,
+                                                             requires_grad=False)
 
         if not is_trans_rope_weigh:
             quant_bias_hf_name = f"model.layers.{layer_id}.self_attn." + name + ".quant_bias"
-            quant_bias_ms_name = self.quant_convert_weight_name(
-                quant_bias_hf_name)
-            quant_bias_ms_param, _ = self.get_safetensor_from_file(
-                quant_bias_hf_name, src_hf_dir, hf_weight_map)
-            if name == "o_proj" and self.tp_rank_id != 0:
+            quant_bias_ms_name = self.quant_convert_weight_name(quant_bias_hf_name)
+            quant_bias_ms_param, _ = self.get_safetensor_from_file(quant_bias_hf_name, src_hf_dir, hf_weight_map)
+            if name == "o_proj" and get_tensor_model_parallel_rank() != 0:
                 quant_bias_ms_param.fill(0)
 
             dequant_scale_hf_name = f"model.layers.{layer_id}.self_attn." + name + ".deq_scale"
-            dequant_scale_ms_name = self.quant_convert_weight_name(
-                dequant_scale_hf_name)
-            dequant_scale_ms_param, _ = self.get_safetensor_from_file(
-                dequant_scale_hf_name, src_hf_dir, hf_weight_map)
+            dequant_scale_ms_name = self.quant_convert_weight_name(dequant_scale_hf_name)
+            dequant_scale_ms_param, _ = self.get_safetensor_from_file(dequant_scale_hf_name, src_hf_dir, hf_weight_map)
         else:
             kv_lora_rank = self.config.model.model_config.kv_lora_rank
             qk_rope_head_dim = self.config.model.model_config.qk_rope_head_dim
@@ -704,348 +704,243 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             kv_head_dim = kv_lora_rank + qk_rope_head_dim
 
             quant_bias_hf_name = f"model.layers.{layer_id}.self_attn." + name + ".quant_bias"
-            quant_bias_ms_name = self.quant_convert_weight_name(
-                quant_bias_hf_name)
-            quant_bias_ms_param, _ = self.get_safetensor_from_file(
-                quant_bias_hf_name, src_hf_dir, hf_weight_map)
+            quant_bias_ms_name = self.quant_convert_weight_name(quant_bias_hf_name)
+            quant_bias_ms_param, _ = self.get_safetensor_from_file(quant_bias_hf_name, src_hf_dir, hf_weight_map)
 
             dequant_scale_hf_name = f"model.layers.{layer_id}.self_attn." + name + ".deq_scale"
-            dequant_scale_ms_name = self.quant_convert_weight_name(
-                dequant_scale_hf_name)
-            dequant_scale_ms_param, _ = self.get_safetensor_from_file(
-                dequant_scale_hf_name, src_hf_dir, hf_weight_map)
+            dequant_scale_ms_name = self.quant_convert_weight_name(dequant_scale_hf_name)
+            dequant_scale_ms_param, _ = self.get_safetensor_from_file(dequant_scale_hf_name, src_hf_dir, hf_weight_map)
 
             if name == "q_b_proj":
-                quant_bias_ms_param = quant_bias_ms_param.reshape(
-                    num_heads, rope_dim, -1)
-                quant_bias_ms_param = self.infer_trans_rope_weight(
-                    quant_bias_ms_param, qk_rope_head_dim)
-                quant_bias_ms_param = quant_bias_ms_param.reshape(
-                    num_heads * rope_dim, -1).reshape(-1)
+                quant_bias_ms_param = quant_bias_ms_param.reshape(num_heads, rope_dim, -1)
+                quant_bias_ms_param = self.infer_trans_rope_weight(quant_bias_ms_param, qk_rope_head_dim)
+                quant_bias_ms_param = quant_bias_ms_param.reshape(num_heads * rope_dim, -1).reshape(-1)
 
-                dequant_scale_ms_param = dequant_scale_ms_param.reshape(
-                    num_heads, rope_dim, -1)
-                dequant_scale_ms_param = self.infer_trans_rope_weight(
-                    dequant_scale_ms_param, qk_rope_head_dim)
-                dequant_scale_ms_param = dequant_scale_ms_param.reshape(
-                    num_heads * rope_dim, -1).reshape(-1)
+                dequant_scale_ms_param = dequant_scale_ms_param.reshape(num_heads, rope_dim, -1)
+                dequant_scale_ms_param = self.infer_trans_rope_weight(dequant_scale_ms_param, qk_rope_head_dim)
+                dequant_scale_ms_param = dequant_scale_ms_param.reshape(num_heads * rope_dim, -1).reshape(-1)
 
             elif name == "kv_a_proj_with_mqa":
-                quant_bias_ms_param = quant_bias_ms_param.reshape(
-                    kv_head_dim, -1)
-                quant_bias_ms_param = self.infer_trans_rope_weight(
-                    quant_bias_ms_param, qk_rope_head_dim).reshape(-1)
+                quant_bias_ms_param = quant_bias_ms_param.reshape(kv_head_dim, -1)
+                quant_bias_ms_param = self.infer_trans_rope_weight(quant_bias_ms_param, qk_rope_head_dim).reshape(-1)
 
-                dequant_scale_ms_param = dequant_scale_ms_param.reshape(
-                    kv_head_dim, -1)
-                dequant_scale_ms_param = self.infer_trans_rope_weight(
-                    dequant_scale_ms_param, qk_rope_head_dim).reshape(-1)
+                dequant_scale_ms_param = dequant_scale_ms_param.reshape(kv_head_dim, -1)
+                dequant_scale_ms_param = self.infer_trans_rope_weight(dequant_scale_ms_param, qk_rope_head_dim).reshape(
+                    -1)
 
         if is_split_param:
-            quant_bias_ms_param = self.split_weight_by_rank(
-                quant_bias_ms_param, split_axis=0)
-            dequant_scale_ms_param = self.split_weight_by_rank(
-                dequant_scale_ms_param, split_axis=0)
+            quant_bias_ms_param = self.split_weight_by_rank(quant_bias_ms_param, split_axis=0)
+            dequant_scale_ms_param = self.split_weight_by_rank(dequant_scale_ms_param, split_axis=0)
+
+        if self.is_atlas_inference:
+            dequant_scale_ms_param = dequant_scale_ms_param.astype(np.float32).view(np.int32).astype(np.int64)
+            dequant_scale_dtype = ms.int64
+        else:
+            dequant_scale_dtype = ms.float32
 
         self.parameter_dict[quant_bias_ms_name] = ms.Parameter(
             ms.from_numpy(quant_bias_ms_param).astype(ms.int32),
-            name=quant_bias_ms_name,
-            requires_grad=False)
+            name=quant_bias_ms_name, requires_grad=False)
         self.parameter_dict[dequant_scale_ms_name] = ms.Parameter(
-            ms.from_numpy(dequant_scale_ms_param).astype(ms.float32),
+            ms.from_numpy(dequant_scale_ms_param).astype(dequant_scale_dtype),
             name=dequant_scale_ms_name,
             requires_grad=False)
 
     def infer_quant_bias_weight(self, src_hf_dir, layer_id, hf_weight_map):
         # quant_op.beta
         q2l_proj_bias_hf_name = f"model.layers.{layer_id}.input_layernorm.bias"
-        q2l_proj_bias_ms_name = self.quant_convert_weight_name(
-            q2l_proj_bias_hf_name)
-        q2l_proj_bias_ms_param, _ = self.get_safetensor_from_file(
-            q2l_proj_bias_hf_name, src_hf_dir, hf_weight_map)
+        q2l_proj_bias_ms_name = self.quant_convert_weight_name(q2l_proj_bias_hf_name)
+        q2l_proj_bias_ms_param, _ = self.get_safetensor_from_file(q2l_proj_bias_hf_name, src_hf_dir, hf_weight_map)
 
         kv2l_bias_ms_name = f"model.layers.{layer_id}.attention.kv2l.quant_op.beta"
         kv2l_bias_ms_param = q2l_proj_bias_ms_param.copy()
 
         l2q_proj_bias_hf_name = f"model.layers.{layer_id}.self_attn.q_a_layernorm.bias"
-        l2q_proj_bias_ms_name = self.quant_convert_weight_name(
-            l2q_proj_bias_hf_name)
-        l2q_proj_bias_ms_param, _ = self.get_safetensor_from_file(
-            l2q_proj_bias_hf_name, src_hf_dir, hf_weight_map)
+        l2q_proj_bias_ms_name = self.quant_convert_weight_name(l2q_proj_bias_hf_name)
+        l2q_proj_bias_ms_param, _ = self.get_safetensor_from_file(l2q_proj_bias_hf_name, src_hf_dir, hf_weight_map)
+        bias_dtype = convert_np_to_ms_dtype(q2l_proj_bias_ms_param)
 
-        self.parameter_dict[q2l_proj_bias_ms_name] = ms.Parameter(
-            ms.from_numpy(q2l_proj_bias_ms_param).astype(ms.bfloat16),
-            name=q2l_proj_bias_ms_name,
-            requires_grad=False)
-        self.parameter_dict[kv2l_bias_ms_name] = ms.Parameter(
-            ms.from_numpy(kv2l_bias_ms_param).astype(ms.bfloat16),
-            name=kv2l_bias_ms_name,
-            requires_grad=False)
+        if self.config.model.model_config.qkv_concat:
+            qkv2l_bias_ms_name = f"model.layers.{layer_id}.attention.qkv2l.quant_op.beta"
+            self.parameter_dict[qkv2l_bias_ms_name] = ms.Parameter(
+                ms.from_numpy(q2l_proj_bias_ms_param).astype(bias_dtype),
+                name=qkv2l_bias_ms_name,
+                requires_grad=False)
+        else:
+            self.parameter_dict[q2l_proj_bias_ms_name] = ms.Parameter(
+                ms.from_numpy(q2l_proj_bias_ms_param).astype(bias_dtype),
+                name=q2l_proj_bias_ms_name,
+                requires_grad=False)
+            self.parameter_dict[kv2l_bias_ms_name] = ms.Parameter(
+                ms.from_numpy(kv2l_bias_ms_param).astype(bias_dtype),
+                name=kv2l_bias_ms_name,
+                requires_grad=False)
         self.parameter_dict[l2q_proj_bias_ms_name] = ms.Parameter(
-            ms.from_numpy(l2q_proj_bias_ms_param).astype(ms.bfloat16),
+            ms.from_numpy(l2q_proj_bias_ms_param).astype(bias_dtype),
             name=l2q_proj_bias_ms_name,
             requires_grad=False)
 
-    def infer_quant_process_attention_weight(self, src_hf_dir, layer_id,
-                                             hf_weight_map):
+    def infer_quant_process_attention_weight(self, src_hf_dir, layer_id, hf_weight_map):
         """infer quant process attention weight"""
         num_heads = self.config.model.model_config.num_heads
+        kv_lora_rank = self.config.model.model_config.kv_lora_rank
         qk_rope_head_dim = self.config.model.model_config.qk_rope_head_dim
         v_head_dim = self.config.model.model_config.v_head_dim
         qk_nope_head_dim = self.config.model.model_config.qk_nope_head_dim
 
         rope_dim = qk_rope_head_dim + qk_nope_head_dim
+        kv_head_dim = kv_lora_rank + qk_rope_head_dim
+
+        # q_a_proj->q2l_proj
+        q2l_proj_hf_name = f"model.layers.{layer_id}.self_attn.q_a_proj.weight"
+        q2l_proj_ms_name = self.quant_convert_weight_name(q2l_proj_hf_name)
+        q2l_proj_ms_param, _ = self.get_safetensor_from_file(q2l_proj_hf_name, src_hf_dir, hf_weight_map)
+
+        # kv_a_proj_with_mqa->kv2l
+        kv2l_hf_name = f"model.layers.{layer_id}.self_attn.kv_a_proj_with_mqa.weight"
+        kv2l_ms_name = self.quant_convert_weight_name(kv2l_hf_name)
+        kv2l_ms_param, _ = self.get_safetensor_from_file(kv2l_hf_name, src_hf_dir, hf_weight_map)
+        kv2l_ms_param = kv2l_ms_param.reshape(kv_head_dim, -1)
+        kv2l_ms_param = self.infer_trans_rope_weight(kv2l_ms_param, qk_rope_head_dim)
+
+
+        if self.config.model.model_config.qkv_concat:
+            qkv2l_proj_ms_param = np.concatenate((q2l_proj_ms_param, kv2l_ms_param), 0)
+            qkv2l_weight_name = f"model.layers.{layer_id}.attention.qkv2l._layer.weight"
+            self.parameter_dict[qkv2l_weight_name] = ms.Parameter(ms.from_numpy(qkv2l_proj_ms_param).astype(ms.int8),
+                                                                  name=qkv2l_weight_name,
+                                                                  requires_grad=False)
+
+            self.quant_special_attention_weight(layer_id, src_hf_dir, hf_weight_map, "q_a_proj")
+            self.quant_special_attention_weight(layer_id, src_hf_dir, hf_weight_map, "kv_a_proj_with_mqa",
+                                                is_trans_rope_weigh=True)
+            q2l_input_scale = self.parameter_dict[f"model.layers.{layer_id}.attention.q2l_proj.quant_op.input_scale"]
+            qkv2l_input_scale_name = f"model.layers.{layer_id}.attention.qkv2l.quant_op.input_scale"
+            self.parameter_dict[qkv2l_input_scale_name] = ms.Parameter(ms.from_numpy(q2l_input_scale.asnumpy()),
+                                                                       name=qkv2l_input_scale_name, requires_grad=False)
+
+            q2l_input_zp = self.parameter_dict[f"model.layers.{layer_id}.attention.q2l_proj.quant_op.input_zp"]
+            qkv2l_input_zp_name = f"model.layers.{layer_id}.attention.qkv2l.quant_op.input_zp"
+            self.parameter_dict[qkv2l_input_zp_name] = ms.Parameter(ms.from_numpy(q2l_input_zp.asnumpy()),
+                                                                    name=qkv2l_input_zp_name,
+                                                                    requires_grad=False)
+
+            q2l_scale = self.parameter_dict[f"model.layers.{layer_id}.attention.q2l_proj._layer.matmul.dequant_scale"]
+            kv2l_scale = self.parameter_dict[f"model.layers.{layer_id}.attention.kv2l._layer.matmul.dequant_scale"]
+            qkv2l_scale_ms_param = np.concatenate((q2l_scale, kv2l_scale), 0)
+            qkv2l_scale_name = f"model.layers.{layer_id}.attention.qkv2l._layer.matmul.dequant_scale"
+            self.parameter_dict[qkv2l_scale_name] = ms.Parameter(ms.from_numpy(qkv2l_scale_ms_param).astype(ms.int64),
+                                                                 name=qkv2l_scale_name,
+                                                                 requires_grad=False)
+
+            q2l_bias = self.parameter_dict[f"model.layers.{layer_id}.attention.q2l_proj._layer.matmul.quant_bias"]
+            kv2l_bias = self.parameter_dict[f"model.layers.{layer_id}.attention.kv2l._layer.matmul.quant_bias"]
+            qkv2l_bias_ms_param = np.concatenate((q2l_bias, kv2l_bias), 0)
+            qkv2l_bias_name = f"model.layers.{layer_id}.attention.qkv2l._layer.matmul.quant_bias"
+            self.parameter_dict[qkv2l_bias_name] = ms.Parameter(ms.from_numpy(qkv2l_bias_ms_param).astype(ms.int32),
+                                                                name=qkv2l_bias_name,
+                                                                requires_grad=False)
+            del self.parameter_dict[f"model.layers.{layer_id}.attention.q2l_proj.quant_op.input_scale"]
+            del self.parameter_dict[f"model.layers.{layer_id}.attention.kv2l.quant_op.input_scale"]
+            del self.parameter_dict[f"model.layers.{layer_id}.attention.q2l_proj.quant_op.input_zp"]
+            del self.parameter_dict[f"model.layers.{layer_id}.attention.kv2l.quant_op.input_zp"]
+            del self.parameter_dict[f"model.layers.{layer_id}.attention.q2l_proj._layer.matmul.dequant_scale"]
+            del self.parameter_dict[f"model.layers.{layer_id}.attention.kv2l._layer.matmul.dequant_scale"]
+            del self.parameter_dict[f"model.layers.{layer_id}.attention.q2l_proj._layer.matmul.quant_bias"]
+            del self.parameter_dict[f"model.layers.{layer_id}.attention.kv2l._layer.matmul.quant_bias"]
+        else:
+            # q_a_proj->q2l_proj
+            self.parameter_dict[q2l_proj_ms_name] = ms.Parameter(
+                ms.from_numpy(q2l_proj_ms_param).astype(ms.int8),
+                name=q2l_proj_ms_name,
+                requires_grad=False)
+            self.quant_special_attention_weight(layer_id, src_hf_dir, hf_weight_map, "q_a_proj")
+
+            # kv_a_proj_with_mqa->kv2l
+            self.parameter_dict[kv2l_ms_name] = ms.Parameter(ms.from_numpy(kv2l_ms_param).astype(ms.int8),
+                                                             name=kv2l_ms_name,
+                                                             requires_grad=False)
+            self.quant_special_attention_weight(layer_id, src_hf_dir, hf_weight_map, "kv_a_proj_with_mqa",
+                                                is_trans_rope_weigh=True)
 
         # q_a_layernorm->lq_norm
         lq_norm_hf_name = f"model.layers.{layer_id}.self_attn.q_a_layernorm.weight"
         lq_norm_ms_name = self.quant_convert_weight_name(lq_norm_hf_name)
-        lq_norm_ms_param, _ = self.get_safetensor_from_file(
-            lq_norm_hf_name, src_hf_dir, hf_weight_map)
-        self.parameter_dict[lq_norm_ms_name] = ms.Parameter(
-            ms.from_numpy(lq_norm_ms_param).astype(ms.bfloat16),
-            name=lq_norm_ms_name,
-            requires_grad=False)
+        lq_norm_ms_param, _ = self.get_safetensor_from_file(lq_norm_hf_name, src_hf_dir, hf_weight_map)
+        norm_dtype = convert_np_to_ms_dtype(lq_norm_ms_param)
+        self.parameter_dict[lq_norm_ms_name] = ms.Parameter(ms.from_numpy(lq_norm_ms_param).astype(norm_dtype),
+                                                            name=lq_norm_ms_name,
+                                                            requires_grad=False)
 
         # q_b_proj->l2q_proj
         l2q_proj_hf_name = f"model.layers.{layer_id}.self_attn.q_b_proj.weight"
         l2q_proj_ms_name = self.quant_convert_weight_name(l2q_proj_hf_name)
-        l2q_proj_ms_param, _ = self.get_safetensor_from_file(
-            l2q_proj_hf_name, src_hf_dir, hf_weight_map)
+        l2q_proj_ms_param, _ = self.get_safetensor_from_file(l2q_proj_hf_name, src_hf_dir, hf_weight_map)
         l2q_proj_ms_param = l2q_proj_ms_param.reshape(num_heads, rope_dim, -1)
-        l2q_proj_ms_param = self.infer_trans_rope_weight(
-            l2q_proj_ms_param, qk_rope_head_dim)
+        l2q_proj_ms_param = self.infer_trans_rope_weight(l2q_proj_ms_param, qk_rope_head_dim)
         l2q_proj_ms_param = l2q_proj_ms_param.reshape(num_heads * rope_dim, -1)
-        l2q_proj_ms_param = self.split_weight_by_rank(l2q_proj_ms_param,
-                                                      split_axis=0)
+        l2q_proj_ms_param = self.split_weight_by_rank(l2q_proj_ms_param, split_axis=0)
         self.parameter_dict[l2q_proj_ms_name] = ms.Parameter(
             ms.from_numpy(l2q_proj_ms_param).astype(ms.int8),
             name=l2q_proj_ms_name,
             requires_grad=False)
-        self.quant_special_attention_weight(layer_id,
-                                            src_hf_dir,
-                                            hf_weight_map,
-                                            "q_b_proj",
-                                            is_trans_rope_weigh=True,
+        self.quant_special_attention_weight(layer_id, src_hf_dir, hf_weight_map, "q_b_proj", is_trans_rope_weigh=True,
                                             is_split_param=True)
 
         # kv_a_layernorm->lkv_norm
         lkv_norm_hf_name = f"model.layers.{layer_id}.self_attn.kv_a_layernorm.weight"
         lkv_norm_ms_name = self.quant_convert_weight_name(lkv_norm_hf_name)
-        lkv_norm_ms_param, _ = self.get_safetensor_from_file(
-            lkv_norm_hf_name, src_hf_dir, hf_weight_map)
+        lkv_norm_ms_param, _ = self.get_safetensor_from_file(lkv_norm_hf_name, src_hf_dir, hf_weight_map)
         self.parameter_dict[lkv_norm_ms_name] = ms.Parameter(
-            ms.from_numpy(lkv_norm_ms_param).astype(ms.bfloat16),
+            ms.from_numpy(lkv_norm_ms_param).astype(norm_dtype),
             name=lkv_norm_ms_name,
             requires_grad=False)
 
         # kv_b_proj->lkv2kv
         lkv2kv_hf_name = f"model.layers.{layer_id}.self_attn.kv_b_proj.weight"
         lkv2kv_ms_name = self.quant_convert_weight_name(lkv2kv_hf_name)
-        lkv2kv_ms_param, _ = self.get_safetensor_from_file(
-            lkv2kv_hf_name, src_hf_dir, hf_weight_map)
+        lkv2kv_ms_param, _ = self.get_safetensor_from_file(lkv2kv_hf_name, src_hf_dir, hf_weight_map)
         lkv2kv_head = qk_nope_head_dim + v_head_dim
         lkv2kv_ms_param = lkv2kv_ms_param.reshape(num_heads, lkv2kv_head, -1)
-        value_k_nope, value_v = lkv2kv_ms_param[:, :
-                                                qk_nope_head_dim, :], lkv2kv_ms_param[:,
-                                                                                      qk_nope_head_dim:, :]
+        value_k_nope, value_v = lkv2kv_ms_param[:, :qk_nope_head_dim, :], lkv2kv_ms_param[:, qk_nope_head_dim:, :]
 
         # value_k_nope
         value_k_nope = value_k_nope.reshape(-1, value_k_nope.shape[-1])
         value_k_nope = self.split_weight_by_rank(value_k_nope, split_axis=0)
-        name_k_nope = lkv2kv_ms_name.replace(".attention.lkv2kv.",
-                                             ".attention.lkv2kv_k_nope.")
-        self.parameter_dict[name_k_nope] = ms.Parameter(
-            ms.from_numpy(value_k_nope).astype(ms.bfloat16),
-            name=name_k_nope,
-            requires_grad=False)
+        name_k_nope = lkv2kv_ms_name.replace(".attention.lkv2kv.", ".attention.lkv2kv_k_nope.")
+        self.parameter_dict[name_k_nope] = ms.Parameter(ms.from_numpy(value_k_nope).astype(norm_dtype),
+                                                        name=name_k_nope,
+                                                        requires_grad=False)
         # value_v
         value_v = value_v.reshape(-1, value_v.shape[-1])
         value_v = self.split_weight_by_rank(value_v, split_axis=0)
-        name_v = lkv2kv_ms_name.replace(".attention.lkv2kv.",
-                                        ".attention.lkv2kv_v.")
-        self.parameter_dict[name_v] = ms.Parameter(
-            ms.from_numpy(value_v).astype(ms.bfloat16),
-            name=name_v,
-            requires_grad=False)
+        name_v = lkv2kv_ms_name.replace(".attention.lkv2kv.", ".attention.lkv2kv_v.")
+        self.parameter_dict[name_v] = ms.Parameter(ms.from_numpy(value_v).astype(norm_dtype),
+                                                   name=name_v,
+                                                   requires_grad=False)
+
+        if self.is_atlas_inference:
+            qabsorb_param = value_k_nope.copy()
+            qabsorb_param = qabsorb_param.reshape(-1, 128, 512)
+            qabsorb_matmul_name = f"model.layers.{layer_id}.attention.qabsorb_matmul.weight"
+            self.parameter_dict[qabsorb_matmul_name] = ms.Parameter(ms.from_numpy(qabsorb_param).astype(norm_dtype),
+                                                                    name=qabsorb_matmul_name, requires_grad=False)
+
+            outabsorb_param = value_v.copy()
+            outabsorb_param = outabsorb_param.reshape(-1, 128, 512)
+            outabsorb_matmul_name = f"model.layers.{layer_id}.attention.outabsorb_matmul.weight"
+            self.parameter_dict[outabsorb_matmul_name] = ms.Parameter(ms.from_numpy(outabsorb_param).astype(norm_dtype),
+                                                                      name=outabsorb_matmul_name, requires_grad=False)
 
         # o_proj->wo
         wo_hf_name = f"model.layers.{layer_id}.self_attn.o_proj.weight"
         wo_ms_name = self.quant_convert_weight_name(wo_hf_name)
-        wo_ms_param, _ = self.get_safetensor_from_file(wo_hf_name, src_hf_dir,
-                                                       hf_weight_map)
+        wo_ms_param, _ = self.get_safetensor_from_file(wo_hf_name, src_hf_dir, hf_weight_map)
         wo_ms_param = self.split_weight_by_rank(wo_ms_param, split_axis=1)
-        self.parameter_dict[wo_ms_name] = ms.Parameter(
-            ms.from_numpy(wo_ms_param).astype(ms.int8),
-            name=wo_ms_name,
-            requires_grad=False)
-        self.quant_special_attention_weight(layer_id, src_hf_dir,
-                                            hf_weight_map, "o_proj")
-
-    def infer_quant_process_dense_qkv_weight(self, src_hf_dir, layer_id,
-                                             hf_weight_map):
-        """infer_quant_process_dense_qkv_weight"""
-        parameter_dict = {}
-        kv_lora_rank = self.config.model.model_config.kv_lora_rank
-        qk_rope_head_dim = self.config.model.model_config.qk_rope_head_dim
-        kv_head_dim = kv_lora_rank + qk_rope_head_dim
-
-        qkv_concat = self.config.model.model_config.qkv_concat
-        # q2l
-        q2l_hf_name = f"model.layers.{layer_id}.self_attn.q_a_proj.weight"
-        q2l_ms_name = self.quant_convert_weight_name(q2l_hf_name)
-        q2l_ms_param, _ = self.get_safetensor_from_file(
-            q2l_hf_name, src_hf_dir, hf_weight_map)
-
-        q2l_input_scale_hf_name = f"model.layers.{layer_id}.self_attn.q_a_proj.input_scale"
-        q2l_input_scale_ms_name = self.quant_convert_weight_name(
-            q2l_input_scale_hf_name)
-        q2l_input_scale_ms_param, _ = self.get_safetensor_from_file(
-            q2l_input_scale_hf_name, src_hf_dir, hf_weight_map)
-
-        q2l_input_zp_hf_name = f"model.layers.{layer_id}.self_attn.q_a_proj.input_offset"
-        q2l_input_zp_ms_name = self.quant_convert_weight_name(
-            q2l_input_zp_hf_name)
-        q2l_input_zp_ms_param, _ = self.get_safetensor_from_file(
-            q2l_input_zp_hf_name, src_hf_dir, hf_weight_map)
-
-        q2l_quant_bias_hf_name = f"model.layers.{layer_id}.self_attn.q_a_proj.quant_bias"
-        q2l_quant_bias_ms_name = self.quant_convert_weight_name(
-            q2l_quant_bias_hf_name)
-        q2l_quant_bias_ms_param, _ = self.get_safetensor_from_file(
-            q2l_quant_bias_hf_name, src_hf_dir, hf_weight_map)
-
-        q2l_dequant_scale_hf_name = f"model.layers.{layer_id}.self_attn.q_a_proj.deq_scale"
-        q2l_dequant_scale_ms_name = self.quant_convert_weight_name(
-            q2l_dequant_scale_hf_name)
-        q2l_dequant_scale_ms_param, _ = self.get_safetensor_from_file(
-            q2l_dequant_scale_hf_name, src_hf_dir, hf_weight_map)
-        # kv2l
-        kv2l_hf_name = f"model.layers.{layer_id}.self_attn.kv_a_proj_with_mqa.weight"
-        kv2l_ms_name = self.quant_convert_weight_name(kv2l_hf_name)
-        kv2l_ms_param, _ = self.get_safetensor_from_file(
-            kv2l_hf_name, src_hf_dir, hf_weight_map)
-        kv2l_ms_param = kv2l_ms_param.reshape(kv_head_dim, -1)
-        kv2l_ms_param = self.infer_trans_rope_weight(kv2l_ms_param,
-                                                     qk_rope_head_dim)
-
-        kv2l_input_scale_hf_name = f"model.layers.{layer_id}.self_attn.kv_a_proj_with_mqa.input_scale"
-        kv2l_input_scale_ms_name = self.quant_convert_weight_name(
-            kv2l_input_scale_hf_name)
-        kv2l_input_scale_ms_param, _ = self.get_safetensor_from_file(
-            kv2l_input_scale_hf_name, src_hf_dir, hf_weight_map)
-
-        kv2l_input_zp_hf_name = f"model.layers.{layer_id}.self_attn.kv_a_proj_with_mqa.input_offset"
-        kv2l_input_zp_ms_name = self.quant_convert_weight_name(
-            kv2l_input_zp_hf_name)
-        kv2l_input_zp_ms_param, _ = self.get_safetensor_from_file(
-            kv2l_input_zp_hf_name, src_hf_dir, hf_weight_map)
-
-        kv2l_quant_bias_hf_name = f"model.layers.{layer_id}.self_attn.kv_a_proj_with_mqa.quant_bias"
-        kv2l_quant_bias_ms_name = self.quant_convert_weight_name(
-            kv2l_quant_bias_hf_name)
-        kv2l_quant_bias_ms_param, _ = self.get_safetensor_from_file(
-            kv2l_quant_bias_hf_name, src_hf_dir, hf_weight_map)
-        kv2l_quant_bias_ms_param = kv2l_quant_bias_ms_param.reshape(
-            kv_head_dim, -1)
-        kv2l_quant_bias_ms_param = self.infer_trans_rope_weight(
-            kv2l_quant_bias_ms_param, qk_rope_head_dim).reshape(-1)
-
-        kv2l_dequant_scale_hf_name = f"model.layers.{layer_id}.self_attn.kv_a_proj_with_mqa.deq_scale"
-        kv2l_dequant_scale_ms_name = self.quant_convert_weight_name(
-            kv2l_dequant_scale_hf_name)
-        kv2l_dequant_scale_ms_param, _ = self.get_safetensor_from_file(
-            kv2l_dequant_scale_hf_name, src_hf_dir, hf_weight_map)
-        kv2l_dequant_scale_ms_param = kv2l_dequant_scale_ms_param.reshape(
-            kv_head_dim, -1)
-        kv2l_dequant_scale_ms_param = self.infer_trans_rope_weight(
-            kv2l_dequant_scale_ms_param, qk_rope_head_dim).reshape(-1)
-
-        attn_rmsnorm_beta_hf_name = f"model.layers.{layer_id}.input_layernorm.bias"
-        attn_rmsnorm_beta_ms_name = self.quant_convert_weight_name(
-            attn_rmsnorm_beta_hf_name)
-        attn_rmsnorm_beta_ms_param, _ = self.get_safetensor_from_file(
-            attn_rmsnorm_beta_hf_name, src_hf_dir, hf_weight_map)
-
-        if qkv_concat:
-            qkv2l_weight_name = f"model.layers.{layer_id}.attention.qkv2l._layer.weight"
-            qkv2l_bias_name = f"model.layers.{layer_id}.attention.qkv2l._layer.matmul.quant_bias"
-            qkv2l_scale_name = f"model.layers.{layer_id}.attention.qkv2l._layer.matmul.dequant_scale"
-            qkv2l_quant_zp_name = f"model.layers.{layer_id}.attention.qkv2l.quant_op.input_zp"
-            qkv2l_quant_scale_name = f"model.layers.{layer_id}.attention.qkv2l.quant_op.input_scale"
-            qkv2l_rmsnorm_beta_name = f"model.layers.{layer_id}.attention.qkv2l.quant_op.beta"
-
-            qkv2l_weight = np.concatenate((q2l_ms_param, kv2l_ms_param), 0)
-            parameter_dict[qkv2l_weight_name] = ms.Parameter(
-                ms.Tensor(qkv2l_weight, ms.int8),
-                name=qkv2l_weight_name,
-                requires_grad=False)
-            qkv2l_bias = np.concatenate(
-                (q2l_quant_bias_ms_param, kv2l_quant_bias_ms_param), 0)
-            parameter_dict[qkv2l_bias_name] = ms.Parameter(
-                ms.Tensor(qkv2l_bias, ms.int32),
-                name=qkv2l_bias_name,
-                requires_grad=False)
-            qkv2l_scale = np.concatenate(
-                (q2l_dequant_scale_ms_param, kv2l_dequant_scale_ms_param), 0)
-            parameter_dict[qkv2l_scale_name] = ms.Parameter(
-                ms.Tensor(qkv2l_scale, ms.float32),
-                name=qkv2l_scale_name,
-                requires_grad=False)
-            parameter_dict[qkv2l_quant_zp_name] = ms.Parameter(
-                ms.Tensor(q2l_input_zp_ms_param, ms.int8), requires_grad=False)
-            parameter_dict[qkv2l_quant_scale_name] = ms.Parameter(
-                ms.Tensor(q2l_input_scale_ms_param, ms.bfloat16),
-                requires_grad=False)
-            parameter_dict[qkv2l_rmsnorm_beta_name] = ms.Parameter(
-                ms.Tensor(attn_rmsnorm_beta_ms_param, ms.float32),
-                requires_grad=False)
-        else:
-            parameter_dict[q2l_ms_name] = ms.Parameter(ms.Tensor(
-                q2l_ms_param, ms.int8),
-                                                       name=q2l_ms_name,
+        self.parameter_dict[wo_ms_name] = ms.Parameter(ms.from_numpy(wo_ms_param).astype(ms.int8),
+                                                       name=wo_ms_name,
                                                        requires_grad=False)
-            parameter_dict[kv2l_ms_name] = ms.Parameter(ms.Tensor(
-                kv2l_ms_param, ms.int8),
-                                                        requires_grad=False)
-            parameter_dict[q2l_quant_bias_ms_name] = ms.Parameter(
-                ms.Tensor(q2l_quant_bias_ms_param, ms.int32),
-                name=q2l_quant_bias_ms_name,
-                requires_grad=False)
-            parameter_dict[kv2l_quant_bias_ms_name] = ms.Parameter(
-                ms.Tensor(kv2l_quant_bias_ms_param, ms.int32),
-                name=kv2l_quant_bias_ms_name,
-                requires_grad=False)
-            parameter_dict[q2l_dequant_scale_ms_name] = ms.Parameter(
-                ms.Tensor(q2l_dequant_scale_ms_param, ms.float32),
-                name=q2l_dequant_scale_ms_name,
-                requires_grad=False)
-            parameter_dict[kv2l_dequant_scale_ms_name] = ms.Parameter(
-                ms.Tensor(kv2l_dequant_scale_ms_param, ms.float32),
-                name=kv2l_dequant_scale_ms_name,
-                requires_grad=False)
-            parameter_dict[q2l_input_zp_ms_name] = ms.Parameter(
-                ms.Tensor(q2l_input_zp_ms_param, ms.int8),
-                name=q2l_input_zp_ms_name,
-                requires_grad=False)
-            parameter_dict[kv2l_input_zp_ms_name] = ms.Parameter(
-                ms.Tensor(kv2l_input_zp_ms_param, ms.int8),
-                name=kv2l_input_zp_ms_name,
-                requires_grad=False)
-            parameter_dict[q2l_input_scale_ms_name] = ms.Parameter(
-                ms.Tensor(q2l_input_scale_ms_param, ms.bfloat16),
-                name=q2l_input_scale_ms_name,
-                requires_grad=False)
-            parameter_dict[kv2l_input_scale_ms_name] = ms.Parameter(
-                ms.Tensor(kv2l_input_scale_ms_param, ms.bfloat16),
-                name=kv2l_input_scale_ms_name,
-                requires_grad=False)
-            parameter_dict[attn_rmsnorm_beta_ms_name] = ms.Parameter(
-                ms.Tensor(attn_rmsnorm_beta_ms_param, ms.float32),
-                name=attn_rmsnorm_beta_ms_name,
-                requires_grad=False)
-        _, _ = ms.load_param_into_net(self.network, parameter_dict)
-        del parameter_dict
-        gc.collect()
+        self.quant_special_attention_weight(layer_id, src_hf_dir, hf_weight_map, "o_proj")
 
     def infer_quant_net_convert_layer_weight(self, src_hf_dir, layer_id,
                                              hf_weight_map):
@@ -1060,8 +955,6 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             self.infer_quant_process_dense_ffn_weight(src_hf_dir, layer_id,
                                                       hf_weight_map)
 
-        self.infer_quant_process_dense_qkv_weight(src_hf_dir, layer_id,
-                                                  hf_weight_map)
         self.infer_quant_process_attention_weight(src_hf_dir, layer_id,
                                                   hf_weight_map)
         self.infer_quant_bias_weight(src_hf_dir, layer_id, hf_weight_map)
@@ -1115,7 +1008,7 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
     def convert_mtp_weight_name(self, weight_name: str):
         layer = 0 if 'layers.' not in weight_name else int(
             weight_name[weight_name.find('layers.'):].split('.')[1])
-        if layer < self.num_layers:
+        if self.start_layer <= layer < self.end_layer:
             return weight_name
         mtp_prefix = 'mtp_model'
         is_mtp_layer = 'tok_embeddings' not in weight_name and 'shared_head.' not in weight_name
@@ -1161,13 +1054,13 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
         w3_list = []
 
         w1_ms_name = f"model.layers.{layer_id}.feed_forward.routed_experts.ffn.w1.weight"
-        w1_ms_name = w1_ms_name if layer_id < self.num_layers else self.convert_mtp_weight_name(
+        w1_ms_name = w1_ms_name if self.start_layer <=layer_id < self.end_layer else self.convert_mtp_weight_name(
             w1_ms_name)
         w2_ms_name = f"model.layers.{layer_id}.feed_forward.routed_experts.ffn.w2.weight"
-        w2_ms_name = w2_ms_name if layer_id < self.num_layers else self.convert_mtp_weight_name(
+        w2_ms_name = w2_ms_name if self.start_layer <=layer_id < self.end_layer else self.convert_mtp_weight_name(
             w2_ms_name)
         w3_ms_name = f"model.layers.{layer_id}.feed_forward.routed_experts.ffn.w3.weight"
-        w3_ms_name = w3_ms_name if layer_id < self.num_layers else self.convert_mtp_weight_name(
+        w3_ms_name = w3_ms_name if self.start_layer <=layer_id < self.end_layer else self.convert_mtp_weight_name(
             w3_ms_name)
 
         for index in range(0, self.num_router_experts):
@@ -1193,7 +1086,7 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
 
         if ffn_concat:
             w_gate_hidden_name = f"model.layers.{layer_id}.feed_forward.routed_experts.ffn.w_gate_hidden.weight"
-            w_gate_hidden_name = w_gate_hidden_name if layer_id < self.num_layers else \
+            w_gate_hidden_name = w_gate_hidden_name if self.start_layer <=layer_id < self.end_layer else \
                 self.convert_mtp_weight_name(w_gate_hidden_name)
             w_gate_hidden_np = np.concatenate(
                 [w1_ms_stack_param, w3_ms_stack_param], axis=1)
@@ -1225,11 +1118,11 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
     def get_moe_shared_expert_weight(self, w1_hf_name, w2_hf_name, w3_hf_name,
                                      src_hf_dir, hf_weight_map):
         if self.ep_method in [EPMethod.DEFAULT, EPMethod.ALLGATHER]:
-            w1_ms_param, _ = self.get_safetensor_from_file_split_global_group(
+            w1_ms_param, _ = self.get_safetensor_from_file_split_tp_dp_group(
                 w1_hf_name, src_hf_dir, hf_weight_map, split_axis=0)
-            w2_ms_param, _ = self.get_safetensor_from_file_split_global_group(
+            w2_ms_param, _ = self.get_safetensor_from_file_split_tp_dp_group(
                 w2_hf_name, src_hf_dir, hf_weight_map, split_axis=1)
-            w3_ms_param, _ = self.get_safetensor_from_file_split_global_group(
+            w3_ms_param, _ = self.get_safetensor_from_file_split_tp_dp_group(
                 w3_hf_name, src_hf_dir, hf_weight_map, split_axis=0)
         elif self.ep_method == EPMethod.ALLTOALL:
             w1_ms_param, _ = self.get_safetensor_from_file(
@@ -1261,7 +1154,7 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
 
         if ffn_concat:
             w_gate_hidden_name = f"model.layers.{layer_id}.feed_forward.shared_experts.w_gate_hidden.weight"
-            w_gate_hidden_name = w_gate_hidden_name if layer_id < self.num_layers else \
+            w_gate_hidden_name = w_gate_hidden_name if self.start_layer <=layer_id < self.end_layer else \
                 self.convert_mtp_weight_name(w_gate_hidden_name)
             w_gate_hidden_np = np.concatenate([w1_ms_param, w3_ms_param],
                                               axis=0)
@@ -1460,8 +1353,9 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             attention_norm_hf_name)
         attention_norm_ms_param, _ = self.get_safetensor_from_file(
             attention_norm_hf_name, src_hf_dir, hf_weight_map)
+        norm_dtype = convert_np_to_ms_dtype(attention_norm_ms_param)
         self.parameter_dict[attention_norm_ms_name] = ms.Parameter(
-            ms.from_numpy(attention_norm_ms_param).astype(ms.bfloat16),
+            ms.from_numpy(attention_norm_ms_param).astype(norm_dtype),
             name=attention_norm_ms_name,
             requires_grad=False)
 
@@ -1471,7 +1365,7 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
         ffn_norm_ms_param, _ = self.get_safetensor_from_file(
             ffn_norm_hf_name, src_hf_dir, hf_weight_map)
         self.parameter_dict[ffn_norm_ms_name] = ms.Parameter(
-            ms.from_numpy(ffn_norm_ms_param).astype(ms.bfloat16),
+            ms.from_numpy(ffn_norm_ms_param).astype(norm_dtype),
             name=ffn_norm_ms_name,
             requires_grad=False)
 
@@ -1516,7 +1410,7 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
         self.infer_process_norm_weight(src_hf_dir, layer_id, hf_weight_map)
 
         # convert mtp shared weights.
-        if layer_id >= self.num_layers:
+        if layer_id >= self.end_layer:
             self.infer_process_mtp_layer_weight(src_hf_dir, layer_id,
                                                 hf_weight_map)
 
@@ -1660,6 +1554,266 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             raise ValueError("Unsupported ep_method: %s", self.ep_method)
 
         return w1_weight_param, w1_scale_param, w3_weight_param, w3_scale_param, w2_weight_param
+
+    def dynamic_quant_process_qkv_weight(self, src_hf_dir, layer_id, hf_weight_map, parameter_dict):
+        '''dynamic_quant_process_qkv_weight'''
+        qkv_concat = self.config.model.model_config.qkv_concat
+        # q2l_proj
+        q2l_weight_name = f"model.layers.{layer_id}.attention.q2l_proj._layer.weight"
+        q2l_weight_param, _ = self.get_safetensor_from_file(q2l_weight_name, src_hf_dir, hf_weight_map)
+        q2l_bias_name = f"model.layers.{layer_id}.attention.q2l_proj._layer.matmul.quant_bias"
+        q2l_bias_param, _ = self.get_safetensor_from_file(q2l_bias_name, src_hf_dir, hf_weight_map)
+        q2l_scale_name = f"model.layers.{layer_id}.attention.q2l_proj._layer.matmul.dequant_scale"
+        q2l_scale_param, _ = self.get_safetensor_from_file(q2l_scale_name, src_hf_dir, hf_weight_map)
+
+        q2l_quant_zp = f"model.layers.{layer_id}.attention.q2l_proj.quant_op.input_zp"
+        q2l_quant_scale = f"model.layers.{layer_id}.attention.q2l_proj.quant_op.input_scale"
+        q2l_quant_beta= f"model.layers.{layer_id}.attention.q2l_proj.quant_op.beta"
+        q2l_quant_zp_param, _ = self.get_safetensor_from_file(q2l_quant_zp, src_hf_dir, hf_weight_map)
+        q2l_quant_scale_param, _ = self.get_safetensor_from_file(q2l_quant_scale, src_hf_dir, hf_weight_map)
+        q2l_quant_beta_param, _ = self.get_safetensor_from_file(q2l_quant_beta, src_hf_dir, hf_weight_map)
+
+        kv2l_weight_name = f"model.layers.{layer_id}.attention.kv2l._layer.weight"
+        kv2l_weight_param, _ = self.get_safetensor_from_file(kv2l_weight_name, src_hf_dir, hf_weight_map)
+        kv2l_bias_name = f"model.layers.{layer_id}.attention.kv2l._layer.matmul.quant_bias"
+        kv2l_bias_param, _ = self.get_safetensor_from_file(kv2l_bias_name, src_hf_dir, hf_weight_map)
+        kv2l_scale_name = f"model.layers.{layer_id}.attention.kv2l._layer.matmul.dequant_scale"
+        kv2l_scale_param, _ = self.get_safetensor_from_file(kv2l_scale_name, src_hf_dir, hf_weight_map)
+
+        kv2l_quant_zp = f"model.layers.{layer_id}.attention.kv2l.quant_op.input_zp"
+        kv2l_quant_scale = f"model.layers.{layer_id}.attention.kv2l.quant_op.input_scale"
+        kv2l_quant_beta = f"model.layers.{layer_id}.attention.kv2l.quant_op.beta"
+        kv2l_quant_zp_param, _ = self.get_safetensor_from_file(kv2l_quant_zp, src_hf_dir, hf_weight_map)
+        kv2l_quant_scale_param, _ = self.get_safetensor_from_file(kv2l_quant_scale, src_hf_dir, hf_weight_map)
+        kv2l_quant_beta_param, _ = self.get_safetensor_from_file(kv2l_quant_beta, src_hf_dir, hf_weight_map)
+
+        if qkv_concat:
+            qkv2l_weight_name = f"model.layers.{layer_id}.attention.qkv2l._layer.weight"
+            qkv2l_bias_name = f"model.layers.{layer_id}.attention.qkv2l._layer.matmul.quant_bias"
+            qkv2l_scale_name = f"model.layers.{layer_id}.attention.qkv2l._layer.matmul.dequant_scale"
+            qkv2l_quant_zp_name = f"model.layers.{layer_id}.attention.qkv2l.quant_op.input_zp"
+            qkv2l_quant_scale_name = f"model.layers.{layer_id}.attention.qkv2l.quant_op.input_scale"
+            qkv2l_quant_beta_name = f"model.layers.{layer_id}.attention.qkv2l.quant_op.beta"
+
+            qkv2l_weight = np.concatenate((q2l_weight_param, kv2l_weight_param), 0)
+            parameter_dict[qkv2l_weight_name] = ms.Parameter(ms.Tensor(qkv2l_weight, ms.int8), name=qkv2l_weight_name,
+                                                             requires_grad=False)
+            qkv2l_bias = np.concatenate((q2l_bias_param, kv2l_bias_param), 0)
+            parameter_dict[qkv2l_bias_name] = ms.Parameter(ms.Tensor(qkv2l_bias, ms.int32), name=qkv2l_bias_name,
+                                                           requires_grad=False)
+            qkv2l_scale = np.concatenate((q2l_scale_param, kv2l_scale_param), 0)
+            parameter_dict[qkv2l_scale_name] = ms.Parameter(ms.Tensor(qkv2l_scale, ms.int64), name=qkv2l_scale_name,
+                                                            requires_grad=False)
+            parameter_dict[qkv2l_quant_zp_name] = ms.Parameter(ms.Tensor(q2l_quant_zp_param, ms.int8),
+                                                               name=qkv2l_quant_zp_name, requires_grad=False)
+            parameter_dict[qkv2l_quant_scale_name] = ms.Parameter(ms.Tensor(q2l_quant_scale_param, ms.float16),
+                                                                  name=qkv2l_quant_scale_name, requires_grad=False)
+            parameter_dict[qkv2l_quant_beta_name] = ms.Parameter(ms.Tensor(q2l_quant_beta_param, ms.float16),
+                                                                  name=qkv2l_quant_beta_name, requires_grad=False)
+        else:
+            parameter_dict[q2l_weight_name] = ms.Parameter(ms.Tensor(q2l_weight_param, ms.int8), name=q2l_weight_name,
+                                                           requires_grad=False)
+            parameter_dict[kv2l_weight_name] = ms.Parameter(ms.Tensor(kv2l_weight_param, ms.int8),
+                                                            name=kv2l_weight_name, requires_grad=False)
+            parameter_dict[q2l_bias_name] = ms.Parameter(ms.Tensor(q2l_bias_param, ms.int32), name=q2l_bias_name,
+                                                         requires_grad=False)
+            parameter_dict[kv2l_bias_name] = ms.Parameter(ms.Tensor(kv2l_bias_param, ms.int32), name=kv2l_bias_name,
+                                                          requires_grad=False)
+            parameter_dict[q2l_scale_name] = ms.Parameter(ms.Tensor(q2l_scale_param, ms.int64), name=q2l_scale_name,
+                                                          requires_grad=False)
+            parameter_dict[kv2l_scale_name] = ms.Parameter(ms.Tensor(kv2l_scale_param, ms.int64),
+                                                           name=kv2l_scale_name, requires_grad=False)
+            parameter_dict[q2l_quant_zp] = ms.Parameter(ms.Tensor(q2l_quant_zp_param, ms.int8), name=q2l_quant_zp,
+                                                        requires_grad=False)
+            parameter_dict[kv2l_quant_zp] = ms.Parameter(ms.Tensor(kv2l_quant_zp_param, ms.int8), name=kv2l_quant_zp,
+                                                         requires_grad=False)
+            parameter_dict[q2l_quant_scale] = ms.Parameter(ms.Tensor(q2l_quant_scale_param, ms.float16),
+                                                           name=q2l_quant_scale, requires_grad=False)
+            parameter_dict[q2l_quant_beta] = ms.Parameter(ms.Tensor(q2l_quant_beta_param, ms.float16),
+                                                           name=q2l_quant_beta, requires_grad=False)
+            parameter_dict[kv2l_quant_scale] = ms.Parameter(ms.Tensor(kv2l_quant_scale_param, ms.float16),
+                                                            name=kv2l_quant_scale, requires_grad=False)
+            parameter_dict[kv2l_quant_beta] = ms.Parameter(ms.Tensor(kv2l_quant_beta_param, ms.float16),
+                                                            name=kv2l_quant_beta, requires_grad=False)
+
+    def dynamic_quant_process_route_ffn_weight(self, src_hf_dir, layer_id, hf_weight_map, parameter_dict, layer_type):
+        """dynamic_quant_process_route_ffn_weight"""
+        ffn_concat = self.config.model.model_config.ffn_concat
+        w1_weight_name = f"model.layers.{layer_id}.{layer_type}.w1._layer.weight"
+        w1_weight_param, _ = self.get_safetensor_from_file_split_tp_group(w1_weight_name, src_hf_dir, hf_weight_map,
+                                                                          split_axis=1)
+
+        w1_scale_name = f"model.layers.{layer_id}.{layer_type}.w1._layer.matmul.weight_scale"
+        w1_scale_param, _ = self.get_safetensor_from_file_split_tp_group(w1_scale_name, src_hf_dir, hf_weight_map,
+                                                                         split_axis=1)
+
+        w3_weight_name = f"model.layers.{layer_id}.{layer_type}.w3._layer.weight"
+        w3_weight_param, _ = self.get_safetensor_from_file_split_tp_group(w3_weight_name, src_hf_dir, hf_weight_map,
+                                                                          split_axis=1)
+
+        w3_scale_name = f"model.layers.{layer_id}.{layer_type}.w3._layer.matmul.weight_scale"
+        w3_scale_param, _ = self.get_safetensor_from_file_split_tp_group(w3_scale_name, src_hf_dir, hf_weight_map,
+                                                                         split_axis=1)
+
+        if ffn_concat:
+            concat_weight_name = f"model.layers.{layer_id}.{layer_type}.w_gate_hidden._layer.weight"
+            concat_weight_param = ms.Tensor(np.concatenate([w1_weight_param, w3_weight_param], axis=1), dtype=ms.int8)
+            parameter_dict[concat_weight_name] = ms.Parameter(concat_weight_param, name=concat_weight_name,
+                                                              requires_grad=False)
+
+            concat_scale_name = f"model.layers.{layer_id}.{layer_type}.w_gate_hidden._layer.matmul.weight_scale"
+            concat_scale_param = ms.Tensor(np.concatenate([w1_scale_param, w3_scale_param], axis=1), dtype=ms.float32)
+            parameter_dict[concat_scale_name] = ms.Parameter(concat_scale_param, name=concat_scale_name,
+                                                             requires_grad=False)
+        else:
+            # w1 w3
+            parameter_dict[w1_weight_name] = ms.Parameter(ms.Tensor(w1_weight_param, ms.int8), name=w1_weight_name,
+                                                          requires_grad=False)
+            parameter_dict[w3_weight_name] = ms.Parameter(ms.Tensor(w3_weight_param, ms.int8), name=w3_weight_name,
+                                                          requires_grad=False)
+
+            parameter_dict[w1_scale_name] = ms.Parameter(ms.Tensor(w1_scale_param, ms.float32),
+                                                         name=w1_scale_name, requires_grad=False)
+            parameter_dict[w3_scale_name] = ms.Parameter(ms.Tensor(w3_scale_param, ms.float32),
+                                                         name=w3_scale_name, requires_grad=False)
+
+    def dynamic_quant_process_ffn_weight(self, src_hf_dir, layer_id, hf_weight_map, parameter_dict, layer_type):
+        """dynamic_quant_process_ffn_weight"""
+
+        ffn_concat = self.config.model.model_config.ffn_concat
+        w1_weight_name = f"model.layers.{layer_id}.{layer_type}.w1._layer.weight"
+        w1_weight_param, _ = self.get_safetensor_from_file_split_tp_group(w1_weight_name, src_hf_dir, hf_weight_map,
+                                                                          split_axis=0)
+        w1_scale_name = f"model.layers.{layer_id}.{layer_type}.w1._layer.matmul.weight_scale"
+        w1_scale_param, _ = self.get_safetensor_from_file_split_tp_group(w1_scale_name, src_hf_dir, hf_weight_map,
+                                                                         split_axis=0)
+
+        w3_weight_name = f"model.layers.{layer_id}.{layer_type}.w3._layer.weight"
+        w3_weight_param, _ = self.get_safetensor_from_file_split_tp_group(w3_weight_name, src_hf_dir, hf_weight_map,
+                                                                          split_axis=0)
+        w3_scale_name = f"model.layers.{layer_id}.{layer_type}.w3._layer.matmul.weight_scale"
+        w3_scale_param, _ = self.get_safetensor_from_file_split_tp_group(w3_scale_name, src_hf_dir, hf_weight_map,
+                                                                         split_axis=0)
+        w2_weight_name = f"model.layers.{layer_id}.{layer_type}.w2._layer.weight"
+        w2_scale_name = f"model.layers.{layer_id}.{layer_type}.w2._layer.matmul.weight_scale"
+        w2_weight_param, _ = self.get_safetensor_from_file_split_tp_group(w2_weight_name, src_hf_dir, hf_weight_map,
+                                                                          split_axis=1)
+        w2_scale_param, _ = self.get_safetensor_from_file(w2_scale_name, src_hf_dir, hf_weight_map)
+
+        if ffn_concat:
+            concat_weight_name = f"model.layers.{layer_id}.{layer_type}.w_gate_hidden._layer.weight"
+            concat_weight_param = ms.Tensor(np.concatenate([w1_weight_param, w3_weight_param], axis=0), dtype=ms.int8)
+            parameter_dict[concat_weight_name] = ms.Parameter(concat_weight_param, name=concat_weight_name,
+                                                              requires_grad=False)
+
+            concat_scale_name = f"model.layers.{layer_id}.{layer_type}.w_gate_hidden._layer.matmul.weight_scale"
+            concat_scale_type = convert_np_to_ms_dtype(w1_scale_param)
+            concat_scale_param = ms.Tensor(np.concatenate([w1_scale_param, w3_scale_param], axis=0), dtype=concat_scale_type)
+            parameter_dict[concat_scale_name] = ms.Parameter(concat_scale_param, name=concat_scale_name,
+                                                             requires_grad=False)
+        else:
+            # w1 w3
+            parameter_dict[w1_weight_name] = ms.Parameter(ms.Tensor(w1_weight_param, ms.int8), name=w1_weight_name,
+                                                          requires_grad=False)
+            parameter_dict[w3_weight_name] = ms.Parameter(ms.Tensor(w3_weight_param, ms.int8), name=w3_weight_name,
+                                                          requires_grad=False)
+            w1_scale_type = convert_np_to_ms_dtype(w1_scale_param)
+            parameter_dict[w1_scale_name] = ms.Parameter(ms.Tensor(w1_scale_param, w1_scale_type),
+                                                         name=w1_scale_name, requires_grad=False)
+            parameter_dict[w3_scale_name] = ms.Parameter(ms.Tensor(w3_scale_param, w1_scale_type),
+                                                         name=w3_scale_name, requires_grad=False)
+
+        parameter_dict[w2_weight_name] = ms.Parameter(ms.Tensor(w2_weight_param, ms.int8), name=w2_weight_name,
+                                                      requires_grad=False)
+        w2_scale_type = convert_np_to_ms_dtype(w2_scale_param)
+        parameter_dict[w2_scale_name] = ms.Parameter(ms.Tensor(w2_scale_param, w2_scale_type),
+                                                     name=w2_scale_name, requires_grad=False)
+
+    def infer_dynamic_quant_get_value(self, param_name, src_hf_dir, hf_weight_map, no_need_split_layer):
+        '''infer_dynamic_quant_get_value'''
+
+        if any([name in param_name for name in no_need_split_layer]):
+            value, _ = self.get_safetensor_from_file(param_name, src_hf_dir,
+                                                     hf_weight_map)
+        elif any([name in param_name for name in [".l2q_proj."]]):
+            if param_name.endswith(".weight") or "matmul" in param_name:
+                value, _ = self.get_safetensor_from_file_split_tp_group(param_name, src_hf_dir,
+                                                                        hf_weight_map,
+                                                                        split_axis=0)
+            else:
+                value, _ = self.get_safetensor_from_file(param_name, src_hf_dir,
+                                                         hf_weight_map)
+        elif any([name in param_name for name in [".wo.", "feed_forward.w2", "shared_experts.w2"]]):
+            if param_name.endswith(".weight"):
+                value, _ = self.get_safetensor_from_file_split_tp_group(param_name, src_hf_dir,
+                                                                        hf_weight_map,
+                                                                        split_axis=1)
+            else:
+                value, _ = self.get_safetensor_from_file(param_name, src_hf_dir,
+                                                         hf_weight_map)
+        elif ".routed_experts.ffn.w2" in param_name:
+            if param_name.endswith(".weight"):
+                value, _ = self.get_safetensor_from_file_split_tp_group(param_name, src_hf_dir, hf_weight_map,
+                                                                        split_axis=2)
+            else:
+                value, _ = self.get_safetensor_from_file(param_name, src_hf_dir, hf_weight_map)
+        elif any([name in param_name for name in ["lkv2kv_k_nope", "absorb", "lkv2kv_v"]]):
+            value, _ = self.get_safetensor_from_file_split_tp_group(param_name, src_hf_dir, hf_weight_map,
+                                                                    split_axis=0)
+        elif "lm_head" in param_name:
+            if not self.config.parallel_config.vocab_emb_dp:
+                value, _ = self.get_safetensor_from_file_split_tp_group(param_name, src_hf_dir, hf_weight_map,
+                                                                        split_axis=0)
+            else:
+                value, _ = self.get_safetensor_from_file(param_name, src_hf_dir, hf_weight_map)
+        else:
+            raise ValueError(f"not found layer {param_name}, please check safetensors file.")
+        return value
+
+    def infer_dynamic_quant_net_ms_convert_layer_weight(self, src_hf_dir, num_layers, hf_weight_map):
+        '''infer_dynamic_quant_net_ms_convert_layer_weight'''
+        parameter_dict = {}
+        start_layer_index, end_layer_index = self.start_layer, self. end_layer
+
+        no_need_split_layer = ["tok_embeddings", "norm", "routed_experts.router.dense",
+                               "routed_experts.router.e_score_correction_bias",
+                               "topk_bias"]
+        network_names = []
+        for m in self.network.parameters_and_names():
+            network_names.append(m[0])
+        for layer_id in tqdm(range(start_layer_index, end_layer_index), desc="qkv/ffn params load"):
+            if layer_id >= 3:
+                self.dynamic_quant_process_route_ffn_weight(src_hf_dir, layer_id, hf_weight_map, parameter_dict,
+                                                           "feed_forward.routed_experts.ffn")
+                self.dynamic_quant_process_ffn_weight(src_hf_dir, layer_id, hf_weight_map, parameter_dict,
+                                                     "feed_forward.shared_experts")
+
+            else:
+                self.dynamic_quant_process_ffn_weight(src_hf_dir, layer_id, hf_weight_map, parameter_dict,
+                                                     "feed_forward")
+            self.dynamic_quant_process_qkv_weight(src_hf_dir, layer_id, hf_weight_map, parameter_dict)
+
+        skip_layer = ["feed_forward.routed_experts.ffn.w1", "feed_forward.shared_experts.w1", "feed_forward.w1",
+                      "feed_forward.routed_experts.ffn.w3", "feed_forward.shared_experts.w3", "feed_forward.w3",
+                      "feed_forward.routed_experts.ffn.w_gate_hidden", "feed_forward.shared_experts.w_gate_hidden",
+                      "feed_forward.w_gate_hidden", "attention.kv2l", "attention.q2l_proj", "attention.qkv2l"]
+
+        for param_name, _ in tqdm(hf_weight_map.items(), desc="remaining params load"):
+            if param_name not in network_names:
+                continue
+
+            if any([name in param_name for name in skip_layer]):
+                continue
+
+            value = self.infer_dynamic_quant_get_value(param_name, src_hf_dir, hf_weight_map, no_need_split_layer)
+            dst_dtype = convert_np_to_ms_dtype(value)
+
+            parameter_dict[param_name] = ms.Parameter(ms.Tensor(value, dtype=dst_dtype),
+                                                      name=param_name, requires_grad=False)
+
+        param_not_load, ckpt_not_load = ms.load_param_into_net(self.network, parameter_dict)
+        print(f"dsquant param_not_load:{param_not_load}")
+        print(f"dsquant ckpt_not_load:{ckpt_not_load}")
 
     def smooth_quant_process_shared_ffn_weight(self, src_hf_dir, layer_id,
                                                hf_weight_map, parameter_dict,
@@ -2141,7 +2295,7 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
 
         quantization_config = self.config.model.model_config.quantization_config
         quant_method = quantization_config.quant_method if quantization_config else None
-        support_quant_method = ["gptq-pergroup", "smoothquant", "osl"]
+        support_quant_method = ["gptq-pergroup", "smoothquant", "osl", 'ptq-duo']
         if not quant_method or (quant_method not in support_quant_method) and \
                 not is_mtp_model:
             self.infer_convert_outer_weight(src_hf_dir, hf_weight_map)
@@ -2158,12 +2312,15 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             self.infer_smooth_quant_net_ms_convert_layer_weight(
                 src_hf_dir, self.num_layers, hf_weight_map)
             return
+        if quant_method and quant_method == "ptq-duo":
+            self.infer_dynamic_quant_net_ms_convert_layer_weight(src_hf_dir, self.num_layers, hf_weight_map)
+            return
 
         enable_tqdm = rank_id == 0
         mtp_layers = self.config.model.model_config.num_nextn_predict_layers
-        start_layer = 0 if not is_mtp_model else self.num_layers
-        end_layer = self.num_layers if not is_mtp_model else self.num_layers + mtp_layers
-        for layer_id in tqdm(range(start_layer, end_layer),
+        self.start_layer = self.start_layer if not is_mtp_model else self.end_layer
+        self.end_layer = self.end_layer if not is_mtp_model else self.end_layer + mtp_layers
+        for layer_id in tqdm(range(self.start_layer, self.end_layer),
                              desc="Weight loading",
                              disable=not enable_tqdm):
             if self.is_quant:
