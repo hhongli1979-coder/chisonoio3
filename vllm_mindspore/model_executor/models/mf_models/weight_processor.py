@@ -23,8 +23,8 @@ from enum import Enum
 from mindformers.parallel_core.inference.parallel_state import (
     get_data_parallel_world_size, get_moe_expert_parallel_rank,
     get_moe_tensor_parallel_rank, get_pipeline_model_parallel_world_size,
-    get_tensor_and_data_model_parallel_rank,
-    get_tensor_and_data_model_parallel_world_size,
+    get_tensor_and_data_parallel_rank,
+    get_tensor_and_data_parallel_world_size,
     get_tensor_model_parallel_rank, get_tensor_model_parallel_world_size)
 from mindspore.communication.management import get_group_size, get_rank
 from safetensors import safe_open
@@ -57,8 +57,8 @@ class BaseWeightProcessor:
         self.global_group_size = get_group_size()
         self.tp_group_size = get_tensor_model_parallel_world_size()
         self.dp_group_size = get_data_parallel_world_size()
-        self.tp_dp_group_size = get_tensor_and_data_model_parallel_world_size()
-        self.tp_dp_gourp_id = get_tensor_and_data_model_parallel_rank()
+        self.tp_dp_group_size = get_tensor_and_data_parallel_world_size()
+        self.tp_dp_gourp_id = get_tensor_and_data_parallel_rank()
         self.pp_group_size = get_pipeline_model_parallel_world_size()
         self.num_router_experts = self.config.moe_config.expert_num if self.config.moe_config.expert_num else 1
         self.moe_ep_size = self.config.parallel_config.expert_parallel \

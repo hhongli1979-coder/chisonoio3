@@ -40,6 +40,7 @@ from vllm_mindspore.model_executor.models.attention_mask import (
     LowerTriangularMask)
 from mindspore.common.api import _pynative_executor
 from vllm_mindspore.model_executor.models.model_base import MsModelBase
+from vllm_mindspore.model_executor.models.utils import get_mf_offset
 
 try:
     # Need to apply dllm pd patch on vllm to use pd disagg related functions
@@ -79,6 +80,8 @@ class MfModelBase(MsModelBase):
             get_tensor_model_parallel_world_size())
         self.mf_config.model.model_config.parallel_config.pipeline_stage = (
             get_pp_group().world_size)
+        self.mf_config.model.model_config.offset = get_mf_offset(
+            self.mf_config.model.model_config)
         self._generate_model_config()
         self.casual_mask = LowerTriangularMask(
             dtype=self.mf_model_config.compute_dtype,
