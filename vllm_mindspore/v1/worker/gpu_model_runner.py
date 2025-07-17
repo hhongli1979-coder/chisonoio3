@@ -24,7 +24,7 @@ import torch
 import mindspore as ms
 from mindspore import mutable, ops
 from vllm_mindspore.v1.attention.backends.ms_attn import MsAttentionMetadata
-from vllm_mindspore.utils import get_valid_dtype, get_dtype_size, atlas_inference
+from vllm_mindspore.utils import get_valid_dtype, get_dtype_size, atlas_inference, FORMAT_TYPE
 from vllm_mindspore.model_executor.layers.rotary_embedding import InferMRotaryEmbedding as MRotaryEmbedding  # type: ignore[attr-defined]
 
 from vllm.v1.outputs import ModelRunnerOutput
@@ -206,7 +206,7 @@ def create_block(shape, dtype, name=None, device=None):
     from mindspore.common.api import _pynative_executor
     blocks = empty_tensor(*shape, dtype=dtype, device=device)
     if device == "Ascend" and atlas_inference():
-        blocks_nz = ops.auto_generate.format_cast(blocks, 29)
+        blocks_nz = ops.auto_generate.format_cast(blocks, FORMAT_TYPE['nz'])
         _pynative_executor.sync()
         import gc
         del blocks
@@ -322,7 +322,7 @@ def _reshape_kv_cache_tensors(
                     cache_block = kv_cache_raw_tensor.view(kv_cache_shape[1:]).permute(*inv_order[1:])
                     if atlas_inference():
                         from mindspore.common.api import _pynative_executor
-                        cache_block_nz = ops.auto_generate.format_cast(cache_block, 29)
+                        cache_block_nz = ops.auto_generate.format_cast(cache_block, FORMAT_TYPE['nz'])
                         _pynative_executor.sync()
                         import gc
                         del cache_block

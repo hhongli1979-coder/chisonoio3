@@ -21,7 +21,7 @@ import mindspore as ms
 from mindspore import mutable, mint, ops
 from typing import List
 from vllm.logger import init_logger
-from vllm_mindspore.utils import MsKVCache, get_valid_dtype, atlas_inference
+from vllm_mindspore.utils import MsKVCache, get_valid_dtype, atlas_inference, FORMAT_TYPE
 
 logger = init_logger(__name__)
 
@@ -31,7 +31,7 @@ def create_block(shape, dtype, name=None, device=None):
     from mindspore.common.api import _pynative_executor
     blocks = empty_tensor(*shape, dtype=dtype, device=device)
     if device == "Ascend" and atlas_inference():
-        blocks_nz = ops.auto_generate.format_cast(blocks, 29)
+        blocks_nz = ops.auto_generate.format_cast(blocks, FORMAT_TYPE['nz'])
         _pynative_executor.sync()
         import gc
         del blocks

@@ -34,7 +34,7 @@ from vllm.model_executor.layers.quantization import QuantizationConfig
 from vllm.model_executor.models.interfaces import SupportsLoRA, SupportsPP
 from vllm.sequence import IntermediateTensors
 
-from vllm_mindspore.utils import atlas_inference
+from vllm_mindspore.utils import atlas_inference, FORMAT_TYPE
 from vllm_mindspore.attention import Attention
 from vllm_mindspore.model_executor.layers.activation import SwiGLU
 from vllm_mindspore.model_executor.layers.layernorm import RMSNorm
@@ -414,13 +414,14 @@ class Qwen2Model(nn.Cell):
 
             for name, param in params_dict.items():
                 if any(name.endswith(keyword) for keyword in target_keywords):
-                    cast_weight = ops.auto_generate.format_cast(param, 29)
+                    cast_weight = ops.auto_generate.format_cast(param, FORMAT_TYPE['nz'])
                     ms.runtime.synchronize()
                     param.set_data(cast_weight)
 
-        ms.runtime.synchronize()
-        adjust_weight(params_dict)
-        ms.runtime.synchronize()
+        if atlas_inference():
+            ms.runtime.synchronize()
+            adjust_weight(params_dict)
+            ms.runtime.synchronize()
 
         return loaded_params
 

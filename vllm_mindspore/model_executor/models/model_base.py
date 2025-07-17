@@ -37,7 +37,7 @@ from mindspore.common import dtype as mstype
 from vllm_mindspore.model_executor.models.attention_mask import LowerTriangularMask
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 from vllm_mindspore.v1.attention.backends.ms_attn import MsAttentionMetadata
-from vllm_mindspore.utils import atlas_inference
+from vllm_mindspore.utils import atlas_inference, FORMAT_TYPE
 
 class AttentionWrapper:
 
@@ -56,13 +56,13 @@ class AttentionWrapper:
                         ms.mint.zeros(
                             self.kv_shape, dtype=vllm_config.model_config.dtype
                         ),
-                        29,
+                        FORMAT_TYPE['nz'],
                     ),
                     ops.auto_generate.format_cast(
                         ms.mint.zeros(
                             self.kv_shape, dtype=vllm_config.model_config.dtype
                         ),
-                        29,
+                        FORMAT_TYPE['nz'],
                     ),
                 )
                 for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
@@ -97,7 +97,7 @@ class MLAAttentionWrapper(AttentionWrapper):
                         ms.mint.zeros(
                             self.kv_shape, dtype=vllm_config.model_config.dtype
                         ),
-                        29,
+                        FORMAT_TYPE['nz'],
                     ),
                 )
                 for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
