@@ -179,7 +179,7 @@ dashboad_html_code = '''
             id="modelInput" 
             type="text" 
             placeholder="模型路径"
-            value="/home/lll/dockers/vllm-develop/workspace/scripts/Qwen2-7B"
+            value="/path/to/model"
         >
     </div>
 
