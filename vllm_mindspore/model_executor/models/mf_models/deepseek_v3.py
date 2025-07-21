@@ -37,6 +37,7 @@ from research.deepseek3.deepseek3 import (DeepseekV3ForCausalLM as
 from research.deepseek3.deepseek3_config import (DeepseekV3Config as
                                                  DeepseekV3Config_MF)
 # isort: on
+import vllm.envs as envs
 from research.deepseek3.deepseek3_model_infer import DeepseekV3DecodeLayer
 from vllm.config import VllmConfig, get_current_vllm_config
 from vllm.distributed.parallel_state import (
@@ -123,6 +124,42 @@ def _get_padding_index(q_seq_len):
            ms.from_numpy(ffn_padding_idx), ms.from_numpy(ffn_unpadding_idx)
 
 
+class DeepseekV3MLAAttentionWrapper(MLAAttentionWrapper):
+
+    def __init__(self):
+        super().__init__()
+        vllm_config = get_current_vllm_config()
+        self.use_mla_op = bool(
+            vllm_config.additional_config
+            and vllm_config.additional_config.get('use_mla_op') == 1)
+        if self.use_mla_op:
+            kv_lora_rank = getattr(vllm_config.model_config.hf_text_config,
+                                   'kv_lora_rank', 0)
+            qk_rope_head_dim = getattr(vllm_config.model_config.hf_text_config,
+                                       'qk_rope_head_dim', 0)
+            # k_shape, r_shape used for mla_op
+            k_shape = [*(self.kv_shape[0:-1]), kv_lora_rank
+                       ] if self.use_mla_op else None
+            r_shape = [*(self.kv_shape[0:-1]), qk_rope_head_dim
+                       ] if self.use_mla_op else None
+            self.kv_cache = [
+                (ms.mint.zeros(k_shape, dtype=vllm_config.model_config.dtype),
+                 ms.mint.zeros(r_shape, dtype=vllm_config.model_config.dtype))
+                for _ in range(
+                    vllm_config.parallel_config.pipeline_parallel_size)
+            ]
+            k_shape = [*(self.kv_shape[0:-1]), kv_lora_rank
+                       ] if self.use_mla_op else None
+            r_shape = [*(self.kv_shape[0:-1]), qk_rope_head_dim
+                       ] if self.use_mla_op else None
+            self.kv_cache = [
+                (ms.mint.zeros(k_shape, dtype=vllm_config.model_config.dtype),
+                 ms.mint.zeros(r_shape, dtype=vllm_config.model_config.dtype))
+                for _ in range(
+                    vllm_config.parallel_config.pipeline_parallel_size)
+            ]
+
+
 class DeepseekV3ForCausalLM(MfModelBase):
 
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
@@ -136,7 +173,7 @@ class DeepseekV3ForCausalLM(MfModelBase):
         self.sampler = get_sampler()
         self.set_modules({"model": self.network})
         self.kv_caches = [
-            MLAAttentionWrapper()
+            DeepseekV3MLAAttentionWrapper()
             for i in range(self.mf_model_config.num_layers)
         ]
         compilation_config = get_current_vllm_config().compilation_config
@@ -158,6 +195,9 @@ class DeepseekV3ForCausalLM(MfModelBase):
 
         self.mf_model_config = DeepseekV3Config_MF(
             **self.mf_config.model.model_config)
+        self.mf_model_config.use_mla_op = self.use_mla_op
+        if self.use_mla_op:
+            assert envs.VLLM_USE_V1
         if self.mf_config.moe_config:
             self.mf_model_config.moe_config = self.mf_config.moe_config
             # dispatch/combine in moe need max_num_seqs as global_max_bs
@@ -187,11 +227,18 @@ class DeepseekV3ForCausalLM(MfModelBase):
     def get_kvcache(self):
         key_cache = []
         forward_context = get_forward_context()
-        for i in range(self.mf_model_config.num_layers):
-            k_cache = self.kv_caches[i].kv_cache[
-                forward_context.virtual_engine][0]
-            key_cache.append(k_cache)
-        return mutable(key_cache), None
+        key_cache = [
+            self.kv_caches[i].kv_cache[forward_context.virtual_engine][0]
+            for i in range(self.mf_model_config.num_layers)
+        ]
+        if not self.use_mla_op:
+            return mutable(key_cache), None
+        else:
+            value_cache = [
+                self.kv_caches[i].kv_cache[forward_context.virtual_engine][1]
+                for i in range(self.mf_model_config.num_layers)
+            ]
+            return mutable(key_cache), mutable(value_cache)
 
     # DLLM
     def connector_send_kvcache(self):
