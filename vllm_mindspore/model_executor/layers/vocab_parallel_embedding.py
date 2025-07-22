@@ -22,7 +22,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Optional
 
-from mindspore import Parameter, Tensor, mint, nn, ops, jit
+from mindspore import Parameter, Tensor, mint, nn, ops
 from mindspore.common.dtype import typing
 from vllm.config import get_current_vllm_config
 from vllm.distributed import (divide, get_tensor_model_parallel_rank,

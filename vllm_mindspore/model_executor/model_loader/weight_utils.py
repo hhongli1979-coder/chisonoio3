@@ -21,11 +21,12 @@
 from collections.abc import Generator
 
 import mindspore as ms
+import numpy as np
 import torch
 from mindspore import Parameter, Tensor
 from tqdm.auto import tqdm
+
 from vllm_mindspore.utils import atlas_inference
-import numpy as np
 
 
 def safetensors_weights_iterator(
