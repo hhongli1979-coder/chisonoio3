@@ -54,8 +54,13 @@ STR_DTYPE_TO_MS_DTYPE = {
     "fp8": ms.uint8,
     "fp8_e4m3": ms.uint8,
     "fp8_e5m2": ms.uint8,
+    "int8": ms.int8,
 }
 
+def get_fa3_no_quant_layers():
+    return ["0"]
+    #["0", "1", "2", "46", "47", "50", "54", "55", "56", \
+    #        "57", "58", "59", "60"]
 
 def get_valid_dtype(dtype):
     if isinstance(dtype, str):
@@ -67,7 +72,7 @@ def get_dtype_size(dtype: torch.dtype) -> int:
     """Get the size of the data type in bytes."""
     if isinstance(dtype, str):
         dtype = STR_DTYPE_TO_TENSOR_DTYPE[dtype]
-    return torch.tensor([], dtype=dtype).element_size()
+    return torch.tensor([1], dtype=dtype).itemsize
 
 
 def _create_empty_tensor(ms_type):
@@ -138,6 +143,7 @@ STR_DTYPE_TO_TENSOR_DTYPE = {
     "fp8": torch.uint8,
     "fp8_e4m3": torch.uint8,
     "fp8_e5m2": torch.uint8,
+    "int8": ms.int8,
 }
 
 STR_DTYPE_TO_MS_DTYPE = {
@@ -148,8 +154,16 @@ STR_DTYPE_TO_MS_DTYPE = {
     "fp8": mstype.uint8,
     "fp8_e4m3": mstype.uint8,
     "fp8_e5m2": mstype.uint8,
+    "int8": ms.int8,
 }
 
+def get_kv_cache_dtype(vllm_config):
+    """get_kv_cache_dtype"""
+    kv_cache_dtype = vllm_config.model_config.dtype if vllm_config.cache_config.cache_dtype == "auto" \
+        else vllm_config.cache_config.cache_dtype
+    if kv_cache_dtype in STR_DTYPE_TO_MS_DTYPE:
+        kv_cache_dtype = STR_DTYPE_TO_MS_DTYPE[kv_cache_dtype]
+    return kv_cache_dtype
 
 class vllmModelBackendEnum(str, Enum):
     """Define the variable Enum of vLLM_MODEL_BACKEND"""
@@ -242,6 +256,7 @@ def check_ready():
 
     # Common environment variables of predict.
     set_context(jit_config={"jit_level": "O0", "infer_boost": "on"})
+    set_context(save_graphs=True, save_graphs_path="./ir_86")
     default_env = {
         "MS_INTERNAL_DISABLE_CUSTOM_KERNEL_LIST":
         "FlashAttentionScore,PagedAttention",
