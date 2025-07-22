@@ -1024,8 +1024,45 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             qkv2l_quant_scale_name = f"{base_path}.quant_op.input_scale"
             qkv2l_rmsnorm_beta_name = f"{base_path}.quant_op.beta"
 
-            if hasattr(self.config.model.model_config, "use_mla_pre"
-                       ) and self.config.model.model_config.use_mla_pre:
+            qnope_scale_ms_name = f"model.layers.{layer_id}.attention.qnope_scale"
+            ctkv_scale_ms_name = f"model.layers.{layer_id}.attention.ctkv_scale"
+            qk_descale_ms_name = f"model.layers.{layer_id}.attention.qk_descale"
+            pv_descale_ms_name = f"model.layers.{layer_id}.attention.pv_descale"
+            qnope_scale_hf_name = f"model.layers.{layer_id}.self_attn.fa_q.scale"
+            ctkv_scale_hf_name = f"model.layers.{layer_id}.self_attn.fa_k.scale"
+            if hasattr(self.config.model.model_config, "use_mla_op"
+                       ) and self.config.model.model_config.use_mla_op:
+                quant_config = self.config.model.model_config.quantization_config
+                if hasattr(quant_config, "kvcache_quant_dtype") and quant_config.kvcache_quant_dtype == "int8" \
+                        and str(layer_id) not in quant_config.modules_to_not_convert:
+                    print(f"layer_id {layer_id} fa3_quant load weight.")
+                    qnope_scale, _ = self.get_safetensor_from_file_split_tp_group(
+                        qnope_scale_hf_name, src_hf_dir, hf_weight_map, split_axis=0)
+                    qnope_scale = qnope_scale.squeeze(-1)
+                    parameter_dict[qnope_scale_ms_name] = ms.Parameter(
+                        ms.Tensor(1 / qnope_scale, ms.bfloat16),
+                        name=qnope_scale_ms_name,
+                        requires_grad=False)
+
+                    ctkv_scale, _ = self.get_safetensor_from_file(
+                    ctkv_scale_hf_name, src_hf_dir, hf_weight_map)
+                    ctkv_scale = ctkv_scale.squeeze(-1)
+                    parameter_dict[ctkv_scale_ms_name] = ms.Parameter(
+                        ms.Tensor(ctkv_scale, ms.bfloat16),
+                        name=ctkv_scale_ms_name,
+                        requires_grad=False)
+
+                    ctkv_scale = np.repeat(ctkv_scale, qnope_scale.shape[0])
+                    qk_descale = ctkv_scale.astype(np.float32) * qnope_scale.astype(np.float32)
+                    parameter_dict[qk_descale_ms_name] = ms.Parameter(
+                        ms.Tensor(qk_descale, ms.float32),
+                        name=qk_descale_ms_name,
+                        requires_grad=False)
+
+                    parameter_dict[pv_descale_ms_name] = ms.Parameter(
+                        ms.Tensor(ctkv_scale, ms.float32),
+                        name=pv_descale_ms_name,
+                        requires_grad=False)
                 qkv2l_weight = np.concatenate((kv2l_ms_param, q2l_ms_param), 0)
                 qkv2l_bias = np.concatenate(
                     (kv2l_quant_bias_ms_param, q2l_quant_bias_ms_param), 0)

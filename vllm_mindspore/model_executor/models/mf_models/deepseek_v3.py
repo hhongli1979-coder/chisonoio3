@@ -132,26 +132,19 @@ class DeepseekV3MLAAttentionWrapper(MLAAttentionWrapper):
         self.use_mla_op = bool(
             vllm_config.additional_config
             and vllm_config.additional_config.get('use_mla_op') == 1)
+        self.fa3_quant = bool(vllm_config.additional_config and vllm_config.additional_config.get('fa3_quant') == 1)
         if self.use_mla_op:
             kv_lora_rank = getattr(vllm_config.model_config.hf_text_config,
                                    'kv_lora_rank', 0)
             qk_rope_head_dim = getattr(vllm_config.model_config.hf_text_config,
                                        'qk_rope_head_dim', 0)
             # k_shape, r_shape used for mla_op
-            k_shape = [*(self.kv_shape[0:-1]), kv_lora_rank
-                       ] if self.use_mla_op else None
-            r_shape = [*(self.kv_shape[0:-1]), qk_rope_head_dim
-                       ] if self.use_mla_op else None
-            self.kv_cache = [
-                (ms.mint.zeros(k_shape, dtype=vllm_config.model_config.dtype),
-                 ms.mint.zeros(r_shape, dtype=vllm_config.model_config.dtype))
-                for _ in range(
-                    vllm_config.parallel_config.pipeline_parallel_size)
-            ]
-            k_shape = [*(self.kv_shape[0:-1]), kv_lora_rank
-                       ] if self.use_mla_op else None
-            r_shape = [*(self.kv_shape[0:-1]), qk_rope_head_dim
-                       ] if self.use_mla_op else None
+            if self.fa3_quant:
+                k_shape = [*(self.kv_shape[0:-2]), kv_lora_rank]
+                r_shape = [*(self.kv_shape[0:-2]), qk_rope_head_dim]
+            else:
+                k_shape = [*(self.kv_shape[0:-1]), kv_lora_rank]
+                r_shape = [*(self.kv_shape[0:-1]), qk_rope_head_dim]
             self.kv_cache = [
                 (ms.mint.zeros(k_shape, dtype=vllm_config.model_config.dtype),
                  ms.mint.zeros(r_shape, dtype=vllm_config.model_config.dtype))
@@ -172,10 +165,10 @@ class DeepseekV3ForCausalLM(MfModelBase):
 
         self.sampler = get_sampler()
         self.set_modules({"model": self.network})
-        self.kv_caches = [
-            DeepseekV3MLAAttentionWrapper()
-            for i in range(self.mf_model_config.num_layers)
-        ]
+        self.kv_caches = [DeepseekV3MLAAttentionWrapper(ms.int8) if self.fa3_quant and str(i) not in \
+                            self.fa3_no_quant_layers else \
+                            DeepseekV3MLAAttentionWrapper(vllm_config.model_config.dtype) \
+                            for i in range(self.mf_model_config.num_layers)]
         compilation_config = get_current_vllm_config().compilation_config
 
         if prefix in compilation_config.static_forward_context:
@@ -196,6 +189,9 @@ class DeepseekV3ForCausalLM(MfModelBase):
         self.mf_model_config = DeepseekV3Config_MF(
             **self.mf_config.model.model_config)
         self.mf_model_config.use_mla_op = self.use_mla_op
+        if self.fa3_quant:
+            self.mf_model_config.quantization_config.kvcache_quant_dtype = "int8"
+            self.mf_model_config.quantization_config.modules_to_not_convert = self.fa3_no_quant_layers
         if self.use_mla_op:
             assert envs.VLLM_USE_V1
         if self.mf_config.moe_config:
