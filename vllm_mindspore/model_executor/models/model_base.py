@@ -80,6 +80,7 @@ class MsModelBase:
 
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
         super().__init__()
+        self.vllm_config = vllm_config
         config = vllm_config.model_config.hf_config
         lora_config = vllm_config.lora_config
 
@@ -216,7 +217,9 @@ class MsModelBase:
         key_cache = []
         value_cache = []
         forward_context = get_forward_context()
-        for i in range(self.config.num_hidden_layers):
+        num_hidden_layers = self.model_config.get_num_layers(
+            self.parallel_config)
+        for i in range(num_hidden_layers):
             k_cache = self.kv_caches[i].kv_cache[
                 forward_context.virtual_engine][0]
             v_cache = self.kv_caches[i].kv_cache[
@@ -350,18 +353,18 @@ class NativeModel(MsModelBase):
         self.casual_mask = LowerTriangularMask(
             dtype=self.model_config.dtype,
             max_model_len=self.model_config.max_model_len)
-        self.kv_caches = [
-            AttentionWrapper() for i in range(self.config.num_hidden_layers)
-        ]
+        num_hidden_layers = self.model_config.get_num_layers(
+            self.parallel_config)
+        self.kv_caches = [AttentionWrapper() for _ in range(num_hidden_layers)]
 
         compilation_config = vllm_config.compilation_config
         if prefix in compilation_config.static_forward_context:
             raise ValueError(f"Duplicate layer name: {prefix}")
-        for i in range(self.config.num_hidden_layers):
+        for i in range(num_hidden_layers):
             compilation_config.static_forward_context[str(
                 i)] = self.kv_caches[i]
 
-    def set_model_inputs(self, is_prefill):
+    def set_model_inputs(self, is_prefill, intermediate_tensors):
         dyn_input_ids = Tensor(shape=[None], dtype=mstype.int32)
         dyn_position_ids = Tensor(shape=[None], dtype=mstype.int32)
 
@@ -396,21 +399,36 @@ class NativeModel(MsModelBase):
             None,
         ], dtype=mstype.int32)
         dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
-        dyn_intermediate_tensors = None
+        if intermediate_tensors is None:
+            dyn_hidden_states = None
+            dyn_residual = None
+        else:
+            dyn_hidden_states = Tensor(shape=[None, None],
+                                       dtype=self.model_config.dtype)
+            dyn_residual = Tensor(shape=[None, None],
+                                  dtype=self.model_config.dtype)
         dyn_inputs_embeds = None
         self.ready_model.set_inputs(
             dyn_input_ids, dyn_position_ids, dyn_key_caches, dyn_value_caches,
             is_prefill, dyn_slot_mapping, dynamic_attention_mask,
             dyn_batch_valid_length, dyn_q_seq_lens, dyn_block_tables,
-            dyn_intermediate_tensors, dyn_inputs_embeds)
+            dyn_hidden_states, dyn_residual, dyn_inputs_embeds)
 
     def prepare_inputs(self, input_ids, positions, intermediate_tensors,
                        inputs_embeds):
         model_inputs, is_prefill = self.prepare_base_inputs(
             input_ids, positions)
 
+        # for pp
+        if intermediate_tensors is None:
+            model_inputs["hidden_states"] = None
+            model_inputs["residual"] = None
+        else:
+            model_inputs["hidden_states"] = intermediate_tensors[
+                "hidden_states"]
+            model_inputs["residual"] = intermediate_tensors["residual"]
+
         # for multimodal model
-        model_inputs["intermediate_tensors"] = intermediate_tensors
         model_inputs["inputs_embeds"] = inputs_embeds
 
         return model_inputs, is_prefill
@@ -426,7 +444,7 @@ class NativeModel(MsModelBase):
                                                        inputs_embeds)
 
         if self.prev_prefill != is_prefill and self.is_graph_mode:
-            self.set_model_inputs(is_prefill)
+            self.set_model_inputs(is_prefill, intermediate_tensors)
         self.prev_prefill = is_prefill
 
         # for dummy_attention_metadata
@@ -450,7 +468,8 @@ class NativeModel(MsModelBase):
             batch_valid_length=model_inputs["batch_valid_length"],
             q_seq_lens=model_inputs["q_seq_lens"],
             block_tables=model_inputs["block_tables"],
-            intermediate_tensors=model_inputs["intermediate_tensors"],
+            hidden_states=model_inputs["hidden_states"],
+            residual=model_inputs["residual"],
             inputs_embeds=model_inputs["inputs_embeds"],
         )  # type: ignore[misc]
 

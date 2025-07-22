@@ -20,6 +20,7 @@ from collections.abc import Iterable
 from typing import Optional, Union
 
 import mindspore as ms
+import numpy as np
 from mindformers.core.context import build_mf_context
 from mindformers.core.parallel_config import build_parallel_config
 from mindformers.tools.register.config import MindFormerConfig
@@ -27,9 +28,10 @@ from mindformers.tools.utils import is_pynative
 from mindspore import Tensor, nn
 from mindspore.common.api import _pynative_executor
 from mindspore.communication import get_rank
+from vllm import envs
 from vllm.config import VllmConfig
 from vllm.distributed import get_tensor_model_parallel_world_size
-from vllm.distributed.parallel_state import get_dp_group
+from vllm.distributed.parallel_state import get_dp_group, get_pp_group
 from vllm.forward_context import get_forward_context
 from vllm.logger import init_logger
 from vllm.model_executor.layers.sampler import SamplerOutput
@@ -73,7 +75,10 @@ class MfModelBase(MsModelBase):
             self.mf_config.parallel_config)
         self.mf_config.model.model_config.parallel_config.model_parallel = (
             get_tensor_model_parallel_world_size())
-        self.mf_config.model.model_config.parallel_config.pipeline_stage = 1
+        self.mf_config.model.model_config.parallel_config.pipeline_stage = (
+            get_pp_group().world_size)
+        self.mf_config.model.model_config.offset = self.get_mf_offset(
+            self.mf_config.model.model_config)
         self._generate_model_config()
         if not hasattr(self, 'mf_model_config'):
             raise RuntimeError('mf_model_config not initialized')
@@ -123,7 +128,8 @@ class MfModelBase(MsModelBase):
             raise RuntimeError('mf_model_config not initialized')
         dynamic_hidden_states = Tensor(
             shape=[None, None], dtype=self.mf_model_config.compute_dtype)
-        self.ready_lm_head.set_inputs(dynamic_hidden_states)
+        if get_pp_group().is_last_rank:
+            self.ready_lm_head.set_inputs(dynamic_hidden_states)
 
     def prepare_inputs(self, input_ids, positions):
         return self.prepare_base_inputs(input_ids, positions)
@@ -150,6 +156,34 @@ class MfModelBase(MsModelBase):
         for i in range(self.mf_model_config.num_layers):
             wait_for_kv_layer_from_connector("key." + str(i))
 
+    def get_mf_offset(self, model_config):
+        """ get pp offset from vllm style"""
+        partition_list_str = envs.VLLM_PP_LAYER_PARTITION
+        num_layers = model_config.num_layers
+        pp_size = model_config.parallel_config.pipeline_stage
+        if partition_list_str is not None:
+            try:
+                partitions = [
+                    int(layer) for layer in partition_list_str.split(",")
+                ]
+            except ValueError as err:
+                raise ValueError("Invalid partition string: {}".format(
+                    partition_list_str)) from err
+            if len(partitions) != pp_size:
+                raise ValueError(f"{len(partitions)=} does not match {pp_size=}.")
+            if sum(partitions) != num_layers:
+                raise ValueError(
+                    f"{sum(partitions)=} does not match {num_layers=}.")
+            partitions = np.array(partitions, dtype=np.int32)
+            avg_layers = num_layers // pp_size
+            avg_layers_list = np.ones((pp_size, ), dtype=np.int32) * avg_layers
+            if (partitions == avg_layers_list).all():
+                return 0
+            else:
+                return (partitions - avg_layers_list).tolist()
+        else:
+            return 0
+
     def forward(self,
                 input_ids: Tensor,
                 positions: Tensor,
@@ -158,6 +192,10 @@ class MfModelBase(MsModelBase):
                 **kwargs) -> Union[Tensor, IntermediateTensors]:
         model_inputs, is_prefill = self.prepare_inputs(input_ids, positions)
         model_inputs = self.update_model_inputs(model_inputs, **kwargs)
+        model_inputs["hidden_states"] = None
+        if intermediate_tensors is not None:
+            model_inputs["hidden_states"] = intermediate_tensors["hidden_states"]
+
 
         if is_prefill:
             self.network.phase = "prefill"
@@ -179,7 +217,10 @@ class MfModelBase(MsModelBase):
                     self.connector_wait_for_kv_layer()
                     logger.debug("connector_wait_for_kv_layer success")
             hidden_states = self.network(**model_inputs)
-
+        if not get_pp_group().is_last_rank:
+            return IntermediateTensors({
+                "hidden_states": hidden_states,
+            })
         return hidden_states
 
     def compute_logits(
