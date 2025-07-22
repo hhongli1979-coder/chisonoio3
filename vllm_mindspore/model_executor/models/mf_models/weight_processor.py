@@ -25,7 +25,7 @@ from mindformers.parallel_core.inference.parallel_state import (
 from mindformers.parallel_core.inference.utils import get_tp_world_size
 from mindspore.communication.management import get_group_size, get_rank
 from safetensors import safe_open
-
+from vllm_mindspore.utils import is_310p
 
 class EPMethod(Enum):
     """
@@ -45,7 +45,9 @@ class BaseWeightProcessor:
 
     """
 
-    def __init__(self, config, network, is_quant):
+    def __init__(self, config, network, is_quant, vllm_config):
+        self.vllm_config = vllm_config
+        self.is_310p = is_310p()
         self.config = config
         self.network = network
         self.is_quant = is_quant
@@ -165,6 +167,7 @@ class BaseWeightProcessor:
         else:
             raise ValueError(
                 "split_axis:{} is not supported.".format(split_axis))
+
         return split_data, qint4
 
     def get_safetensor_from_file_split_moe_tp_group(self,
@@ -195,6 +198,7 @@ class BaseWeightProcessor:
         else:
             raise ValueError(
                 "split_axis:{} is not supported.".format(split_axis))
+
         return split_data, qint4
 
     def get_routed_safetensor_3_dim(self,

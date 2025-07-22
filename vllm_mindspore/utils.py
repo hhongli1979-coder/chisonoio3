@@ -240,6 +240,31 @@ def is_310p():
     return device in ['310p', 'ascend310p']
 
 
+def check_ready():
+    from mindspore import set_context
+
+    # Common environment variables of predict.
+    set_context(jit_config={"jit_level": "O0", "infer_boost": "on"})
+    default_env = {
+        "MS_INTERNAL_DISABLE_CUSTOM_KERNEL_LIST":
+        "FlashAttentionScore,PagedAttention",
+    }
+    if is_310p():
+        default_env["MS_ENABLE_INTERNAL_BOOST"] = "off"
+    env_setup(default_env)
+
+    if os.getenv("MS_MEMPOOL_BLOCK_SIZE"):
+        set_context(
+            mempool_block_size=f"{os.environ['MS_MEMPOOL_BLOCK_SIZE']}GB")
+
+    if is_mindformers_model_backend():
+        logger.info("Run with Mindformers backend!")
+    elif is_mindone_model_backend():
+        logger.info("Run with MindONE backend!")
+    else:
+        logger.info("Run with native model backend!")
+    register_connector()
+
 def convert_np_to_ms_dtype(value):
     """convert_np_to_ms_dtype"""
     if value.dtype == np.int8:
