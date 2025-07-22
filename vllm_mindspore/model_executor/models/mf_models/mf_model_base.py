@@ -39,6 +39,7 @@ from vllm.sequence import IntermediateTensors
 from vllm_mindspore.model_executor.models.attention_mask import (
     LowerTriangularMask)
 from vllm_mindspore.model_executor.models.model_base import MsModelBase
+from vllm_mindspore.utils import get_fa3_no_quant_layers
 
 try:
     # Need to apply dllm pd patch on vllm to use pd disagg related functions
@@ -77,6 +78,23 @@ class MfModelBase(MsModelBase):
         self.use_mla_op = \
             bool(vllm_config.additional_config
                  and vllm_config.additional_config.get('use_mla_op') == 1)
+        self.fa3_quant = \
+            bool(vllm_config.additional_config
+                and vllm_config.additional_config.get('fa3_quant') == 1)
+        if self.fa3_quant and vllm_config.cache_config.cache_dtype == "auto":
+            raise RuntimeError(
+                "To use fa3_quant, you need to set "
+                "\"--kv-cache-dtype 'int8'\" in the startup command.")
+        if self.fa3_quant and not self.use_mla_op:
+            raise RuntimeError(
+                "To use fa3_quant, you need to set "
+                "\"\'use_mla_op\': 1\" in the additional-config of "
+                "startup command.")
+        if self.fa3_quant:
+            self.fa3_no_quant_layers = get_fa3_no_quant_layers()
+        else:
+            self.fa3_no_quant_layers = []
+
         self._generate_model_config()
         if not hasattr(self, 'mf_model_config'):
             raise RuntimeError('mf_model_config not initialized')
