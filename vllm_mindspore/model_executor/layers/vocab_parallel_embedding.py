@@ -60,6 +60,7 @@ class UnquantizedEmbeddingMethod(QuantizeMethodBase):
         self.gather = ops.Gather()
         self.bias_add = ops.Add()
 
+    # @jit
     def apply(self,
               layer: nn.Cell,
               x: Tensor,
