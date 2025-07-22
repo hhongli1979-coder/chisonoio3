@@ -312,6 +312,8 @@ def check_ready():
         "MS_INTERNAL_DISABLE_CUSTOM_KERNEL_LIST":
         "FlashAttentionScore,PagedAttention",
     }
+    if atlas_inference():
+        default_env["MS_ENABLE_INTERNAL_BOOST"] = "off"
     env_setup(default_env)
 
     if os.getenv("MS_MEMPOOL_BLOCK_SIZE"):

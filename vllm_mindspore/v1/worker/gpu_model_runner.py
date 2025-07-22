@@ -444,7 +444,7 @@ def _reshape_kv_cache_tensors(
                 kv_cache_shape = self.attn_backends[i].get_kv_cache_shape(
                     num_blocks, kv_cache_spec.block_size,
                     kv_cache_spec.num_kv_heads, kv_cache_spec.head_size)
-                if atlas_inference():
+                if is_310p():
                     *dims, second_last, last = kv_cache_shape
                     kv_cache_shape = (*dims, second_last * last)
                 try:
@@ -487,7 +487,7 @@ def _reshape_kv_cache_tensors(
                         cache_block_nz = ops.auto_generate.format_cast(
                             cache_block, 29)
                         kv_cache_layer.append(cache_block_nz)
-                    elif atlas_inference():
+                    elif is_310p():
                         from mindspore.common.api import _pynative_executor
                         cache_block_nz = ops.auto_generate.format_cast(cache_block, FORMAT_TYPE['nz'])
                         _pynative_executor.sync()
