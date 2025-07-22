@@ -22,7 +22,7 @@ from typing import Any, Optional, Union, cast
 import mindspore as ms
 import numpy as np
 import vllm.envs as envs
-from mindspore import Tensor, mutable, nn
+from mindspore import Tensor, mutable, nn, ops
 from mindspore.common import dtype as mstype
 from vllm.attention.backends.abstract import AttentionType
 from vllm.config import VllmConfig, get_current_vllm_config
@@ -65,12 +65,15 @@ class AttentionWrapper:
 
 class MLAAttentionWrapper(AttentionWrapper):
 
-    def __init__(self):
+    def __init__(self, kv_cache_dtype=None):
         super().__init__()
         vllm_config = get_current_vllm_config()
         self.use_mla_op = bool(
             vllm_config.additional_config
             and vllm_config.additional_config.get('use_mla_op') == 1)
+        if kv_cache_dtype is None:
+            kv_cache_dtype = vllm_config.model_config.dtype
+        self.dtype = kv_cache_dtype
         if not self.use_mla_op:
             self.kv_cache = [
                 (
@@ -80,21 +83,38 @@ class MLAAttentionWrapper(AttentionWrapper):
                 range(vllm_config.parallel_config.pipeline_parallel_size)
             ]
         else:
+            self.fa3_quant = bool(
+                vllm_config.additional_config
+                and vllm_config.additional_config.get('fa3_quant') == 1)
             kv_lora_rank = getattr(vllm_config.model_config.hf_text_config,
                                    'kv_lora_rank', 0)
             qk_rope_head_dim = getattr(vllm_config.model_config.hf_text_config,
                                        'qk_rope_head_dim', 0)
             # k_shape, r_shape used for mla_op
-            k_shape = [*(self.kv_shape[0:-1]), kv_lora_rank
-                       ] if self.use_mla_op else None
-            r_shape = [*(self.kv_shape[0:-1]), qk_rope_head_dim
-                       ] if self.use_mla_op else None
-            self.kv_cache = [
-                (ms.mint.zeros(k_shape, dtype=vllm_config.model_config.dtype),
-                 ms.mint.zeros(r_shape, dtype=vllm_config.model_config.dtype))
-                for _ in range(
-                    vllm_config.parallel_config.pipeline_parallel_size)
-            ]
+            if self.fa3_quant:
+                k_shape = [*(self.kv_shape[0:-2]), kv_lora_rank]
+                r_shape = [*(self.kv_shape[0:-2]), qk_rope_head_dim]
+                self.kv_cache = [
+                    (ops.auto_generate.format_cast(
+                        ms.mint.zeros(k_shape, dtype=kv_cache_dtype), 29),
+                     ops.auto_generate.format_cast(
+                         ms.mint.zeros(r_shape,
+                                       dtype=vllm_config.model_config.dtype),
+                         29))
+                    for _ in range(
+                        vllm_config.parallel_config.pipeline_parallel_size)
+                ]
+
+            else:
+                k_shape = [*(self.kv_shape[0:-1]), kv_lora_rank]
+                r_shape = [*(self.kv_shape[0:-1]), qk_rope_head_dim]
+                self.kv_cache = [
+                    (ms.mint.zeros(k_shape, dtype=kv_cache_dtype),
+                     ms.mint.zeros(r_shape,
+                                   dtype=vllm_config.model_config.dtype))
+                    for _ in range(
+                        vllm_config.parallel_config.pipeline_parallel_size)
+                ]
 
 
 class MsModelBase:
