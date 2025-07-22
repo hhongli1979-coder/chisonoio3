@@ -346,6 +346,7 @@ class NativeModel(MsModelBase):
         self.is_graph_mode = not vllm_config.model_config.enforce_eager
         self.prev_prefill = False
         self.run_model = None
+        self.dynamic_tensors_has_init = False
 
     @property
     def ready_model(self) -> nn.Cell:
@@ -376,30 +377,31 @@ class NativeModel(MsModelBase):
             compilation_config.static_forward_context[str(
                 i)] = self.kv_caches[i]
 
-    def set_model_inputs(self, input_ids, position_ids, intermediate_tensors,
-                         inputs_embeds, is_prefill):
+    def _init_base_dynamic_tensors(self, input_ids, position_ids,
+                                   intermediate_tensors, inputs_embeds):
         if input_ids is None:
-            dyn_input_ids = None
+            self.dyn_input_ids = None
         else:
-            dyn_input_ids = ms.Tensor(shape=[None] * input_ids.ndim,
-                                      dtype=mstype.int32)
+            self.dyn_input_ids = ms.Tensor(shape=[None] * input_ids.ndim,
+                                           dtype=mstype.int32)
 
         if position_ids is None:
-            dyn_position_ids = None
+            self.dyn_position_ids = None
         else:
-            dyn_position_ids = ms.Tensor(shape=[None] * position_ids.ndim,
-                                         dtype=mstype.int32)
+            self.dyn_position_ids = ms.Tensor(shape=[None] * position_ids.ndim,
+                                              dtype=mstype.int32)
 
         if inputs_embeds is None:
-            dyn_inputs_embeds = None
+            self.dyn_inputs_embeds = None
         else:
-            dyn_inputs_embeds = ms.Tensor(shape=[None] * inputs_embeds.ndim,
-                                          dtype=inputs_embeds.dtype)
+            self.dyn_inputs_embeds = ms.Tensor(shape=[None] *
+                                               inputs_embeds.ndim,
+                                               dtype=inputs_embeds.dtype)
 
         if intermediate_tensors is None:
-            dyn_intermediate_tensors = None
+            self.dyn_intermediate_tensors = None
         else:
-            dyn_intermediate_tensors = ms.Tensor(
+            self.dyn_intermediate_tensors = ms.Tensor(
                 shape=[None] * intermediate_tensors.ndim,
                 dtype=intermediate_tensors.dtype)
 
@@ -418,25 +420,45 @@ class NativeModel(MsModelBase):
 
         dyn_key_cache = Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype)
         dyn_value_cache = Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype)
-        dyn_key_caches = mutable([dyn_key_cache for _ in range(num_layers)])
-        dyn_value_caches = mutable(
+        self.dyn_key_caches = mutable(
+            [dyn_key_cache for _ in range(num_layers)])
+        self.dyn_value_caches = mutable(
             [dyn_value_cache for _ in range(num_layers)])
 
-        dyn_slot_mapping = Tensor(shape=[None], dtype=mstype.int32)
-        dynamic_attention_mask = Tensor(shape=[None, None],
-                                        dtype=self.model_config.dtype)
-        dyn_batch_valid_length = Tensor(shape=[None], dtype=mstype.int32)
-        dyn_q_seq_lens = Tensor(shape=[None], dtype=mstype.int32)
-        dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
-        self.ready_model.set_inputs(
-            dyn_input_ids, dyn_position_ids, dyn_key_caches, dyn_value_caches,
-            is_prefill, dyn_slot_mapping, dynamic_attention_mask,
-            dyn_batch_valid_length, dyn_q_seq_lens, dyn_block_tables,
-            dyn_intermediate_tensors, dyn_inputs_embeds)
+        self.dyn_slot_mapping = Tensor(shape=[
+            None,
+        ], dtype=mstype.int32)
+        self.dynamic_attention_mask = Tensor(shape=[None, None],
+                                             dtype=self.model_config.dtype)
+        self.dyn_batch_valid_length = Tensor(shape=[
+            None,
+        ],
+                                             dtype=mstype.int32)
+        self.dyn_q_seq_lens = Tensor(shape=[
+            None,
+        ], dtype=mstype.int32)
+        self.dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
+        self.dynamic_hidden_states = Tensor(shape=[None, None],
+                                            dtype=self.model_config.dtype)
 
-        dynamic_hidden_states = Tensor(shape=[None, None],
-                                       dtype=self.model_config.dtype)
-        self.ready_lm_head.set_inputs(dynamic_hidden_states)
+    def set_model_inputs(self, input_ids, position_ids, intermediate_tensors,
+                         inputs_embeds, is_prefill):
+        if not self.dynamic_tensors_has_init:
+            self._init_base_dynamic_tensors(input_ids, position_ids,
+                                            intermediate_tensors,
+                                            inputs_embeds)
+            self.ready_lm_head.set_inputs(self.dynamic_hidden_states)
+            self.dynamic_tensors_has_init = True
+
+        self.ready_model.set_inputs(
+            self.dyn_input_ids, self.dyn_position_ids, self.dyn_key_caches,
+            self.dyn_value_caches, is_prefill, self.dyn_slot_mapping,
+            self.dynamic_attention_mask, self.dyn_batch_valid_length,
+            self.dyn_q_seq_lens, self.dyn_block_tables,
+            self.dyn_intermediate_tensors, self.dyn_inputs_embeds)
+        # By setting the phase, some processes in jit compilation
+        # are skipped to achieve acceleration.
+        self.ready_model.phase = "prefill" if is_prefill else "increment"
 
     def prepare_inputs(self, input_ids, positions, intermediate_tensors,
                        inputs_embeds):
@@ -459,21 +481,22 @@ class NativeModel(MsModelBase):
                                                        intermediate_tensors,
                                                        inputs_embeds)
 
-        if self.prev_prefill != is_prefill and self.is_graph_mode:
+        if self.is_graph_mode and self.prev_prefill != is_prefill:
             self.set_model_inputs(input_ids, positions, intermediate_tensors,
                                   inputs_embeds, is_prefill)
-        self.prev_prefill = is_prefill
+            self.prev_prefill = is_prefill
 
         # for dummy_attention_metadata
-        if is_prefill and not self.set_flags:
+        if not self.set_flags and is_prefill:
             self.set_flags = True
 
         if self.run_model is None:
+            if self.model is None:
+                raise RuntimeError("model is not initialized")
             self.run_model = ms.jit(
                 function=self.model,
                 jit_level='O0') if self.is_graph_mode else self.model
-        if self.model is None:
-            raise RuntimeError("model is not initialized")
+
         model_output = self.run_model(
             input_ids=model_inputs["input_ids"],
             positions=model_inputs["position_ids"],
