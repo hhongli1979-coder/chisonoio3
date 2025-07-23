@@ -264,6 +264,9 @@ def _get_and_verify_dtype(
     if torch_dtype in _STR_DTYPE_TO_TORCH_DTYPE:
         torch_dtype = _STR_DTYPE_TO_TORCH_DTYPE[torch_dtype]
 
+    if is_310p() and torch_dtype == torch.bfloat16:
+        return torch.float16
+
     return torch_dtype
 
 
