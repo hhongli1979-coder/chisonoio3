@@ -18,10 +18,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """ Linear methods for quantized linear layers. """
-
 from abc import abstractmethod
 from typing import Optional, Union
 
+import mindspore as ms
 from mindspore import Parameter, Tensor, mint, nn, ops
 from mindspore._c_expression.typing import Type as MSDtype
 from vllm.config import get_current_vllm_config
@@ -349,7 +349,16 @@ class MergedColumnParallelLinear(ColumnParallelLinear):
             loaded_weight = loaded_weight.narrow(output_dim, start_idx,
                                                  shard_size).contiguous()
             assert param_data.shape == loaded_weight.shape
-            param[shard_offset:shard_offset + shard_size, :] = loaded_weight
+            if len(loaded_weight.shape) == 2:
+                param[shard_offset:shard_offset +
+                      shard_size, :] = loaded_weight
+            else:
+                param[shard_offset:shard_offset + shard_size] = loaded_weight
+        else:
+            assert param.shape == loaded_weight.shape
+            if loaded_weight.dtype == ms.float32 and param.dtype == ms.float16:
+                loaded_weight = loaded_weight.astype(ms.float16)
+            param.set_data(loaded_weight.contiguous())
 
 
 class QKVParallelLinear(ColumnParallelLinear):
@@ -435,6 +444,11 @@ class QKVParallelLinear(ColumnParallelLinear):
                       loaded_weight: Tensor,
                       loaded_shard_id: Optional[str] = None):
         output_dim = getattr(param, "output_dim", None)
+        if output_dim is None:
+            if loaded_weight.dtype == ms.float32 and param.dtype == ms.float16:
+                loaded_weight = loaded_weight.astype(ms.float16)
+            param.set_data(loaded_weight.contiguous())
+            return
         tp_rank = get_tensor_model_parallel_rank()
         assert loaded_shard_id in ["q", "k", "v"]
         # If output dim is defined, use the default loading process.
@@ -461,11 +475,10 @@ class QKVParallelLinear(ColumnParallelLinear):
         loaded_weight = loaded_weight.narrow(output_dim, start_idx,
                                              shard_size).contiguous()
         assert param_data.shape == loaded_weight.shape
-        if param.name.endswith("weight"):
-            self.weight[shard_offset:shard_offset +
-                        shard_size, :] = loaded_weight
-        if param.name.endswith("bias"):
-            self.bias[shard_offset:shard_offset + shard_size] = loaded_weight
+        if len(loaded_weight.shape) == 2:
+            param[shard_offset:shard_offset + shard_size, :] = loaded_weight
+        else:
+            param[shard_offset:shard_offset + shard_size] = loaded_weight
 
 
 class RowParallelLinear(LinearBase):
