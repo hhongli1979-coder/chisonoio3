@@ -254,31 +254,31 @@ class FusedExperts(nn.Cell):
         topk_weights = topk_weights.astype(hidden_states.dtype)
         topk_ids = topk_ids.astype(ms.int32)
 
-        # topk_mask = topk_ids < self.expert_start_index
-        # local_topk_ids = topk_ids - self.expert_start_index
-        # local_topk_ids = local_topk_ids.astype(ms.int32)
-        # # trick: if tp + ep moe, means ep_size > 1, and expert will be
-        # # distributed across ep_size, so max(local_topk_ids) < self.experts_num - 1.
-        # # It will allow ffn not compute the expert output which are not assigned to this ep rank.
-        # local_topk_ids = ops.masked_fill(local_topk_ids, topk_mask, self.experts_num - 1)
-
-        # weight_mask = local_topk_ids >= self.local_expert_num
-        # topk_weights = ops.masked_fill(topk_weights, weight_mask, 0)
-
-        local_topk_ids = (topk_ids - self.expert_start_index).astype(ms.int32)
+        topk_mask = topk_ids < self.expert_start_index
+        local_topk_ids = topk_ids - self.expert_start_index
+        local_topk_ids = local_topk_ids.astype(ms.int32)
         # trick: if tp + ep moe, means ep_size > 1, and expert will be
         # distributed across ep_size, so max(local_topk_ids) < self.experts_num - 1.
         # It will allow ffn not compute the expert output which are not assigned to this ep rank.
-        local_topk_ids = mint.where(
-            topk_ids < self.expert_start_index,
-            self.final_expert_index,
-            local_topk_ids,
-        )
-        topk_weights = mint.where(
-            local_topk_ids >= self.local_expert_num,
-            ops.zeros_like(topk_weights),
-            topk_weights,
-        )
+        local_topk_ids = ops.masked_fill(local_topk_ids, topk_mask, self.experts_num - 1)
+
+        weight_mask = local_topk_ids >= self.local_expert_num
+        topk_weights = ops.masked_fill(topk_weights, weight_mask, 0)
+
+        # local_topk_ids = (topk_ids - self.expert_start_index).astype(ms.int32)
+        # # trick: if tp + ep moe, means ep_size > 1, and expert will be
+        # # distributed across ep_size, so max(local_topk_ids) < self.experts_num - 1.
+        # # It will allow ffn not compute the expert output which are not assigned to this ep rank.
+        # local_topk_ids = mint.where(
+        #     topk_ids < self.expert_start_index,
+        #     self.final_expert_index,
+        #     local_topk_ids,
+        # )
+        # topk_weights = mint.where(
+        #     local_topk_ids >= self.local_expert_num,
+        #     ops.zeros_like(topk_weights),
+        #     topk_weights,
+        # )
 
         sorted_input_tensor, unsort_map, group_list, _ = \
             self.moe_init_routing_op(
@@ -291,7 +291,8 @@ class FusedExperts(nn.Cell):
                 expert_tokens_count_or_cumsum_flag=2,
                 expert_tokens_before_capacity_flag=True)
 
-        group_list = group_list[:self.local_expert_num]
+        # group_list = group_list[:self.local_expert_num]
+        group_list = mint.split(group_list, self.local_expert_num)[0]
         group_list = group_list.astype(ms.int64)
         expert_output = self._ffn(sorted_input_tensor, w1, w2, group_list, activation)
         moe_output = self.moe_token_unpermute(permuted_tokens=expert_output,

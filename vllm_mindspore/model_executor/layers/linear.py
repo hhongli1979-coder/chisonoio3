@@ -232,7 +232,6 @@ class ReplicatedLinear(LinearBase):
         self, x: Tensor
     ) -> Union[Tensor, tuple[Tensor, Optional[Parameter]]]:
         bias = self.bias if not self.skip_bias_add else None
-        assert self.quant_method is not None
         output = self.quant_method.apply(self, x, bias)
         output_bias = self.bias if self.skip_bias_add else None
         if not self.return_bias:
