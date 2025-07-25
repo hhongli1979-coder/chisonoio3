@@ -291,8 +291,8 @@ class FusedExperts(nn.Cell):
                 expert_tokens_count_or_cumsum_flag=2,
                 expert_tokens_before_capacity_flag=True)
 
-        # group_list = group_list[:self.local_expert_num]
-        group_list = mint.split(group_list, self.local_expert_num)[0]
+        group_list = group_list[:self.local_expert_num]
+        # group_list = mint.split(group_list, self.local_expert_num)[0]
         group_list = group_list.astype(ms.int64)
         expert_output = self._ffn(sorted_input_tensor, w1, w2, group_list, activation)
         moe_output = self.moe_token_unpermute(permuted_tokens=expert_output,

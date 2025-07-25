@@ -120,7 +120,7 @@ class Qwen3MoeSparseMoeBlock(nn.Cell):
                                 top_k=config.num_experts_per_tok,
                                 hidden_size=config.hidden_size,
                                 intermediate_size=config.moe_intermediate_size,
-                                reduce_results=True,
+                                reduce_results=False,
                                 renormalize=config.norm_topk_prob,
                                 quant_config=quant_config,
                                 prefix=f"{prefix}.experts")
@@ -146,6 +146,9 @@ class Qwen3MoeSparseMoeBlock(nn.Cell):
                                            dp_unpad_index=dp_unpad_index,
                                            dp_pad_index_with_offset=dp_pad_index_with_offset,
                                            dp_unpad_index_total_with_offset=dp_unpad_index_total_with_offset)
+        if self.tp_size > 1:
+            final_hidden_states = self.experts.maybe_all_reduce_tensor_model_parallel(
+                final_hidden_states)
 
         return final_hidden_states.view(orig_shape)
 

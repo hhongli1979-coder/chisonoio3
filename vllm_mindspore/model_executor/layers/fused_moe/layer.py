@@ -566,7 +566,6 @@ class FusedMoE(nn.Cell):
             self.all_reduce_from_dp_group = ops.AllReduce(group=self.dp_group)
             self.reduce_scatter_from_ep_group = ops.ReduceScatter(group=self.ep_group)
             self.reduce_scatter_from_dp_group = ops.ReduceScatter(group=self.dp_group)
-            self.all_reduce_from_ep_group = ops.AllReduce(group=self.ep_group)
 
     @property
     def tp_size(self):
@@ -913,9 +912,7 @@ class FusedMoE(nn.Cell):
             if self.reduce_results:
                 final_hidden_states = mint.repeat_interleave(final_hidden_states, self.tp_world_size, dim=0)
                 final_hidden_states = final_hidden_states.reshape(-1, final_hidden_states.shape[-1])
-                # final_hidden_states = self.reduce_scatter_from_ep_group(final_hidden_states)
-                final_hidden_states = self.all_reduce_from_ep_group(final_hidden_states)
-                final_hidden_states = mint.split(final_hidden_states, self.tp_world_size, 0)[0]
+                final_hidden_states = self.reduce_scatter_from_ep_group(final_hidden_states)
                 final_hidden_states = mint.index_select(final_hidden_states, 0, dp_unpad_index)
             else:
                 final_hidden_states = final_hidden_states.reshape(-1, final_hidden_states.shape[-1])
