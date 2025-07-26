@@ -32,11 +32,12 @@ from vllm.v1.kv_cache_interface import (FullAttentionSpec, KVCacheSpec,
 from vllm.v1.outputs import ModelRunnerOutput
 from vllm.v1.spec_decode.metadata import SpecDecodeMetadata
 from vllm.v1.worker.gpu_input_batch import CachedRequestState
+from vllm.config import get_layers_from_vllm_config
 
 from vllm_mindspore.model_executor.layers.rotary_embedding import (
     InferMRotaryEmbedding as MRotaryEmbedding)
 from vllm_mindspore.utils import get_dtype_size, get_valid_dtype
-from vllm_mindspore.config import get_layers_from_vllm_config
+# from vllm_mindspore.config import get_layers_from_vllm_config
 from vllm_mindspore.model_executor.models.model_base import AttentionWrapper
 
 logger = init_logger(__name__)

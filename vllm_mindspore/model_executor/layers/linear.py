@@ -426,6 +426,7 @@ class MergedColumnParallelLinear(ColumnParallelLinear):
             assert loaded_shard_id < len(self.output_sizes)
             shard_offset = sum(self.output_sizes[:loaded_shard_id]) // tp_size
             shard_size = self.output_sizes[loaded_shard_id] // tp_size
+
         start_idx = tp_rank * shard_size
         loaded_weight = split_loaded_weight(loaded_weight, output_dim,
                                             start_idx, shard_size)
@@ -532,7 +533,6 @@ class QKVParallelLinear(ColumnParallelLinear):
             shard_id = tp_rank
         else:
             shard_id = tp_rank // self.num_kv_head_replicas
-
         start_idx = shard_id * shard_size
         loaded_weight = split_loaded_weight(loaded_weight, output_dim,
                                             start_idx, shard_size)

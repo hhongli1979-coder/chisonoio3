@@ -386,13 +386,13 @@ def stateless_destroy_socket_process_group(
         logger.info("Socket process group for rank %d destroyed.",
                     dp_group.rank)
 
-T = TypeVar("T")
+# T = TypeVar("T")
 
-def get_layers_from_vllm_config(vllm_config: VllmConfig,
-                                layer_type: type[T]) -> dict[str, T]:
-    return {
-        layer_name: layer
-        for layer_name, layer in
-        vllm_config.compilation_config.static_forward_context.items()
-        if isinstance(layer, layer_type)
-    }
+# def get_layers_from_vllm_config(vllm_config: VllmConfig,
+#                                 layer_type: type[T]) -> dict[str, T]:
+#     return {
+#         layer_name: layer
+#         for layer_name, layer in
+#         vllm_config.compilation_config.static_forward_context.items()
+#         if isinstance(layer, layer_type)
+#     }
