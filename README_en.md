@@ -3,11 +3,11 @@ vLLM MindSpore
 </h1>
 
 <p align="center">
-| <a href="https://www.mindspore.cn/en/"><b>About MindSpore</b></a> | <a href="https://www.mindspore.cn/community/SIG"><b>vLLM MindSpore SIG</b></a> | <a href="https://gitee.com/mindspore/vllm-mindspore/issues"><b>Issue Feedback</b></a> |
+| <a href="https://www.mindspore.cn/vllm_mindspore/docs/en/master/index.html"><b>vLLM MindSpore Document </b></a> | <a href="https://www.mindspore.cn/community/SIG"><b>vLLM MindSpore SIG</b></a> | <a href="https://www.mindspore.cn/en/"><b>About MindSpore</b></a> | <a href="https://gitee.com/mindspore/vllm-mindspore/issues"><b>Issue Feedback</b></a> |
 </p>
 
 <p align="center">
-<a href="README_en.md"><b>English</b></a> | <a href="README.md"><b>中文</b></a>
+| <a href="README_en.md"><b>English</b></a> | <a href="README.md"><b>中文</b></a> |
 </p>
 
 ---
@@ -51,19 +51,19 @@ vLLM MindSpore uses the plugin mechanism recommended by the vLLM community to re
   - MindSpore
   - vLLM
 
-Note: Please refer to [Version Compatibility](https://gitee.com/mindspore/docs/blob/master/docs/vllm_mindspore/docs/source_en/getting_started/installation/installation.md) for more details about version compatibility information.
+Note: Please refer to [Version Compatibility](https://www.mindspore.cn/vllm_mindspore/docs/en/master/getting_started/installation/installation.html) for more details about version compatibility information.
 
 # Getting Started
 
-Please refer to [Quick Start](https://gitee.com/mindspore/docs/blob/master/docs/vllm_mindspore/docs/source_en/getting_started/quick_start/quick_start.md) and [Installation](https://gitee.com/mindspore/docs/blob/master/docs/vllm_mindspore/docs/source_en/getting_started/installation/installation.md) for more details.
+Please refer to [Quick Start](https://www.mindspore.cn/vllm_mindspore/docs/en/master/getting_started/quick_start/quick_start.html) and [Installation](https://www.mindspore.cn/vllm_mindspore/docs/en/master/getting_started/installation/installation.html) for more details.
 
 # Contributing
 
-Please read [CONTRIBUTING](https://gitee.com/mindspore/docs/blob/master/docs/vllm_mindspore/docs/source_en/developer_guide/contributing.md) for details on setting up development environments, testing functions, and submitting PR.
+Please read [CONTRIBUTING](https://www.mindspore.cn/vllm_mindspore/docs/en/master/developer_guide/contributing.html) for details on setting up development environments, testing functions, and submitting PR.
 
 We welcome and value any form of contribution and cooperation. Please use [Issue](https://gitee.com/mindspore/vllm-mindspore/issues) to inform us of any bugs you encounter, or to submit your feature requests, improvement suggestions, and technical solutions.
 
 # SIG
 
-- Welcome to join vLLM MindSpore SIG to participate in the co-construction of open-source projects and industrial cooperation: [https://www.mindspore.cn/community/SIG](https://www.mindspore.cn/community/SIG)
-- SIG meetings, every other Wednesday or Thursday afternoon, 16:30 - 17:30 (UTC+8,   [Convert to your timezone](https://dateful.com/convert/gmt8?t=15))
+- Welcome to join vLLM MindSpore SIG to participate in the co-construction of open-source projects and industrial cooperation. Please read the [SIG information](https://www.mindspore.cn/sig/en).
+- SIG meetings, every other Wednesday or Thursday afternoon, 16:30 - 17:30 (UTC+8,   [Convert to your timezone](https://dateful.com/convert/gmt8?t=15)).
