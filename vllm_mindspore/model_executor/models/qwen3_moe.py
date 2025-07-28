@@ -619,7 +619,7 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
                    inputs_embeds: Tensor = None,
                    **kwargs):
         if self.dp_pad_input:
-            token_num_total = np.zeros((self.dp_world_size,), dtype=ms.int32)
+            token_num_total = np.zeros((self.dp_world_size,), dtype=np.int32)
             token_num_total[self.dp_rank] = input_ids.shape[0]
             token_num_total = ms.from_numpy(token_num_total)
             handle = mint.distributed.all_reduce(token_num_total,
