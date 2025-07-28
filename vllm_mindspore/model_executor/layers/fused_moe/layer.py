@@ -380,11 +380,12 @@ def determine_expert_map(
     # Create an expert map for the local experts
     if ep_rank < (ep_size - 1):
         # Each non-last rank gets local_num_experts experts.
-        expert_map[ep_rank * local_num_experts : (ep_rank + 1) * local_num_experts] = \
+        expert_map[ep_rank * local_num_experts:
+                   (ep_rank + 1) * local_num_experts] = \
             np.arange(0, local_num_experts, dtype=np.int32)
     else:
         # All remaining experts are assigned to the last rank.
-        local_num_experts = global_num_experts - ep_rank * local_num_experts
+        local_num_experts = (global_num_experts - ep_rank * local_num_experts)
         expert_map[-local_num_experts:] = np.arange(0, local_num_experts, dtype=np.int32)
     return (local_num_experts, expert_map)
 
@@ -468,6 +469,12 @@ class FusedMoE(nn.Cell):
         else:
             self.local_num_experts, self.expert_map = (self.global_num_experts,
                                                        None)
+        if self.ep_rank < (self.ep_size - 1):
+            self.expert_start_index = self.ep_rank * self.local_num_experts
+            self.expert_end_index = (self.ep_rank + 1) * self.local_num_experts
+        else:
+            self.expert_start_index = self.ep_rank * self.local_num_experts
+            self.expert_end_index = self.global_num_experts
 
         self.top_k = top_k
 

@@ -23,6 +23,7 @@ from abc import abstractmethod
 from typing import Optional, Union
 
 import mindspore as ms
+import numpy as np
 from mindspore import Parameter, Tensor, mint, nn, ops
 from mindspore._c_expression.typing import Type as MSDtype
 from vllm.config import get_current_vllm_config
@@ -38,8 +39,6 @@ from vllm_mindspore.model_executor.layers.quantization.base_config import (
 from vllm_mindspore.model_executor.model_loader.weight_utils import (
     split_loaded_weight)
 from vllm_mindspore.model_executor.utils import set_weight_attrs
-from vllm_mindspore.model_executor.model_loader.weight_utils import (
-    split_loaded_weight)
 
 WEIGHT_LOADER_V2_SUPPORTED = [
     "CompressedTensorsLinearMethod", "AWQMarlinLinearMethod",
@@ -185,11 +184,14 @@ class ReplicatedLinear(LinearBase):
         output_size: int,
         bias: bool = True,
         skip_bias_add: bool = False,
-        params_dtype = None,
+        params_dtype=None,
         quant_config: Optional[QuantizationConfig] = None,
         prefix: str = "",
         *,
         return_bias: bool = True,
+        use_for_tp_ep_gating: bool = False,
+        expert_start_index=None,
+        expert_end_index=None,
     ):
         super().__init__(input_size,
                          output_size,
@@ -218,6 +220,10 @@ class ReplicatedLinear(LinearBase):
         else:
             self.bias = None
 
+        self.use_for_tp_ep_gating = use_for_tp_ep_gating
+        self.expert_start_index = expert_start_index
+        self.expert_end_index = expert_end_index
+
     def weight_loader(self, param: Parameter, loaded_weight: Tensor):
         loaded_weight = loaded_weight[:]
         if len(loaded_weight.shape) == 0:
@@ -226,11 +232,20 @@ class ReplicatedLinear(LinearBase):
         assert param.shape == loaded_weight.shape, (
             f"Tried to load weights of size {loaded_weight.size()}"
             f"to a parameter of size {param.size()}")
+
+        if self.use_for_tp_ep_gating:
+            rearange_weight = [
+                loaded_weight[self.expert_start_index:self.expert_end_index],
+                loaded_weight[:self.expert_start_index],
+                loaded_weight[self.expert_end_index:]
+            ]
+            loaded_weight = np.concatenate(rearange_weight, axis=0)
+
         param.set_data(ms.from_numpy(loaded_weight))
 
     def construct(
-        self, x: Tensor
-    ) -> Union[Tensor, tuple[Tensor, Optional[Parameter]]]:
+            self,
+            x: Tensor) -> Union[Tensor, tuple[Tensor, Optional[Parameter]]]:
         bias = self.bias if not self.skip_bias_add else None
         output = self.quant_method.apply(self, x, bias)
         output_bias = self.bias if self.skip_bias_add else None

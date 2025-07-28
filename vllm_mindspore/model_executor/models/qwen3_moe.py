@@ -129,7 +129,11 @@ class Qwen3MoeSparseMoeBlock(nn.Cell):
                                      config.num_experts,
                                      bias=False,
                                      quant_config=None,
-                                     prefix=f"{prefix}.gate")
+                                     prefix=f"{prefix}.gate",
+                                     use_for_tp_ep_gating=self.experts.tp_ep,
+                                     expert_start_index=self.experts.expert_start_index,
+                                     expert_end_index = self.experts.expert_end_index,
+                                     )
 
     def construct(self, hidden_states: Tensor, dp_pad_index, dp_unpad_index,
                   dp_pad_index_with_offset, dp_unpad_index_total_with_offset) -> Tensor:

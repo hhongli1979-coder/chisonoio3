@@ -254,14 +254,15 @@ class FusedExperts(nn.Cell):
         topk_weights = topk_weights.astype(hidden_states.dtype)
         topk_ids = topk_ids.astype(ms.int32)
 
-        topk_mask = topk_ids < self.expert_start_index
-        local_topk_ids = topk_ids - self.expert_start_index
-        local_topk_ids = local_topk_ids.astype(ms.int32)
-        # trick: if tp + ep moe, means ep_size > 1, and expert will be
-        # distributed across ep_size, so max(local_topk_ids) < self.experts_num - 1.
-        # It will allow ffn not compute the expert output which are not assigned to this ep rank.
-        local_topk_ids = ops.masked_fill(local_topk_ids, topk_mask, self.experts_num - 1)
+        # topk_mask = topk_ids < self.expert_start_index
+        # local_topk_ids = topk_ids - self.expert_start_index
+        # local_topk_ids = local_topk_ids.astype(ms.int32)
+        # # trick: if tp + ep moe, means ep_size > 1, and expert will be
+        # # distributed across ep_size, so max(local_topk_ids) < self.experts_num - 1.
+        # # It will allow ffn not compute the expert output which are not assigned to this ep rank.
+        # local_topk_ids = ops.masked_fill(local_topk_ids, topk_mask, self.experts_num - 1)
 
+        local_topk_ids = topk_ids
         weight_mask = local_topk_ids >= self.local_expert_num
         topk_weights = ops.masked_fill(topk_weights, weight_mask, 0)
 
