@@ -570,6 +570,7 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
         ):
             self.dp_pad_input = True
             self.dp_group = get_dp_group().device_group._name
+            self.dp_cpu_group = get_dp_group().cpu_group._name
             self.dp_world_size = get_dp_group().world_size
             self.dp_rank = get_dp_group().rank_in_group
 
@@ -613,6 +614,13 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
                    intermediate_tensors: IntermediateTensors = None,
                    inputs_embeds: Tensor = None,
                    **kwargs):
+        if self.dp_pad_input:
+            token_num_total = np.zeros((self.dp_world_size,), dtype=ms.int32)
+            token_num_total[self.dp_rank] = input_ids.shape[0]
+            token_num_total = ms.from_numpy(token_num_total)
+            handle = mint.distributed.all_reduce(token_num_total,
+                                                 group=self.dp_cpu_group, async_op=True)
+
         model_inputs, is_prefill = self.prepare_inputs(input_ids, positions,
                                                        intermediate_tensors,
                                                        inputs_embeds)
@@ -634,16 +642,19 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
 
         if self.dp_pad_input:
             # if dp and not ep, should pad input to gather.
-            token_num_total = mint.empty((self.dp_world_size, 1), dtype=ms.int32)
-            send_tensor = ms.Tensor([[input_ids.shape[0]]], dtype=ms.int32)
-            mint.distributed.all_gather_into_tensor(token_num_total, send_tensor,
-                                                    group=self.dp_group)
-            token_num_total = token_num_total.reshape(-1)
+            # token_num_total = mint.empty((self.dp_world_size, 1), dtype=ms.int32)
+            # send_tensor = ms.Tensor([[input_ids.shape[0]]], dtype=ms.int32)
+            # mint.distributed.all_gather_into_tensor(token_num_total, send_tensor,
+            #                                         group=self.dp_group)
+            # token_num_total = token_num_total.reshape(-1)
+
             # tokens_cumulative = mint.cumsum(token_num_total, dim=0)
             # start = 0 if self.dp_rank == 0 else tokens_cumulative[self.dp_rank - 1].item()
             # end = tokens_cumulative[self.dp_rank].item()
             # end2 = tokens_cumulative[-1].item() - end
             # dp_pad_index = ms.Tensor([0, 0, start, end2], dtype=ms.int32)
+
+            handle.wait()  # Wait for all_reduce to finish
             token_num_total = token_num_total.asnumpy()
             token_num_total_cumsum = np.cumsum(token_num_total)
             max_token_num = token_num_total.max()
