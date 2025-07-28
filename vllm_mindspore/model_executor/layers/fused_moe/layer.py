@@ -608,7 +608,7 @@ class FusedMoE(nn.Cell):
 
     def _load_w13(self, param: Parameter, shard_dim: int,
                   shard_id: str, loaded_weight: Tensor, expert_id: int,
-                  tp_rank: int, load_full: bool = False):
+                  tp_rank: int):
 
         # Index the loaded weight for tp sharding.
         # gate_up_proj: "MergedColumnParallel", so tp sharding on output_dim
@@ -620,36 +620,20 @@ class FusedMoE(nn.Cell):
         loaded_weight = from_numpy(loaded_weight)
         # Narrow parameter and load.
         # w1, gate_proj: Load into first logical weight of w13.
-        if not load_full:
-            if shard_id == "w1":
-                if shard_dim == 1:
-                    param[expert_id, :, 0:shard_size] = loaded_weight
-                else:
-                    assert shard_dim == 0
-                    param[expert_id, 0:shard_size, :] = loaded_weight
-            # w3, up_proj: Load into second logical weight of w13.
+        if shard_id == "w1":
+            if shard_dim == 1:
+                param[expert_id, :, 0:shard_size] = loaded_weight
             else:
-                assert shard_id == "w3"
-                if shard_dim == 1:
-                    param[expert_id, :, shard_size:shard_size*2] = loaded_weight
-                else:
-                    assert shard_dim == 0
-                    param[expert_id, shard_size:shard_size*2, :] = loaded_weight
+                assert shard_dim == 0
+                param[expert_id, 0:shard_size, :] = loaded_weight
+        # w3, up_proj: Load into second logical weight of w13.
         else:
-            if shard_id == "w1":
-                if shard_dim == 2:
-                    param[:, :, 0:shard_size] = loaded_weight
-                else:
-                    assert shard_dim == 1
-                    param[:, 0:shard_size, :] = loaded_weight
-            # w3, up_proj: Load into second logical weight of w13.
+            assert shard_id == "w3"
+            if shard_dim == 1:
+                param[expert_id, :, shard_size:shard_size*2] = loaded_weight
             else:
-                assert shard_id == "w3"
-                if shard_dim == 2:
-                    param[:, :, shard_size:shard_size*2] = loaded_weight
-                else:
-                    assert shard_dim == 1
-                    param[:, shard_size:shard_size*2, :] = loaded_weight
+                assert shard_dim == 0
+                param[expert_id, shard_size:shard_size*2, :] = loaded_weight
 
     def _load_w2(self,
                  param: Parameter,
@@ -707,8 +691,7 @@ class FusedMoE(nn.Cell):
                                                  loaded_weight: Tensor,
                                                  tp_rank: int,
                                                  expert_id: int,
-                                                 load_full_w2: bool = False,
-                                                 load_full_w3: bool = False):
+                                                 load_full_w2: bool = False):
         """
         Load grouped weight scales for group quantization or model weights
             :param shard_dim: dimension to shard
@@ -733,8 +716,7 @@ class FusedMoE(nn.Cell):
                            loaded_weight=loaded_weight,
                            param=param,
                            expert_id=expert_id,
-                           tp_rank=tp_rank,
-                           load_full=load_full_w3)
+                           tp_rank=tp_rank)
 
     def weight_loader(self, param: Parameter,
                       loaded_weight: Tensor, weight_name: str,
@@ -761,10 +743,12 @@ class FusedMoE(nn.Cell):
         if is_transposed:
             shard_dim = int(not shard_dim)
 
-        loaded_weight = loaded_weight[:]
-        full_load = len(loaded_weight.shape) == 3
-        if full_load:
-            shard_dim += 1
+        # TODO: full_load will slow down the loading process,
+        # Support it when need it in the future.
+        # loaded_weight = loaded_weight[:]
+        # full_load = len(loaded_weight.shape) == 3
+        # if full_load:
+        #     shard_dim += 1
 
         # Case g_idx
         if "g_idx" in weight_name:
