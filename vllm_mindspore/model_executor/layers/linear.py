@@ -189,7 +189,7 @@ class ReplicatedLinear(LinearBase):
         prefix: str = "",
         *,
         return_bias: bool = True,
-        use_for_tp_ep_gating: bool = False,
+        optim_tp_ep_gating_perf: bool = False,
         expert_start_index=None,
         expert_end_index=None,
     ):
@@ -220,7 +220,7 @@ class ReplicatedLinear(LinearBase):
         else:
             self.bias = None
 
-        self.use_for_tp_ep_gating = use_for_tp_ep_gating
+        self.optim_tp_ep_gating_perf = optim_tp_ep_gating_perf
         self.expert_start_index = expert_start_index
         self.expert_end_index = expert_end_index
 
@@ -233,7 +233,11 @@ class ReplicatedLinear(LinearBase):
             f"Tried to load weights of size {loaded_weight.size()}"
             f"to a parameter of size {param.size()}")
 
-        if self.use_for_tp_ep_gating:
+        if self.optim_tp_ep_gating_perf:
+            if self.expert_start_index is None \
+              or self.expert_end_index is None:
+                raise ValueError("If setting optim_tp_ep_gating_perf, expert_start_index "
+                                 "and expert_end_index must be set too.")
             rearange_weight = [
                 loaded_weight[self.expert_start_index:self.expert_end_index],
                 loaded_weight[:self.expert_start_index],

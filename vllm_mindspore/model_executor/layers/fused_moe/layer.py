@@ -188,6 +188,8 @@ class MoEConfig:
 
     max_num_tokens: int = envs.VLLM_FUSED_MOE_CHUNK_SIZE
 
+    optim_tp_ep_gating_perf: bool = False
+
     def __post_init__(self):
         if self.dp_size > 1:
             logger.debug("Using MOEConfig::max_num_tokens=%d",
@@ -375,7 +377,7 @@ def determine_expert_map(ep_size: int, ep_rank: int, global_num_experts: int):
             np.arange(0, local_num_experts, dtype=np.int32)
     else:
         # All remaining experts are assigned to the last rank.
-        local_num_experts = (global_num_experts - ep_rank * local_num_experts)
+        local_num_experts = global_num_experts - ep_rank * local_num_experts
         expert_map[-local_num_experts:] = np.arange(0,
                                                     local_num_experts,
                                                     dtype=np.int32)
@@ -425,6 +427,8 @@ class FusedMoE(nn.Cell):
         e_score_correction_bias: Optional[Tensor] = None,
         apply_router_weight_on_input: bool = False,
         activation: str = "silu",
+        *,
+        optim_tp_ep_gating_perf: bool = False,
     ):
         super().__init__()
 
@@ -461,6 +465,27 @@ class FusedMoE(nn.Cell):
         else:
             self.local_num_experts, self.expert_map = (self.global_num_experts,
                                                        None)
+        
+        # Determine the moe parallel mode.
+        # pure_tp means using tensor parallelism only, no expert parallelism.
+        self.pure_tp = False
+        self.tp_ep = False
+        self.pure_ep = False
+
+        # self.ep_size == 1, means use tensor parallelism to compute moe.
+        if self.ep_size == 1:
+            self.pure_tp = True
+        # self.ep_size > 1, means use expert parallelism or
+        # expert parallelism mix tensor parallelism.
+        else:
+            if self.tp_size == 1:
+                self.pure_ep = True
+            else:
+                self.tp_ep = True
+
+        self.optim_tp_ep_gating_perf = \
+            optim_tp_ep_gating_perf and self.tp_ep
+
         if self.ep_rank < (self.ep_size - 1):
             self.expert_start_index = self.ep_rank * self.local_num_experts
             self.expert_end_index = (self.ep_rank + 1) * self.local_num_experts
@@ -499,6 +524,7 @@ class FusedMoE(nn.Cell):
             # TODO (bnell): this needs to be fixed for quantized types.
             in_dtype=params_dtype,
             max_num_tokens=envs.VLLM_FUSED_MOE_CHUNK_SIZE,
+            optim_tp_ep_gating_perf=self.optim_tp_ep_gating_perf,
         )
         self.moe_config = moe
         self.quant_config = quant_config
@@ -533,30 +559,13 @@ class FusedMoE(nn.Cell):
 
         self.quant_method.create_weights(layer=self, **moe_quant_params)
 
+        # Initialize some communication ops and group.
         self.dp_group = get_dp_group().device_group._name
         self.ep_group = get_ep_group().device_group._name
 
         self.tp_world_size = get_tensor_model_parallel_world_size()
 
         self.all_reduce_from_tp_group = ReduceFromModelParallelRegion()
-
-        # pure_tp means using tensor parallelism only, no expert parallelism.
-        self.pure_tp = False
-        self.tp_ep = False
-        self.pure_ep = False
-
-        # self.ep_size == 1, means use tensor parallelism to compute moe.
-        if self.ep_size == 1:
-            self.pure_tp = True
-        # self.ep_size > 1, means use expert parallelism or
-        # expert parallelism mix tensor parallelism.
-        else:
-            if self.tp_size == 1:
-                self.pure_ep = True
-                self.all_reduce_max_across_dp = ops.AllReduce(
-                    op=ReduceOp.MAX, group=self.dp_group)
-            else:
-                self.tp_ep = True
 
         if (self.pure_tp or self.tp_ep) and self.dp_size > 1:
             self.all_gather_from_dp_group = ops.AllGather(group=self.dp_group)
