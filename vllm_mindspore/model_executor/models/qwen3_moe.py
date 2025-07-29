@@ -135,7 +135,7 @@ class Qwen3MoeSparseMoeBlock(nn.Cell):
             bias=False,
             quant_config=None,
             prefix=f"{prefix}.gate",
-            use_for_tp_ep_gating=self.experts.optim_tp_ep_gating_perf,
+            optim_tp_ep_gating_perf=self.experts.optim_tp_ep_gating_perf,
             expert_start_index=self.experts.expert_start_index,
             expert_end_index=self.experts.expert_end_index,
         )
