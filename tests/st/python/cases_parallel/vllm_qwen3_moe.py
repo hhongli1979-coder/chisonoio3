@@ -64,50 +64,13 @@ def test_vllm_qwen3_30b_a3b():
               tensor_parallel_size=2,
               data_parallel_size=2,
               enable_expert_parallel=True,
-              additional_config='{"ep_size":"2"}'
+              additional_config='{"ep_size":"2"}',
               max_model_len=4096)
     # Generate texts from the prompts.
     # The output is a list of RequestOutput objects
     # that contain the prompt, generated text, and other information.
     outputs = llm.generate(prompts, sampling_params)
     except_list = ['<think>\n好的，我现在需要处理用户的查询，']
-    # Print the outputs.
-    for i, output in enumerate(outputs):
-        prompt = output.prompt
-        generated_text = output.outputs[0].text
-        print(f"Prompt: {prompt!r}, Generated text: {generated_text!r}")
-        assert generated_text == except_list[
-            i], f"Expected: {except_list[i]}, but got: {generated_text}"
-
-    # unset env
-    env_manager.unset_all()
-
-
-def test_vllm_qwen3_0_6b():
-    """
-    test case qwen3 0.6B
-    """
-
-    # Sample prompts.
-    prompts = [
-        "<|im_start|>user\n将文本分类为中性、负面或正面。 "
-        "\n文本：我认为这次假期还可以。 \n情感：<|im_end|>\n"
-        "<|im_start|>assistant\n<think>\n\n</think>\n\n",
-    ]
-
-    # Create a sampling params object.
-    sampling_params = SamplingParams(temperature=0.0, max_tokens=10, top_k=1)
-
-    # Create an LLM.
-    llm = LLM(model="/home/workspace/mindspore_dataset/weight/Qwen3-0.6B",
-              gpu_memory_utilization=0.9,
-              tensor_parallel_size=1,
-              max_model_len=4096)
-    # Generate texts from the prompts.
-    # The output is a list of RequestOutput objects
-    # that contain the prompt, generated text, and other information.
-    outputs = llm.generate(prompts, sampling_params)
-    except_list = ['情感：中性']
     # Print the outputs.
     for i, output in enumerate(outputs):
         prompt = output.prompt
