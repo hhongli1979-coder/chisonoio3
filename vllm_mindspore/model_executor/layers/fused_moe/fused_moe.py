@@ -161,6 +161,9 @@ class FusedExperts(nn.Cell):
         # tp + ep mode
         else:
             self.tp_ep = True
+            experts_num_map_np = np.array(self.experts_num_map, dtype=np.int32)
+            experts_num_map_cu_np = np.cumsum(experts_num_map_np, dtype=np.int32)
+            self.expert_start_index = 0 if self.ep_rank == 0 else int(experts_num_map_cu_np[self.ep_rank - 1])
 
     def construct(self,
                   hidden_states: Tensor,
