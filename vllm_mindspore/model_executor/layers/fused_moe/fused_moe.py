@@ -73,6 +73,8 @@ class FusedExperts(nn.Cell):
         self.local_expert_num = moe_config.num_local_experts
         self.ep_size = moe_config.moe_parallel_config.ep_size
         self.ep_rank = moe_config.moe_parallel_config.ep_rank
+        self.dp_size = moe_config.moe_parallel_config.dp_size
+        self.optim_tp_ep_gating_perf = moe_config.optim_tp_ep_gating_perf
         if self.ep_size > 1:
             experts_num_map = [(self.experts_num // self.ep_size)
                                for _ in range(self.ep_size - 1)]
@@ -260,7 +262,17 @@ class FusedExperts(nn.Cell):
         topk_weights = topk_weights.astype(hidden_states.dtype)
         topk_ids = topk_ids.astype(ms.int32)
 
-        local_topk_ids = topk_ids
+        if self.dp_size > 1 or not self.optim_tp_ep_gating_perf:
+            topk_mask = topk_ids < self.expert_start_index
+            local_topk_ids = topk_ids - self.expert_start_index
+            local_topk_ids = local_topk_ids.astype(ms.int32)
+            # trick: if tp + ep moe, means ep_size > 1, and expert will be
+            # distributed across ep_size, so max(local_topk_ids) < self.experts_num - 1.
+            # It will allow ffn not compute the expert output which are not assigned to this ep rank.
+            local_topk_ids = ops.masked_fill(local_topk_ids, topk_mask, self.experts_num - 1)
+        else:
+            local_topk_ids = topk_ids
+
         weight_mask = local_topk_ids >= self.local_expert_num
         topk_weights = ops.masked_fill(topk_weights, weight_mask, 0)
 

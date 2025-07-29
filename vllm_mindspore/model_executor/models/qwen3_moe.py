@@ -148,7 +148,8 @@ class Qwen3MoeSparseMoeBlock(nn.Cell):
                                 reduce_results=False,
                                 renormalize=config.norm_topk_prob,
                                 quant_config=quant_config,
-                                prefix=f"{prefix}.experts")
+                                prefix=f"{prefix}.experts",
+                                optim_tp_ep_gating_perf=True)
 
         self.gate = ReplicatedLinear(
             config.hidden_size,
@@ -156,7 +157,7 @@ class Qwen3MoeSparseMoeBlock(nn.Cell):
             bias=False,
             quant_config=None,
             prefix=f"{prefix}.gate",
-            use_for_tp_ep_gating=self.experts.tp_ep,
+            use_for_tp_ep_gating=self.experts.optim_tp_ep_gating_perf,
             expert_start_index=self.experts.expert_start_index,
             expert_end_index=self.experts.expert_end_index,
         )
@@ -423,7 +424,7 @@ class Qwen3MoeModel(nn.Cell):
         block_tables: Tensor,
         intermediate_tensors: Optional[IntermediateTensors] = None,
         inputs_embeds: Optional[Tensor] = None,
-        dp_pad_index=None,
+        dp_pad_index: Optional[Tensor] =None,
         dp_unpad_index: Optional[Tensor] = None,
         dp_pad_index_total_with_offset: Optional[Tensor] = None,
         dp_unpad_index_total_with_offset: Optional[Tensor] = None,
@@ -636,7 +637,7 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
     def prepare_inputs(self, input_ids, positions, intermediate_tensors,
                        inputs_embeds):
         if self.dp_pad_input:
-            token_num_total = np.zeros((self.dp_world_size, ), dtype=np.int32)
+            token_num_total = np.zeros((self.dp_world_size,), dtype=np.int32)
             token_num_total[self.dp_rank] = input_ids.shape[0]
             token_num_total = ms.from_numpy(token_num_total)
             handle = mint.distributed.all_reduce(token_num_total,
