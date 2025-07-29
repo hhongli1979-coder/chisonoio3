@@ -1,25 +1,3 @@
-#!/usr/bin/env python3
-# SPDX-License-Identifier: Apache-2.0
-
-# Adapted from
-# https://github.com/vllm-project/vllm/blob/main/vllm/model_executor/models/qwen3_moe.py
-#
-# Copyright 2025 Huawei Technologites Co., Ltd
-# Copyright 2025 The vLLM team.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-# ============================================================================
-
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 #
@@ -284,9 +262,9 @@ class Qwen3MoeAttention(nn.Cell):
         k_by_head = self.k_norm(k_by_head)
         k = k_by_head.view(k.shape)
         q, k = self.rotary_emb(positions, q, k, batch_valid_length)
-        attn_output = self.attn(q, k, v, key_cache, value_cache,
-                                slot_mapping, attn_mask, batch_valid_length,
-                                q_seq_lens, block_tables)
+        attn_output = self.attn(q, k, v, key_cache, value_cache, slot_mapping,
+                                attn_mask, batch_valid_length, q_seq_lens,
+                                block_tables)
         output, _ = self.o_proj(attn_output)
         return output
 
@@ -367,9 +345,9 @@ class Qwen3MoeDecoderLayer(nn.Cell):
             hidden_states, residual = self.input_layernorm(
                 hidden_states, residual)
         hidden_states = self.self_attn(positions, hidden_states, key_cache,
-                                       value_cache, slot_mapping,
-                                       attn_mask, batch_valid_length,
-                                       q_seq_lens, block_tables)
+                                       value_cache, slot_mapping, attn_mask,
+                                       batch_valid_length, q_seq_lens,
+                                       block_tables)
         # Fully Connected
         hidden_states, residual = self.post_attention_layernorm(
             hidden_states, residual)
@@ -424,7 +402,7 @@ class Qwen3MoeModel(nn.Cell):
         block_tables: Tensor,
         intermediate_tensors: Optional[IntermediateTensors] = None,
         inputs_embeds: Optional[Tensor] = None,
-        dp_pad_index: Optional[Tensor] =None,
+        dp_pad_index: Optional[Tensor] = None,
         dp_unpad_index: Optional[Tensor] = None,
         dp_pad_index_total_with_offset: Optional[Tensor] = None,
         dp_unpad_index_total_with_offset: Optional[Tensor] = None,
@@ -443,10 +421,9 @@ class Qwen3MoeModel(nn.Cell):
             layer = self.layers[i]
             hidden_states, residual = layer(
                 positions, hidden_states, key_caches[i - self.start_layer],
-                value_caches[i - self.start_layer], slot_mapping,
-                attn_mask, batch_valid_length, q_seq_lens, block_tables,
-                residual, dp_pad_index, dp_unpad_index,
-                dp_pad_index_total_with_offset,
+                value_caches[i - self.start_layer], slot_mapping, attn_mask,
+                batch_valid_length, q_seq_lens, block_tables, residual,
+                dp_pad_index, dp_unpad_index, dp_pad_index_total_with_offset,
                 dp_unpad_index_total_with_offset)
         if not get_pp_group().is_last_rank:
             return IntermediateTensors({
@@ -539,7 +516,9 @@ class Qwen3MoeModel(nn.Cell):
                             ".kv_scale", ".attn.kv_scale")
                         if remapped_kv_scale_name not in params_dict:
                             logger.warning_once(
-                                "Found kv scale in the checkpoint (e.g. %s), but not found the expected name in the model (e.g. %s). kv-scale is not loaded.",  # noqa: E501
+                                "Found kv scale in the checkpoint (e.g. %s), "
+                                "but not found the expected name in the model "
+                                "(e.g. %s). kv-scale is not loaded.",  # noqa: E501
                                 name,
                                 remapped_kv_scale_name,
                             )
@@ -637,7 +616,7 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
     def prepare_inputs(self, input_ids, positions, intermediate_tensors,
                        inputs_embeds):
         if self.dp_pad_input:
-            token_num_total = np.zeros((self.dp_world_size,), dtype=np.int32)
+            token_num_total = np.zeros((self.dp_world_size, ), dtype=np.int32)
             token_num_total[self.dp_rank] = input_ids.shape[0]
             token_num_total = ms.from_numpy(token_num_total)
             handle = mint.distributed.all_reduce(token_num_total,

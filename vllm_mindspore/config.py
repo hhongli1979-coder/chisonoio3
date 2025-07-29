@@ -22,7 +22,7 @@ import socket
 import threading
 import time
 from collections import Counter
-from typing import Optional, Union, TypeVar
+from typing import Optional, Union
 
 import msgspec
 import torch
@@ -386,14 +386,3 @@ def stateless_destroy_socket_process_group(
         dp_group.close()
         logger.info("Socket process group for rank %d destroyed.",
                     dp_group.rank)
-
-# T = TypeVar("T")
-
-# def get_layers_from_vllm_config(vllm_config: VllmConfig,
-#                                 layer_type: type[T]) -> dict[str, T]:
-#     return {
-#         layer_name: layer
-#         for layer_name, layer in
-#         vllm_config.compilation_config.static_forward_context.items()
-#         if isinstance(layer, layer_type)
-#     }
