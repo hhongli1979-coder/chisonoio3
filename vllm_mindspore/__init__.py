@@ -385,6 +385,11 @@ import vllm.engine.multiprocessing.engine
 
 vllm.engine.multiprocessing.engine.MQLLMEngine.cleanup = cleanup
 
+from vllm_mindspore.entrypoints.launcher import serve_http
+import vllm.entrypoints.launcher
+
+vllm.entrypoints.launcher.serve_http = serve_http
+
 from vllm.entrypoints.openai.serving_chat import OpenAIServingChat
 from vllm_mindspore.entrypoints.openai.serving_chat import chat_completion_stream_generator
 
