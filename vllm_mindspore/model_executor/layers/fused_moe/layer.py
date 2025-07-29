@@ -9,7 +9,6 @@ import mindspore as ms
 import numpy as np
 import vllm.envs as envs
 from mindspore import Parameter, Tensor, from_numpy, mint, nn, ops
-from mindspore.ops import ReduceOp
 from vllm.config import ParallelConfig, get_current_vllm_config
 from vllm.distributed import (get_dp_group, get_ep_group,
                               get_tensor_model_parallel_rank,
@@ -470,7 +469,7 @@ class FusedMoE(nn.Cell):
         else:
             self.local_num_experts, self.expert_map = (self.global_num_experts,
                                                        None)
-        
+
         # Determine the moe parallel mode.
         # pure_tp means using tensor parallelism only, no expert parallelism.
         self.pure_tp = False
