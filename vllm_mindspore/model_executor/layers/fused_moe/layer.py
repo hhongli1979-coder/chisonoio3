@@ -432,6 +432,11 @@ class FusedMoE(nn.Cell):
     ):
         super().__init__()
 
+        # TODO： to support apply_router_weight_on_input
+        if apply_router_weight_on_input:
+            raise NotImplementedError("apply_router_weight_on_input"
+                                      "is not supported yet")
+
         if params_dtype is None:
             params_dtype = get_current_vllm_config().model_config.dtype
         self.params_dtype = params_dtype
