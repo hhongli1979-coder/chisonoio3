@@ -237,6 +237,11 @@ def is_310p():
     return device in ['310p', 'ascend310p']
 
 
+def is_910b():
+    device = get_ascend_soc_version()
+    return device in ['910b', 'ascend910b']
+
+
 def check_ready():
     from mindspore import set_context
 
@@ -368,24 +373,3 @@ def ms_memory_profiling(
     result.non_torch_increase = diff_from_create.non_torch_memory
     result.profile_time = diff_profile.timestamp
     result.non_kv_cache_memory = result.non_torch_increase + result.torch_peak_increase + result.weights_memory  # noqa
-
-
-def get_ascend_soc_version():
-    """Get ascend soc version."""
-    if is_version_ge(ms.__version__, "2.2.0"):
-        from mindspore._c_expression import MSContext
-        return MSContext.get_instance().get_ascend_soc_version()
-    ascend_chip_type = os.getenv("ASCEND_CHIP_TYPE", "UNSET")
-    if ascend_chip_type not in ["910a", "910b", "UNSET"]:
-        raise EnvironmentError(f"ASCEND_CHIP_TYPE should be in ['910a', '910b'],but get {ascend_chip_type}")
-    if ascend_chip_type == "UNSET":
-        logger.info("Environment variables need to be set manually to obtain the chip type,"
-                    "which can be set as follows: \n"
-                    "For Atlas 800, run 'export ASCEND_CHIP_TYPE=910a' before the program runs.\n"
-                    "For Atlas 800T A2, run 'export ASCEND_CHIP_TYPE=910b' before the program runs.\n"
-                    "If you need to get chip information automatically, MindSpore 2.2 and above is recommended")
-    return ascend_chip_type
-
-def is_910b():
-    device = get_ascend_soc_version()
-    return device in ['910b', 'ascend910b']
