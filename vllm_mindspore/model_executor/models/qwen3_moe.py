@@ -654,10 +654,8 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
             total_pad_num = max_token_num - token_num_total
             this_pad_num = total_pad_num[self.dp_rank]
 
-            dp_unpad_index = ms.from_numpy(
-                np.arange(token_num_total[self.dp_rank]))
-            dp_pad_index = ms.from_numpy(
-                np.pad(dp_unpad_index, (0, this_pad_num)))
+            dp_unpad_index = np.arange(token_num_total[self.dp_rank])
+            dp_pad_index = np.pad(dp_unpad_index, (0, this_pad_num))
 
             dp_pad_index_total_with_offset = [
                 np.pad(
@@ -667,15 +665,22 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
                     (0, total_pad_num[rank]))
                 for rank in range(self.dp_world_size)
             ]
-            dp_pad_index_total_with_offset = ms.from_numpy(
-                np.concatenate(dp_pad_index_total_with_offset, axis=0))
+            dp_pad_index_total_with_offset = \
+                np.concatenate(dp_pad_index_total_with_offset, axis=0)
 
             dp_unpad_index_total_with_offset = [
                 np.arange(token_num_total[rank]) + rank * max_token_num
                 for rank in range(self.dp_world_size)
             ]
+            dp_unpad_index_total_with_offset = \
+                np.concatenate(dp_unpad_index_total_with_offset, axis=0)
+
+            dp_unpad_index = ms.from_numpy(dp_unpad_index.astype(np.int32))
+            dp_pad_index = ms.from_numpy(dp_pad_index.astype(np.int32))
+            dp_pad_index_total_with_offset = ms.from_numpy(
+                dp_pad_index_total_with_offset.astype(np.int32))
             dp_unpad_index_total_with_offset = ms.from_numpy(
-                np.concatenate(dp_unpad_index_total_with_offset, axis=0))
+                dp_unpad_index_total_with_offset.astype(np.int32))
         else:
             dp_unpad_index = None
             dp_pad_index = None

@@ -67,6 +67,7 @@ class FusedExperts(nn.Cell):
 
         self.pure_tp = False
         self.pure_ep = False
+        self.tp_ep = False
 
         self.experts_num = moe_config.num_experts
         self.local_expert_num = moe_config.num_local_experts
@@ -99,16 +100,11 @@ class FusedExperts(nn.Cell):
 
             if self.use_all2all_kernels:
                 # some configuration for dispatch and combine
-                self.dispatch = MoeDistributeDispatch(
-                )  # only support in 910b and 910_A3
-                self.combine = MoeDistributeCombine(
-                )  # only support in 910b and 910_A3
-                self.dispatch_tp_world_size = 0 if is_910b(
-                ) else 1  # 910b:0, 910_A3:1
-                self.dispatch_shared_expert_num = 0 if is_910b(
-                ) else 1  # 910b:0, 910_A3:1
-                self.max_bs = 256 if is_910b(
-                ) else 512  # max b*s in single npu
+                self.dispatch = MoeDistributeDispatch()
+                self.combine = MoeDistributeCombine()
+                self.dispatch_tp_world_size = 0 if is_910b() else 1
+                self.dispatch_shared_expert_num = 0 if is_910b() else 1
+                self.max_bs = 256 if is_910b() else 512
                 self.max_bs *= self.ep_size
 
             else:
@@ -162,15 +158,7 @@ class FusedExperts(nn.Cell):
             self.pure_tp = True
         # tp + ep mode
         else:
-            experts_num_map_np = np.array(self.experts_num_map, dtype=np.int32)
-            experts_num_map_cu_np = np.cumsum(experts_num_map_np,
-                                              dtype=np.int32)
-            self.expert_start_index = 0 if self.ep_rank == 0 else int(
-                experts_num_map_cu_np[self.ep_rank - 1])
-            self.expert_end_index = int(experts_num_map_cu_np[self.ep_rank])
-            self.final_expert_index = ms.Tensor(self.experts_num - 1).astype(
-                ms.int32)
-            # raise NotImplementedError("tp + ep mode not support yet.")
+            self.tp_ep = True
 
     def construct(self,
                   hidden_states: Tensor,
@@ -288,7 +276,6 @@ class FusedExperts(nn.Cell):
                 expert_tokens_before_capacity_flag=True)
 
         group_list = group_list[:self.local_expert_num]
-        # group_list = mint.split(group_list, self.local_expert_num)[0]
         group_list = group_list.astype(ms.int64)
         expert_output = self._ffn(sorted_input_tensor, w1, w2, group_list,
                                   activation)
