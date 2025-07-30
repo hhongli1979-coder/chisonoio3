@@ -48,12 +48,12 @@ MODEL_COMMON_MAPPING = {
     'attention_dropout': ('model_config.hf_config.attention_dropout', None),
     'hidden_act': ('model_config.hf_config.hidden_act', None),
     'hidden_size': ('model_config.hf_config.hidden_size', None),
-    'intermediate_size': ('model_config.hf_config.intermediate_size', None),
+    #'intermediate_size': ('model_config.hf_config.intermediate_size', None),
     'max_position_embeddings':
     ('model_config.hf_config.max_position_embeddings', None),
     'num_attention_heads':
     ('model_config.hf_config.num_attention_heads', None),
-    'rms_norm_eps': ('model_config.hf_config.rms_norm_eps', None),
+    #'rms_norm_eps': ('model_config.hf_config.rms_norm_eps', None),
     'num_hidden_layers': ('model_config.hf_config.num_hidden_layers', None),
     'num_layers': ('model_config.hf_config.num_layers', None),
     'num_key_value_heads':
@@ -78,6 +78,9 @@ MODEL_COMMON_MAPPING = {
     'router_aux_loss_coef': ('model_config.hf_config.router_aux_loss_coef',
                              None),
     'mlp_only_layers': ('model_config.hf_config.mlp_only_layers', None),
+    'n_layer': ('model_config.hf_config.n_layer', None),
+    'n_head': ('model_config.hf_config.n_head', None),
+    'ffn_hidden_size': ('model_config.hf_config.ffn_hidden_size', None),
 }
 
 # model default config
@@ -90,7 +93,13 @@ MODEL_RELATED_MAPPING = {
         'layernorm_compute_dtype': 'bfloat16',
         'rotary_dtype': 'bfloat16',
         'router_dense_type': 'bfloat16',
-    }
+    },
+    'telechat': {
+        'params_dtype': 'float16',  # need an input
+        'layernorm_compute_dtype': 'float32',
+        'rotary_dtype': 'float16',
+        'compute_dtype': 'float16',
+    },
     # Add anther model type...
 }
 
