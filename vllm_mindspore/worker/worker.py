@@ -159,6 +159,9 @@ def wrapper_worker_bind_cpu(fun):
         # Bind CPU with wrapper when workers are initializing.
         # Support 910B, 910C and 310P.
         local_rank = kwargs.get("local_rank")
+        parallel_config = kwargs.get("vllm_config").parallel_config
+        local_rank = (parallel_config.data_parallel_rank_local *
+                      parallel_config.world_size + local_rank)
         bind_cpu(local_rank)
         fun(*arg, **kwargs)
 
