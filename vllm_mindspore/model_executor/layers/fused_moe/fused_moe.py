@@ -113,7 +113,8 @@ class FusedExperts(nn.Cell):
             self.broadcast_to_tensor_parallel_region = ops.Broadcast(
                 0, group=self.tp_group)
 
-            self.use_all2all_kernels = moe_config.use_all2all_kernels
+            self.use_all2all_kernels = \
+                moe_config.moe_parallel_config.use_all2all_kernels
 
             if self.use_all2all_kernels:
                 # some configuration for dispatch and combine
