@@ -64,13 +64,13 @@ def test_vllm_qwen3_30b_a3b():
               tensor_parallel_size=2,
               data_parallel_size=2,
               enable_expert_parallel=True,
-              additional_config='{"ep_size":"2"}',
+              additional_config={"ep_size":"2"},
               max_model_len=4096)
     # Generate texts from the prompts.
     # The output is a list of RequestOutput objects
     # that contain the prompt, generated text, and other information.
     outputs = llm.generate(prompts, sampling_params)
-    except_list = ['<think>\n好的，我现在需要处理用户的查询，']
+    except_list = ['<think>\n好的，我现在需要处理这个文本分类']
     # Print the outputs.
     for i, output in enumerate(outputs):
         prompt = output.prompt
