@@ -42,6 +42,7 @@ from vllm.model_executor.layers.quantization import QuantizationConfig
 from vllm.model_executor.models.interfaces import SupportsPP
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.sequence import IntermediateTensors
+from vllm.forward_context import get_forward_context
 
 from vllm_mindspore.attention import Attention
 from vllm_mindspore.model_executor.layers.activation import SiluAndMul
@@ -503,28 +504,9 @@ class Qwen3MoeModel(nn.Cell):
                                   expert_id=expert_id)
                     break
                 else:
-                    # Skip loading extra bias for GPTQ models.
-                    if ((name.endswith(".bias") or name.endswith("_bias"))
-                            and name not in params_dict):
-                        continue
                     # Skip layers on other devices.
                     if is_pp_missing_parameter(name, self):
                         continue
-                    # Remapping the name of FP8 kv-scale.
-                    if name.endswith("kv_scale"):
-                        remapped_kv_scale_name = name.replace(
-                            ".kv_scale", ".attn.kv_scale")
-                        if remapped_kv_scale_name not in params_dict:
-                            logger.warning_once(
-                                "Found kv scale in the checkpoint (e.g. %s), "
-                                "but not found the expected name in the model "
-                                "(e.g. %s). kv-scale is not loaded.",  # noqa: E501
-                                name,
-                                remapped_kv_scale_name,
-                            )
-                            continue
-                        else:
-                            name = remapped_kv_scale_name
                     param = params_dict[name]
                     weight_loader = getattr(param, "weight_loader",
                                             default_weight_loader)
@@ -615,22 +597,29 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
 
     def prepare_inputs(self, input_ids, positions, intermediate_tensors,
                        inputs_embeds):
-        if self.dp_pad_input:
-            token_num_total = np.zeros((self.dp_world_size, ), dtype=np.int32)
-            token_num_total[self.dp_rank] = input_ids.shape[0]
-            token_num_total = ms.from_numpy(token_num_total)
-            handle = mint.distributed.all_reduce(token_num_total,
-                                                 group=self.dp_cpu_group,
-                                                 async_op=True)
+        # if self.dp_pad_input:
+        #     token_num_total = np.zeros((self.dp_world_size, ), dtype=np.int32)
+        #     token_num_total[self.dp_rank] = input_ids.shape[0]
+        #     token_num_total = ms.from_numpy(token_num_total)
+        #     handle = mint.distributed.all_reduce(token_num_total,
+        #                                          group=self.dp_cpu_group,
+        #                                          async_op=True)
 
         new_model_inputs, is_prefill = super().prepare_inputs(
             input_ids, positions, intermediate_tensors, inputs_embeds)
 
         if self.dp_pad_input:
-            handle.wait()  # Wait for all_reduce to finish
-            token_num_total = token_num_total.asnumpy()
-            token_num_total_cumsum = np.cumsum(token_num_total)
-            max_token_num = token_num_total.max()
+            # handle.wait()  # Wait for all_reduce to finish
+            dp_meta = get_forward_context().dp_metadata
+            token_num_total_cumsum = dp_meta.cu_tokens_across_dp_cpu
+            max_token_num = dp_meta.max_tokens_across_dp_cpu
+            token_num_total_cumsum = token_num_total_cumsum.numpy()
+            max_token_num = max_token_num.numpy()
+
+            token_num_total = np.diff(token_num_total_cumsum, prepend=0)
+            # token_num_total = token_num_total.asnumpy()
+            # token_num_total_cumsum = np.cumsum(token_num_total)
+            # max_token_num = token_num_total.max()
             total_pad_num = max_token_num - token_num_total
             this_pad_num = total_pad_num[self.dp_rank]
 
