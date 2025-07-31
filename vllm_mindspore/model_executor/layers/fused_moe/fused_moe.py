@@ -239,9 +239,7 @@ class FusedExperts(nn.Cell):
         # gate_hidden_out = self._group_matmul(hidden_state,
         #                                      mint.transpose(w1, -1, -2),
         #                                      group_list)
-        gate_hidden_out = self._group_matmul(hidden_state,
-                                             w1,
-                                             group_list)        
+        gate_hidden_out = self._group_matmul(hidden_state, w1, group_list)
         gate, hidden = mint.split(gate_hidden_out,
                                   (w1.shape[2] // 2, w1.shape[2] // 2), -1)
         gate = self._gate_activation(gate, activation)
