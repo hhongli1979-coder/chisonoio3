@@ -62,9 +62,6 @@ def test_vllm_qwen3_30b_a3b():
     llm = LLM(model="/home/workspace/mindspore_dataset/weight/Qwen3-30B-A3B",
               gpu_memory_utilization=0.9,
               tensor_parallel_size=2,
-              data_parallel_size=2,
-              enable_expert_parallel=True,
-              additional_config={"ep_size": "2"},
               max_model_len=4096)
     # Generate texts from the prompts.
     # The output is a list of RequestOutput objects
