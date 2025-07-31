@@ -280,21 +280,23 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase, nn.Cell):
                        params_dtype, **extra_weight_attrs):
         # Fused gate_up_proj (column parallel)
         w13_weight = Parameter(mint.empty(num_experts,
-                                          2 * intermediate_size_per_partition,
                                           hidden_size,
+                                          2 * intermediate_size_per_partition,
                                           dtype=params_dtype),
                                requires_grad=False)
         layer.insert_param_to_cell("w13_weight", w13_weight)
         set_weight_attrs(w13_weight, extra_weight_attrs)
+        set_weight_attrs(w13_weight, {"is_transpose":True})
 
         # down_proj (row parallel)
         w2_weight = Parameter(mint.empty(num_experts,
-                                         hidden_size,
                                          intermediate_size_per_partition,
+                                         hidden_size,
                                          dtype=params_dtype),
                               requires_grad=False)
         layer.insert_param_to_cell("w2_weight", w2_weight)
         set_weight_attrs(w2_weight, extra_weight_attrs)
+        set_weight_attrs(w2_weight, {"is_transpose":True})
 
     def apply(
         self,
@@ -627,30 +629,38 @@ class FusedMoE(nn.Cell):
 
     def _load_w13(self, param: Parameter, shard_dim: int, shard_id: str,
                   loaded_weight: Tensor, expert_id: int, tp_rank: int):
+        is_param_transpose = param.is_transpose \
+            if hasattr(param, "is_transpose") else False
 
         # Index the loaded weight for tp sharding.
         # gate_up_proj: "MergedColumnParallel", so tp sharding on output_dim
-        shard_size = param.shape[shard_dim + 1] // 2
+        if is_param_transpose:
+            shard_size = param.shape[-1] // 2
+        else:
+            shard_size = param.shape[-2] // 2
         # loaded_weight = loaded_weight.narrow(shard_dim, shard_size * tp_rank,
         #                                      shard_size)
         loaded_weight = split_loaded_weight(loaded_weight, shard_dim,
                                             shard_size * tp_rank, shard_size)
-        loaded_weight = from_numpy(loaded_weight)
+        
+        if is_param_transpose:
+            loaded_weight = from_numpy(loaded_weight.swapaxes(-1, -2))
+        else:
+            loaded_weight = from_numpy(loaded_weight)
+
         # Narrow parameter and load.
         # w1, gate_proj: Load into first logical weight of w13.
         if shard_id == "w1":
-            if shard_dim == 1:
+            if is_param_transpose:
                 param[expert_id, :, 0:shard_size] = loaded_weight
             else:
-                assert shard_dim == 0
                 param[expert_id, 0:shard_size, :] = loaded_weight
         # w3, up_proj: Load into second logical weight of w13.
         else:
             assert shard_id == "w3"
-            if shard_dim == 1:
+            if is_param_transpose:
                 param[expert_id, :, shard_size:shard_size * 2] = loaded_weight
             else:
-                assert shard_dim == 0
                 param[expert_id, shard_size:shard_size * 2, :] = loaded_weight
 
     def _load_w2(self,
@@ -660,23 +670,43 @@ class FusedMoE(nn.Cell):
                  tp_rank: int,
                  expert_id: int,
                  load_full: bool = False):
+        is_param_transpose = param.is_transpose \
+            if hasattr(param, "is_transpose") else False
 
         # Index the loaded weight for tp sharding.
         # down_proj: "RowParallel" so tp sharding on input_dim
         # Narrow parameter and load.
         if not load_full:
-            shard_size = param.shape[shard_dim + 1]
+            if is_param_transpose:
+                shard_size = param.shape[-2]
+            else:
+                shard_size = param.shape[-1]
             loaded_weight = split_loaded_weight(loaded_weight, shard_dim,
                                                 shard_size * tp_rank,
                                                 shard_size)
-            param[expert_id] = from_numpy(loaded_weight)
+            
+            if is_param_transpose:
+                loaded_weight = from_numpy(loaded_weight.swapaxes(-1, -2))
+            else:
+                loaded_weight = from_numpy(loaded_weight)
+            param[expert_id] = loaded_weight
         # w2, down_proj: Load into only logical weight of w2.
         else:
-            param.set_data(from_numpy(loaded_weight))
+            if is_param_transpose:
+                loaded_weight = from_numpy(loaded_weight.swapaxes(-1, -2))
+            else:
+                loaded_weight = from_numpy(loaded_weight)
+            param.set_data(loaded_weight)
 
     def _load_single_value(self, param: Parameter, loaded_weight: Tensor,
                            expert_id: int):
+        is_param_transpose = param.is_transpose \
+            if hasattr(param, "is_transpose") else False
         loaded_weight = loaded_weight[:]
+        if is_param_transpose:
+            loaded_weight = from_numpy(loaded_weight.swapaxes(-1, -2))
+        else:
+            loaded_weight = from_numpy(loaded_weight)
         param[expert_id] = from_numpy(loaded_weight)
 
     def _load_g_idx(self, shard_id: str, param: Parameter, shard_dim: int,
@@ -690,7 +720,13 @@ class FusedMoE(nn.Cell):
                           tp_rank=tp_rank)
         else:
             assert shard_id in ("w1", "w3")
+            is_param_transpose = param.is_transpose \
+                if hasattr(param, "is_transpose") else False
             loaded_weight = loaded_weight[:]
+            if is_param_transpose:
+                loaded_weight = from_numpy(loaded_weight.swapaxes(-1, -2))
+            else:
+                loaded_weight = from_numpy(loaded_weight)
             param[expert_id] = from_numpy(loaded_weight)
 
     def _map_global_expert_id_to_local_expert_id(self, expert_id: int) -> int:
