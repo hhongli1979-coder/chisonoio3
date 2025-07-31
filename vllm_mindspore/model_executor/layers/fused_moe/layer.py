@@ -286,7 +286,7 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase, nn.Cell):
                                requires_grad=False)
         layer.insert_param_to_cell("w13_weight", w13_weight)
         set_weight_attrs(w13_weight, extra_weight_attrs)
-        set_weight_attrs(w13_weight, {"is_transpose":True})
+        set_weight_attrs(w13_weight, {"is_transpose": True})
 
         # down_proj (row parallel)
         w2_weight = Parameter(mint.empty(num_experts,
@@ -296,7 +296,7 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase, nn.Cell):
                               requires_grad=False)
         layer.insert_param_to_cell("w2_weight", w2_weight)
         set_weight_attrs(w2_weight, extra_weight_attrs)
-        set_weight_attrs(w2_weight, {"is_transpose":True})
+        set_weight_attrs(w2_weight, {"is_transpose": True})
 
     def apply(
         self,
@@ -642,7 +642,7 @@ class FusedMoE(nn.Cell):
         #                                      shard_size)
         loaded_weight = split_loaded_weight(loaded_weight, shard_dim,
                                             shard_size * tp_rank, shard_size)
-        
+
         if is_param_transpose:
             loaded_weight = from_numpy(loaded_weight.swapaxes(-1, -2))
         else:
@@ -684,7 +684,7 @@ class FusedMoE(nn.Cell):
             loaded_weight = split_loaded_weight(loaded_weight, shard_dim,
                                                 shard_size * tp_rank,
                                                 shard_size)
-            
+
             if is_param_transpose:
                 loaded_weight = from_numpy(loaded_weight.swapaxes(-1, -2))
             else:
