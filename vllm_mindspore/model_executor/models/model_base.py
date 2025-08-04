@@ -356,8 +356,8 @@ class NativeModel(MsModelBase):
             custom_ep_size = vllm_config.additional_config.get("ep_size", 1) \
                 if vllm_config.additional_config is not None else 1
             if get_dp_group().world_size > 1 and \
-            (not self.parallel_config.enable_expert_parallel or
-                get_ep_group().world_size // custom_ep_size > 1):
+               (not self.parallel_config.enable_expert_parallel or
+                get_ep_group().world_size // int(custom_ep_size) > 1):
                 # If moe running tensor parallel under data parallel context,
                 # the inputs need to be pad for moe allgather.
                 self.moe_dp_pad = True
