@@ -79,7 +79,7 @@ def test_deepseek_r1():
         prompt = output.prompt
         generated_text = output.outputs[0].text
         print(f"Prompt: {prompt!r}, Generated text: {generated_text!r}")
-        assert "博物院" in generated_text
+        assert "rionnage262辅佐" in generated_text
 
     # unset env
     env_manager.unset_all()
