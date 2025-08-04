@@ -24,12 +24,8 @@ from mindspore.ops.auto_generate import (FusedAddTopKDiv, GroupedMatmulV4,
                                          MoeDistributeCombine,
                                          MoeDistributeDispatch,
                                          MoeInitRoutingV2, MoeTokenUnpermute)
-from vllm.distributed.parallel_state import (
-    get_ep_group, get_tensor_model_parallel_rank,
-    get_tensor_model_parallel_world_size, get_tp_group)
+from vllm.distributed.parallel_state import get_ep_group
 
-from vllm_mindspore.distributed.communication_op import (
-    ReduceFromModelParallelRegion)
 from vllm_mindspore.utils import is_910b
 
 
