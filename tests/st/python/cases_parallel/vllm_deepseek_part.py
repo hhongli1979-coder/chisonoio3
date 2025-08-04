@@ -70,8 +70,7 @@ def test_deepseek_r1():
     outputs = llm.generate(prompts, sampling_params)
     except_list = [
         'ugs611ాలు哒ాలు mahassisemaSTE的道德',
-        'ugs611ాలు哒ాలు mah战区rollerOVERlaid',  # noqa: F501
-        'municaudos foul weather保持良好的营商 physiology Tudorrespond'
+        'ugs611ాలు哒ాలు mah战区rollerOVERlaid'  # noqa: F501
     ]
     # Print the outputs.
     for i, output in enumerate(outputs):
@@ -110,8 +109,7 @@ def test_deepseek_mtp():
     outputs = llm.generate(prompts, sampling_params)
     except_list = [
         'ugs611ాలు哒ాలు mahassisemaSTE的道德',
-        'ugs611ాలు哒ాలు mah战区rollerOVERlaid',  # noqa: F501
-        'municaudos foul weather保持良好的营商 physiology Tudorrespond'
+        'ugs611ాలు哒ాలు mah战区rollerOVERlaid'  # noqa: F501
     ]
     # Print the outputs.
     for i, output in enumerate(outputs):
