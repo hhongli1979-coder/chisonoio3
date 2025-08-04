@@ -237,6 +237,11 @@ def is_310p():
     return device in ['310p', 'ascend310p']
 
 
+def is_910b():
+    device = get_ascend_soc_version()
+    return device in ['910b', 'ascend910b']
+
+
 def check_ready():
     from mindspore import set_context
 
