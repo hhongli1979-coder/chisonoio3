@@ -118,5 +118,6 @@ class SupportesMoeDpTp(Protocol):
     """
     support_moe_dp_tp = True
 
+
 def supports_moe_dp_tp(model):
     return getattr(model, "support_moe_dp_tp", False)

@@ -105,14 +105,6 @@ class FusedExperts(nn.Cell):
            moe_config.moe_parallel_config.tp_size == 1:
             self.pure_ep = True
 
-            # some configuration for tensor model parallel region
-            self.tp_rank = get_tensor_model_parallel_rank()
-            self.tp_world_size = get_tensor_model_parallel_world_size()
-            self.tp_group = get_tp_group().device_group._name
-            self.all_reduce_across_tp = ReduceFromModelParallelRegion()
-            self.broadcast_to_tensor_parallel_region = ops.Broadcast(
-                0, group=self.tp_group)
-
             self.use_all2all_kernels = \
                 moe_config.moe_parallel_config.use_all2all_kernels
 
@@ -124,51 +116,6 @@ class FusedExperts(nn.Cell):
                 self.dispatch_shared_expert_num = 0 if is_910b() else 1
                 self.max_bs = 256 if is_910b() else 512
                 self.max_bs *= self.ep_size
-
-            else:
-                # some configuration for experts
-                self.hidden_size = moe_config.hidden_dim
-
-                # some configuration for alltoall communication
-                experts_num_map_np = np.array(self.experts_num_map,
-                                              dtype=np.int64)
-                experts_num_map_cu_np = np.cumsum(experts_num_map_np,
-                                                  dtype=np.int64)
-                self.experts_num_map_cu_index = ms.Tensor(
-                    experts_num_map_cu_np - 1, dtype=ms.int64)
-
-                if self.tp_rank == 0:
-                    self.send_experts_num_map = ms.Tensor(experts_num_map,
-                                                          dtype=ms.int64)
-                else:
-                    self.send_experts_num_map = mint.zeros(self.ep_size,
-                                                           dtype=ms.int64)
-
-                recv_num_map_list = []
-                recv_list_index = []
-                for i in range(self.ep_size):
-                    if i % self.tp_world_size == 0:
-                        recv_num_map_list.append(moe_config.num_local_experts)
-                        recv_list_index.append(i)
-                    else:
-                        recv_num_map_list.append(0)
-                self.recv_experts_num_map = ms.Tensor(recv_num_map_list,
-                                                      dtype=ms.int64)
-                self.recv_list_index = ms.Tensor(recv_list_index,
-                                                 dtype=ms.int64)
-
-                self.prepend_tensor = ms.Tensor([0], dtype=ms.int64)
-
-                self.all_to_all_v_across_ep_with_block_size = ops.AlltoAllV(
-                    block_size=self.hidden_size, group=self.ep_group)
-                self.all_to_all_v_across_ep = ops.AlltoAllV(
-                    group=self.ep_group)
-                self.even_list = [1 for _ in range(self.ep_size)]
-
-                self.dummy_token = mint.zeros((1, self.hidden_size),
-                                              dtype=moe_config.in_dtype)
-
-                self.depend = ops.Depend()
 
         # pure tp mode
         elif moe_config.moe_parallel_config.ep_size == 1 and \
