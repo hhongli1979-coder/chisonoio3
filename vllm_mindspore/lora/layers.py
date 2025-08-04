@@ -24,6 +24,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional, Union, cast
 
 import mindspore as ms
+from mindspore import Parameter, ops, mint
+from mindspore.common.initializer import initializer
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -326,7 +328,7 @@ class BaseLinearLayerWithLoRA(BaseLayerWithLoRA):
                                    self.output_size, self.tp_size))
         else:
             raise NotImplementedError
-
+        '''
         self.lora_a_stacked = tuple(
             torch.zeros(
                 max_loras,
@@ -345,6 +347,13 @@ class BaseLinearLayerWithLoRA(BaseLayerWithLoRA):
                 dtype=lora_config.lora_dtype,
                 device=self.device,
             ) for _ in range(self.n_slices))
+        '''
+        self.lora_a_stacked = Parameter(
+            initializer('zeros', (self.n_slices, max_loras, 1, lora_a_out_size, self.input_size),
+                        lora_config.lora_dtype))
+        self.lora_b_stacked = Parameter(
+            initializer('zeros', (self.n_slices, max_loras, 1, lora_b_out_size, lora_config.max_lora_rank),
+                        lora_config.lora_dtype))
         if lora_config.bias_enabled:
             lora_bias_out_size = lora_b_out_size
             self.lora_bias_stacked = tuple(
@@ -407,8 +416,8 @@ class BaseLinearLayerWithLoRA(BaseLayerWithLoRA):
               x: ms.Tensor,
               bias: Optional[ms.Tensor] = None) -> ms.Tensor:
         output = self.base_layer.quant_method.apply(self.base_layer, x, bias)
-        self.punica_wrapper.add_lora_linear(output, x, self.lora_a_stacked,
-                                            self.lora_b_stacked,
+        self.punica_wrapper.add_lora_linear(output, x, self.lora_a_stacked[0],
+                                            self.lora_b_stacked[0],
                                             self.lora_bias_stacked, 1.0,
                                             self.output_slices)
         return output
@@ -551,6 +560,7 @@ class MergedColumnParallelLinearWithLoRA(ColumnParallelLinearWithLoRA):
         lora_a_output_size_per_partition = (
             lora_config.max_lora_rank if not lora_config.fully_sharded_loras
             else divide(lora_config.max_lora_rank, self.tp_size))
+        '''
         self.lora_a_stacked = tuple(
             torch.zeros(
                 max_loras,
@@ -569,6 +579,13 @@ class MergedColumnParallelLinearWithLoRA(ColumnParallelLinearWithLoRA):
                 dtype=lora_config.lora_dtype,
                 device=self.device,
             ) for output_size in self.output_slices)
+        '''
+        self.lora_a_stacked = Parameter(
+            initializer('zeros', (self.n_slices, max_loras, 1, lora_a_output_size_per_partition, self.input_size),
+                        lora_config.lora_dtype))
+        self.lora_b_stacked = Parameter(
+            initializer('zeros', (self.n_slices, max_loras, 1, self.output_slices[0], lora_config.max_lora_rank),
+                        lora_config.lora_dtype))
         if lora_config.bias_enabled:
             self.lora_bias_stacked = tuple(
                 torch.zeros(
@@ -651,6 +668,25 @@ class MergedColumnParallelLinearWithLoRA(ColumnParallelLinearWithLoRA):
     ) -> bool:
         return (type(source_layer) is MergedColumnParallelLinear
                 and len(packed_modules_list) == 2)
+
+    def apply(self,
+              x: ms.Tensor,
+              bias: Optional[ms.Tensor] = None) -> ms.Tensor:
+        output = self.base_layer.quant_method.apply(self.base_layer, x, bias)
+        output_w1, output_w3= mint.split(
+            output,
+            (self.lora_b_stacked[0].shape[2], self.lora_b_stacked[0].shape[2]),
+            -1)
+        output_w1 = self.punica_wrapper(output_w1, x, self.lora_a_stacked[0],
+                                        self.lora_b_stacked[0],
+                                        self.lora_bias_stacked, 1.0,
+                                        self.output_slices)
+        output_w3 = self.punica_wrapper(output_w3, x, self.lora_a_stacked[1],
+                                        self.lora_b_stacked[1],
+                                        self.lora_bias_stacked, 1.0,
+                                        self.output_slices)
+
+        return ops.cat((output_w1, output_w3), 1)
 
 
 class QKVParallelLinearWithLoRA(ColumnParallelLinearWithLoRA):
@@ -780,6 +816,29 @@ class MergedQKVParallelLinearWithLoRA(MergedColumnParallelLinearWithLoRA):
     ) -> bool:
         return (type(source_layer) is QKVParallelLinear
                 and len(packed_modules_list) == 3)
+
+    def apply(self,
+              x: ms.Tensor,
+              bias: Optional[ms.Tensor] = None) -> ms.Tensor:
+        output = self.base_layer.quant_method.apply(self.base_layer, x, bias)
+        output_q, output_k, output_v = mint.split(
+            output,
+            (self.q_proj_shard_size, self.kv_proj_shard_size, self.kv_proj_shard_size),
+            -1)
+        output_q = self.punica_wrapper(output_q, x, self.lora_a_stacked[0],
+                                            self.lora_b_stacked[0],
+                                            self.lora_bias_stacked, 1.0,
+                                            self.output_slices)
+        output_k = self.punica_wrapper(output_k, x, self.lora_a_stacked[1],
+                                            self.lora_b_stacked[1,:,:,:self.output_slices[1],:],
+                                            self.lora_bias_stacked, 1.0,
+                                            self.output_slices)
+        output_v = self.punica_wrapper(output_v, x, self.lora_a_stacked[2],
+                                            self.lora_b_stacked[2,:,:,:self.output_slices[2],:],
+                                            self.lora_bias_stacked, 1.0,
+                                            self.output_slices)
+
+        return ops.cat((output_q, output_k, output_v), 1)
 
 
 class RowParallelLinearWithLoRA(BaseLinearLayerWithLoRA):
