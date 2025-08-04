@@ -20,7 +20,7 @@
 """
 For punica_npu
 """
-from mindspore import mint
+from mindspore import mint, ops
 from mindspore.ops.auto_generate import grouped_matmul_v4
 
 
@@ -85,7 +85,7 @@ def bgmv_expand(inputs,
 def sgmv_shrink(
     inputs,
     lora_a_weights,
-    output_tensor,
+    group_list,
     b_seq_start_loc,
     seq_len_tensor,
     lora_indices_tensor,
@@ -94,47 +94,55 @@ def sgmv_shrink(
     token_nums,
     scaling,
 ):
-    group_list = seq_len_tensor
-    if (lora_indices_tensor.unique().shape[0] != lora_indices_tensor.shape[0]):
-        sorted_ids, sorted_counts = sort_lora_by_token_count(
-            lora_indices_tensor, seq_len_tensor)
-        group_list = sorted_counts
-    if lora_a_weights.shape[0] != group_list.shape[0]:
-        new_tensor = mint.zeros(lora_a_weights.shape[0],
-                                dtype=group_list.dtype)
-        new_tensor[:group_list.size(0)] = group_list
-        group_list = new_tensor
-    if len(lora_a_weights.shape) == 4:
-        lora_a_weights = lora_a_weights.squeeze(1)
-        lora_a_weights = mint.transpose(lora_a_weights, 1, 2)
+    # group_list = seq_len_tensor
+    # if (lora_indices_tensor.unique().shape[0] != lora_indices_tensor.shape[0]):
+    #     sorted_ids, sorted_counts = sort_lora_by_token_count(
+    #         lora_indices_tensor, seq_len_tensor)
+    #     group_list = sorted_counts
+    # if lora_a_weights.shape[0] != group_list.shape[0]:
+    #     new_tensor = mint.zeros(lora_a_weights.shape[0],
+    #                             dtype=group_list.dtype)
+    #     new_tensor[:group_list.size(0)] = group_list
+    #     group_list = new_tensor
+    # if len(lora_a_weights.shape) == 4:
+    # lora_a_weights = lora_a_weights.squeeze(1)
+    # lora_a_weights = mint.transpose(lora_a_weights, 1, 2)
+    # outputs = grouped_matmul_v4([inputs], [lora_a_weights],
+    #                             group_list=group_list,
+    #                             split_item=3,
+    #                             group_type=0,
+    #                             group_list_type=1)
+    #outputs = bgmv_shrink(inputs, lora_a_weights, 0, scaling)
+    #group_list = seq_len_tensor
+    lora_a_weights = lora_a_weights.squeeze(1)
+    lora_a_weights = mint.transpose(lora_a_weights, 1, 2)
+    #lora_a_weights = lora_a_weights[lora_indices_tensor]
     outputs = grouped_matmul_v4([inputs], [lora_a_weights],
                                 group_list=group_list,
                                 split_item=3,
                                 group_type=0,
-                                group_list_type=1)
-    outputs = outputs[0]
-    output_tensor[:, :outputs.shape[1]] = scaling * outputs[:]
-    return output_tensor
+                                group_list_type=1)[0]
+    # output_tensor[:, :outputs.shape[1]] = scaling * outputs[:]
+    return outputs * scaling
 
 
 def bgmv_shrink(inputs,
                 lora_b_weights,
-                output_tensor,
                 lora_indices_tensor,
                 scaling=1.0):
-    selected_loras = lora_b_weights[lora_indices_tensor].astype(
-        output_tensor.dtype)
-    inputs = inputs.astype(output_tensor.dtype)
-    if len(selected_loras.shape) == 4:
-        selected_loras = selected_loras.squeeze(1)
-    outputs = einsum_ms(inputs, selected_loras)
-    output_tensor[:, :outputs.shape[1]] = scaling * outputs[:]
-    return output_tensor
+    selected_loras = lora_b_weights[lora_indices_tensor]
+    inputs = inputs.astype(lora_b_weights[0].dtype)
+    # if len(selected_loras.shape) == 4:
+    selected_loras = selected_loras.squeeze(1)
+    outputs = einsum_ms(inputs, selected_loras) * scaling
+    # output_tensor[:, :outputs.shape[1]] = scaling * outputs[:]
+    return scaling * outputs
 
 
 def sgmv_expand_slice(inputs,
                       lora_b_weights,
                       output_tensor,
+                      group_list,
                       b_seq_start_loc,
                       seq_len_tensor,
                       lora_indices_tensor,
@@ -144,30 +152,41 @@ def sgmv_expand_slice(inputs,
                       slice_offset,
                       slice_size,
                       add_inputs=False):
-    group_list = seq_len_tensor
-    if (lora_indices_tensor.unique().shape[0] != lora_indices_tensor.shape[0]):
-        sorted_ids, sorted_counts = sort_lora_by_token_count(
-            lora_indices_tensor, seq_len_tensor)
-        group_list = sorted_counts
-    if lora_b_weights.shape[0] != group_list.shape[0]:
-        new_tensor = mint.zeros(lora_b_weights.shape[0],
-                                dtype=group_list.dtype)
-        new_tensor[:group_list.size(0)] = group_list
-        group_list = new_tensor
-    if len(lora_b_weights.shape) == 4:
-        lora_b_weights = lora_b_weights.squeeze(1)
-        lora_b_weights = mint.transpose(lora_b_weights, 1, 2)
-    inputs = inputs.astype(output_tensor.dtype)
+    # group_list = seq_len_tensor
+    # if (lora_indices_tensor.unique().shape[0] != lora_indices_tensor.shape[0]):
+    #     sorted_ids, sorted_counts = sort_lora_by_token_count(
+    #         lora_indices_tensor, seq_len_tensor)
+    #     group_list = sorted_counts
+    # if lora_b_weights.shape[0] != group_list.shape[0]:
+    #     new_tensor = mint.zeros(lora_b_weights.shape[0],
+    #                             dtype=group_list.dtype)
+    #     new_tensor[:group_list.size(0)] = group_list
+    #     group_list = new_tensor
+    # if len(lora_b_weights.shape) == 4:
+    #     lora_b_weights = lora_b_weights.squeeze(1)
+    #     lora_b_weights = mint.transpose(lora_b_weights, 1, 2)
+    # inputs = inputs.astype(output_tensor.dtype)
+    # outputs = grouped_matmul_v4([inputs], [lora_b_weights],
+    #                             group_list=group_list,
+    #                             split_item=3,
+    #                             group_type=0,
+    #                             group_list_type=1)
+    # outputs = outputs[0]
+    # if add_inputs:
+    #     output_tensor += outputs[:]
+    # else:
+    #     output_tensor = outputs[:]
+    #output_tensor = bgmv_expand_slice(inputs, lora_b_weights, output_tensor, 0, 0, 0)
+    #group_list = seq_len_tensor
+    lora_b_weights = lora_b_weights.squeeze(1)
+    lora_b_weights = mint.transpose(lora_b_weights, 1, 2)
+    #lora_b_weights = lora_b_weights[lora_indices_tensor]
     outputs = grouped_matmul_v4([inputs], [lora_b_weights],
                                 group_list=group_list,
                                 split_item=3,
                                 group_type=0,
-                                group_list_type=1)
-    outputs = outputs[0]
-    if add_inputs:
-        output_tensor[:, slice_offset:slice_offset + slice_size] += outputs[:]
-    else:
-        output_tensor[:, slice_offset:slice_offset + slice_size] = outputs[:]
+                                group_list_type=1)[0]
+    output_tensor = ops.add(output_tensor, outputs)
     return output_tensor
 
 
@@ -181,11 +200,12 @@ def bgmv_expand_slice(inputs,
     selected_loras = lora_b_weights[lora_indices_tensor].astype(
         output_tensor.dtype)
     inputs = inputs.astype(output_tensor.dtype)
-    if len(selected_loras.shape) == 4:
-        selected_loras = selected_loras.squeeze(1)
+    # if len(selected_loras.shape) == 4:
+    selected_loras = selected_loras.squeeze(1)
     outputs = einsum_ms(inputs, selected_loras)
-    if add_inputs:
-        output_tensor[:, slice_offset:slice_offset + slice_size] += outputs[:]
-    else:
-        output_tensor[:, slice_offset:slice_offset + slice_size] = outputs[:]
+    output_tensor = ops.add(output_tensor, outputs)
+    # if add_inputs:
+    #     output_tensor += outputs[:]
+    # else:
+    #     output_tensor = outputs[:]
     return output_tensor

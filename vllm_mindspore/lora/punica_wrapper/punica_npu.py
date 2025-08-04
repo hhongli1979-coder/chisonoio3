@@ -19,20 +19,22 @@
 
 # isort: skip_file
 """Punica wrapper for NPU."""
-from typing import Callable
+from typing import Callable, Optional
 
-from mindspore import mint
+from mindspore import mint, nn, Parameter, ops, dtype
 from mindspore.common import dtype as mstype
+from mindspore.common.initializer import initializer
 from vllm.lora.punica_wrapper.punica_base import PunicaWrapperBase
 
 from vllm_mindspore.lora.ops.torch_ops.lora_ops import (
     bgmv_expand, bgmv_expand_slice, bgmv_shrink, sgmv_expand,
-    sgmv_expand_slice, sgmv_shrink)
+    sgmv_expand_slice, sgmv_shrink, sort_lora_by_token_count)
+from vllm_mindspore.model_executor.utils import get_model_context
 
 
 # The platforms that are compatible with the PyTorch-native implementation can
 # inherit this class
-class PunicaWrapperNPU(PunicaWrapperBase):
+class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
     """
     PunicaWrapperNPU is designed to manage and provide metadata for the punica 
     kernel. The main function is to maintain the state information for 
@@ -40,32 +42,34 @@ class PunicaWrapperNPU(PunicaWrapperBase):
     """
 
     def __init__(self, max_num_batched_tokens, max_batches, device, **kwargs):
+        nn.Cell.__init__(self)
         PunicaWrapperBase.__init__(self, max_num_batched_tokens, max_batches,
                                    device)
+        self.max_loras = kwargs["max_loras"]
+        self.group_list = Parameter(initializer("ones", self.max_loras, dtype.int64), name="group_list")
+        self.lora_indices = Parameter(initializer("ones", self.max_loras, dtype.int64), name="lora_indices")
 
     def _shrink_prefill(
         self,
-        y,
         x,
         w_t_all,
         scale,
     ):
-        sgmv_shrink(  # type: ignore
+        return sgmv_shrink(  # type: ignore
             x,
             w_t_all,
-            y,
+            self.group_list,
             *self.prefill_metadata,
             scale,
         )
 
     def _shrink_decode(
         self,
-        y,
         x,
         w_t_all,
         scale,
     ):
-        bgmv_shrink(x, w_t_all, y, self.token_lora_indices, scale)
+        return bgmv_shrink(x, w_t_all, self.token_lora_indices, scale)
 
     def _expand_prefill(
         self,
@@ -100,10 +104,11 @@ class PunicaWrapperNPU(PunicaWrapperBase):
         y_slice_size,
         add_inputs,
     ):
-        sgmv_expand_slice(  # type: ignore
+        return sgmv_expand_slice(  # type: ignore
             x,
             w_t_all,
             y,
+            self.group_list,
             *self.prefill_metadata,
             y_offset,
             y_slice_size,
@@ -119,7 +124,7 @@ class PunicaWrapperNPU(PunicaWrapperBase):
         y_slice_size,
         add_inputs,
     ):
-        bgmv_expand_slice(x, w_t_all, y, self.token_lora_indices, y_offset,
+        return bgmv_expand_slice(x, w_t_all, y, self.token_lora_indices, y_offset,
                           y_slice_size, add_inputs)
 
     def _apply_expand(
@@ -138,11 +143,11 @@ class PunicaWrapperNPU(PunicaWrapperBase):
         """
 
         expand_slice_fun: Callable = (self._expand_slice_prefill
-                                      if self.is_prefill else
+                                      if get_model_context("is_prefill") else
                                       self._expand_slice_decode)
-        expand_slice_fun(y, x, w_t_all, y_offset, y_slice_size, add_inputs)
+        return self._expand_slice_prefill(y, x, w_t_all, y_offset, y_slice_size, add_inputs)
 
-    def _apply_shrink(self, y, x, w_t_all, scale):
+    def _apply_shrink(self, x, w_t_all, scale):
         """
         Perform the ` y+=x@w_t_all` computation, which is suitable for the
         GEMM of lora'a.
@@ -151,14 +156,82 @@ class PunicaWrapperNPU(PunicaWrapperBase):
         Otherwise, it is the decode stage, and the _shrink_decode function
         should be called.
         """
-        y_org = y
-        y = y.view(-1, y.shape[-1])
+        # y_org = y
+        # y = y.view(-1, y.shape[-1])
         shrink_fun: Callable = (self._shrink_prefill
-                                if self.is_prefill else self._shrink_decode)
-        shrink_fun(y, x, w_t_all, scale)
-        y.view_as(y_org)
+                                if get_model_context("is_prefill") else self._shrink_decode)
+        # y =  shrink_fun(x, w_t_all, scale)
+        return self._shrink_prefill(x, w_t_all, scale)
 
-    def add_shrink(self, y, x, lora_a_stacked, scale, **kwargs):
+    def _apply_bias(
+        self,
+        indices,
+        output,
+        output_slices: tuple[int, ...],
+        lora_bias_stacked,
+    ):
+        """Applies bias to output
+
+        Input shapes:
+            lora_bias_stacked:      3 element tuple of (num_loras, output_dim)
+            indices:           (batch_size)
+            output:            (batch_size, q_slice_size + 2*kv_slice_size)
+            output_slices:     n-1 element tuple of (slice_size...),
+                            where n is number of slices
+        """
+        org_output = output
+        output = output.view(-1, output.shape[-1])
+        indices = indices.view(-1)
+
+        bias = lora_bias_stacked.view(-1, lora_bias_stacked.shape[-1])
+        bias = bias[indices]
+        bias[indices == -1] = 0
+        output = ops.add(output, bias)
+        return output.view_as(org_output)
+
+    def update_metadata(
+            self,
+            mapping: "LoRAMapping",
+            lora_index_to_id: list[Optional[int]],
+            max_loras: int,
+            vocab_size: int,
+            extra_vocab_size: int,
+            long_lora_context: Optional["LongContextLoRAContext"] = None,
+            **kwargs):
+        self._update_base_metadata(mapping, lora_index_to_id, max_loras,
+                                   vocab_size, extra_vocab_size,
+                                   long_lora_context)
+        if mapping.is_prefill:
+            # Update metadata required for prefill-related operators.
+            self._update_prefill_metadata(self.token_lora_indices)
+            self.is_prefill = True
+        else:
+            self.is_prefill = False
+        _, seq_len, lora_indices, _, _, _ = self.prefill_metadata
+        sorted_ids, sorted_counts = sort_lora_by_token_count(
+                lora_indices, seq_len)
+        group_list = sorted_counts
+        if len(group_list) < self.max_loras:
+            new_tensor = mint.zeros(self.max_loras,
+                                        dtype=group_list.dtype)
+            new_tensor[:group_list.size(0)] = group_list
+            group_list = new_tensor
+        self.group_list.set_data(group_list.astype(dtype.int64))
+        # if len(lora_indices) > self.max_loras:
+        #     self.group_list.set_data(seq_len[:self.max_loras].astype(dtype.int64))
+        #     self.lora_indices.set_data(lora_indices[:self.max_loras].astype(dtype.int64))
+        # elif len(lora_indices) < self.max_loras:
+        #     pad_len = int(self.max_loras - len(lora_indices))
+        #     lora_indices = ops.pad(lora_indices, (0, pad_len), mode='constant', value=0)
+        #     seq_len = ops.pad(seq_len, (0, pad_len), mode='constant', value=0)
+        #     self.group_list.set_data(seq_len.astype(dtype.int64))
+        #     self.lora_indices.set_data(lora_indices.astype(dtype.int64))
+        # else:
+        #     self.group_list.set_data(seq_len.astype(dtype.int64))
+        #     self.lora_indices.set_data(lora_indices.astype(dtype.int64))
+
+
+    def add_shrink(self, x, lora_a_stacked, scale, **kwargs):
         """
         Performs GEMM  for multiple slices of lora_a.
         When `is_prefill is` true, it indicates that it is currently the
@@ -179,9 +252,10 @@ class PunicaWrapperNPU(PunicaWrapperBase):
 
         x = x.view(-1, x.shape[-1])
         # TODO fuse these kernels
-        for slice_idx in range(len(lora_a_stacked)):
-            self._apply_shrink(y[slice_idx], x, lora_a_stacked[slice_idx],
-                               scale)
+        # for slice_idx in range(len(lora_a_stacked)):
+        y = self._apply_shrink(x, lora_a_stacked,
+                           scale)
+        return y
 
     def add_expand(self,
                    y,
@@ -215,19 +289,17 @@ class PunicaWrapperNPU(PunicaWrapperBase):
         y = y.view(-1, y.shape[-1])
         offset_left = offset_start
         if lora_bias_stacked is not None:
-            self._apply_bias(self.token_lora_indices, y, output_slices,
-                             lora_bias_stacked)
-        for slice_idx in range(len(lora_b_stacked)):
-            self._apply_expand(
-                y,
-                x[slice_idx],
-                lora_b_stacked[slice_idx],
-                offset_left,
-                output_slices[slice_idx],
-                add_inputs=add_inputs,
-            )
-            offset_left += output_slices[slice_idx]
-        y.view_as(y_org)
+            y = self._apply_bias(self.token_lora_indices, y, output_slices,
+                              lora_bias_stacked)
+        y = self._apply_expand(
+            y,
+            x,
+            lora_b_stacked,
+            offset_left,
+            output_slices,
+            add_inputs=add_inputs,
+        )
+        return y.view_as(y_org)
 
     def add_lora_embedding(self,
                            y,
@@ -253,7 +325,7 @@ class PunicaWrapperNPU(PunicaWrapperBase):
         # Embedding layer only need expand op
         expand_fun: Callable = (self._expand_prefill
                                 if self.is_prefill else self._expand_decode)
-        expand_fun(y, x, lora_b_stacked, add_inputs)
+        return expand_fun(y, x, lora_b_stacked, add_inputs)
 
     def add_lora_linear(self,
                         y,
@@ -292,27 +364,20 @@ class PunicaWrapperNPU(PunicaWrapperBase):
         if self.no_lora:
             return
         x = x.reshape(-1, x.shape[-1])
-        assert len(lora_a_stacked) == len(lora_b_stacked) == len(output_slices)
+        # assert len(lora_a_stacked) == len(lora_b_stacked) == len(output_slices)
         if lora_bias_stacked is not None:
-            assert len(lora_bias_stacked) == len(output_slices)
             y = self._apply_bias(self.token_lora_indices, y, output_slices,
                                  lora_bias_stacked)
 
-        if buffer is None:
-            r = lora_b_stacked[0].shape[-1]
-            # We set the buffer to be float32 by default, consistent with the
-            # triton op
-            buffer = tuple(
-                mint.zeros((x.shape[0], r), dtype=mstype.float32)
-                for _ in range(len(output_slices)))
-        self.add_shrink(buffer, x, lora_a_stacked, scale, **kwargs)
-        self.add_expand(y,
+        buffer = self.add_shrink(x, lora_a_stacked, scale, **kwargs)
+        y = self.add_expand(y,
                         buffer,
                         lora_b_stacked,
                         None,
                         output_slices,
                         add_inputs=True,
                         **kwargs)
+        return y
 
     def add_lora_logits(self,
                         y,
@@ -357,3 +422,6 @@ class PunicaWrapperNPU(PunicaWrapperBase):
                     self.sampler_indices,
                     add_inputs=True)
         y.view_as(y_org)
+
+    def construct(self, *args, **kwargs):
+        return self.add_lora_linear(*args, **kwargs)
