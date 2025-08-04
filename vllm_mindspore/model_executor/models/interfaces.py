@@ -108,3 +108,15 @@ class _SupportsLoRAType(Protocol):
     supported_lora_modules: list[str]
     embedding_modules: dict[str, str]
     embedding_padding_modules: list[str]
+
+
+@runtime_checkable
+class SupportesMoeDpTp(Protocol):
+    """
+    The interface required for MoE models that MoE layer
+    supports TP parallel under DP Context.
+    """
+    support_moe_dp_tp = True
+
+def supports_moe_dp_tp(model):
+    return getattr(model, "support_moe_dp_tp", False)

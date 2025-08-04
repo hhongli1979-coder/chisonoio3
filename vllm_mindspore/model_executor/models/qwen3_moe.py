@@ -29,18 +29,12 @@
 from collections.abc import Iterable
 from typing import Any, Optional, Union
 
-import mindspore as ms
-import numpy as np
 from mindspore import Parameter, Tensor, nn
-from mindspore.common import dtype as mstype
 from transformers import PretrainedConfig
 from vllm.config import CacheConfig, VllmConfig
-from vllm.distributed import (get_dp_group, get_pp_group,
-                              get_tensor_model_parallel_world_size)
-from vllm.forward_context import get_forward_context
+from vllm.distributed import get_pp_group, get_tensor_model_parallel_world_size
 from vllm.logger import init_logger
 from vllm.model_executor.layers.quantization import QuantizationConfig
-from vllm.model_executor.models.interfaces import SupportsPP
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.sequence import IntermediateTensors
 
@@ -60,6 +54,7 @@ from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import (
     ParallelLMHead, VocabParallelEmbedding)
 from vllm_mindspore.model_executor.model_loader.weight_utils import (
     default_weight_loader)
+from vllm_mindspore.model_executor.models.interfaces import SupportesMoeDpTp
 from vllm_mindspore.model_executor.models.model_base import NativeModel
 from vllm_mindspore.model_executor.models.utils import (
     extract_layer_index, is_pp_missing_parameter,
@@ -515,7 +510,7 @@ class Qwen3MoeModel(nn.Cell):
         return loaded_params
 
 
-class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
+class Qwen3MoeForCausalLM(NativeModel, SupportesMoeDpTp):
     packed_modules_mapping = {
         "qkv_proj": [
             "q_proj",
@@ -551,19 +546,6 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
 
         self.common_preprocess(vllm_config, prefix)
 
-        self.dp_pad_input = False
-        custom_ep_size = False
-        if vllm_config.additional_config is not None:
-            custom_ep_size = vllm_config.additional_config.get("ep_size", None)
-        if get_dp_group().world_size > 1 and (
-                not self.parallel_config.enable_expert_parallel
-                or custom_ep_size):
-            self.dp_pad_input = True
-            self.dp_group = get_dp_group().device_group._name
-            self.dp_cpu_group = get_dp_group().cpu_group._name
-            self.dp_world_size = get_dp_group().world_size
-            self.dp_rank = get_dp_group().rank_in_group
-
     def get_input_embeddings(self, input_ids: Tensor) -> Tensor:
         return self.model.get_input_embeddings(input_ids)
 
@@ -595,93 +577,95 @@ class Qwen3MoeForCausalLM(NativeModel, SupportsPP):
         params_dict = self.get_params_dict()
         return self.model.load_weights(weights, params_dict)
 
-    def prepare_inputs(self, input_ids, positions, intermediate_tensors,
-                       inputs_embeds):
-        # if self.dp_pad_input:
-        #     token_num_total = np.zeros((self.dp_world_size, ), dtype=np.int32)
-        #     token_num_total[self.dp_rank] = input_ids.shape[0]
-        #     token_num_total = ms.from_numpy(token_num_total)
-        #     handle = mint.distributed.all_reduce(token_num_total,
-        #                                          group=self.dp_cpu_group,
-        #                                          async_op=True)
+    # def prepare_inputs(self, input_ids, positions, intermediate_tensors,
+    #                    inputs_embeds):
+    #     # if self.dp_pad_input:
+    #     #     token_num_total = np.zeros((self.dp_world_size, ),
+    #     #     dtype=np.int32)
+    #     #     token_num_total[self.dp_rank] = input_ids.shape[0]
+    #     #     token_num_total = ms.from_numpy(token_num_total)
+    #     #     handle = mint.distributed.all_reduce(token_num_total,
+    #     #                                          group=self.dp_cpu_group,
+    #     #                                          async_op=True)
 
-        new_model_inputs, is_prefill = super().prepare_inputs(
-            input_ids, positions, intermediate_tensors, inputs_embeds)
+    #     new_model_inputs, is_prefill = super().prepare_inputs(
+    #         input_ids, positions, intermediate_tensors, inputs_embeds)
 
-        if self.dp_pad_input:
-            # handle.wait()  # Wait for all_reduce to finish
-            dp_meta = get_forward_context().dp_metadata
-            token_num_total_cumsum = dp_meta.cu_tokens_across_dp_cpu
-            max_token_num = dp_meta.max_tokens_across_dp_cpu
-            token_num_total_cumsum = token_num_total_cumsum.numpy()
-            max_token_num = max_token_num.numpy()
+    #     if self.dp_pad_input:
+    #         # handle.wait()  # Wait for all_reduce to finish
+    #         dp_meta = get_forward_context().dp_metadata
+    #         token_num_total_cumsum = dp_meta.cu_tokens_across_dp_cpu
+    #         max_token_num = dp_meta.max_tokens_across_dp_cpu
+    #         token_num_total_cumsum = token_num_total_cumsum.numpy()
+    #         max_token_num = max_token_num.numpy()
 
-            token_num_total = np.diff(token_num_total_cumsum, prepend=0)
-            # token_num_total = token_num_total.asnumpy()
-            # token_num_total_cumsum = np.cumsum(token_num_total)
-            # max_token_num = token_num_total.max()
-            total_pad_num = max_token_num - token_num_total
-            this_pad_num = total_pad_num[self.dp_rank]
+    #         token_num_total = np.diff(token_num_total_cumsum, prepend=0)
+    #         # token_num_total = token_num_total.asnumpy()
+    #         # token_num_total_cumsum = np.cumsum(token_num_total)
+    #         # max_token_num = token_num_total.max()
+    #         total_pad_num = max_token_num - token_num_total
+    #         this_pad_num = total_pad_num[self.dp_rank]
 
-            dp_unpad_index = np.arange(token_num_total[self.dp_rank])
-            dp_pad_index = np.pad(dp_unpad_index, (0, this_pad_num))
+    #         dp_unpad_index = np.arange(token_num_total[self.dp_rank])
+    #         dp_pad_index = np.pad(dp_unpad_index, (0, this_pad_num))
 
-            dp_pad_index_total_with_offset = [
-                np.pad(
-                    np.arange(
-                        0 if rank == 0 else token_num_total_cumsum[rank - 1],
-                        token_num_total_cumsum[rank]),
-                    (0, total_pad_num[rank]))
-                for rank in range(self.dp_world_size)
-            ]
-            dp_pad_index_total_with_offset = \
-                np.concatenate(dp_pad_index_total_with_offset, axis=0)
+    #         dp_pad_index_total_with_offset = [
+    #             np.pad(
+    #                 np.arange(
+    #                     0 if rank == 0 else token_num_total_cumsum[rank - 1],
+    #                     token_num_total_cumsum[rank]),
+    #                 (0, total_pad_num[rank]))
+    #             for rank in range(self.dp_world_size)
+    #         ]
+    #         dp_pad_index_total_with_offset = \
+    #             np.concatenate(dp_pad_index_total_with_offset, axis=0)
 
-            dp_unpad_index_total_with_offset = [
-                np.arange(token_num_total[rank]) + rank * max_token_num
-                for rank in range(self.dp_world_size)
-            ]
-            dp_unpad_index_total_with_offset = \
-                np.concatenate(dp_unpad_index_total_with_offset, axis=0)
+    #         dp_unpad_index_total_with_offset = [
+    #             np.arange(token_num_total[rank]) + rank * max_token_num
+    #             for rank in range(self.dp_world_size)
+    #         ]
+    #         dp_unpad_index_total_with_offset = \
+    #             np.concatenate(dp_unpad_index_total_with_offset, axis=0)
 
-            dp_unpad_index = ms.from_numpy(dp_unpad_index.astype(np.int32))
-            dp_pad_index = ms.from_numpy(dp_pad_index.astype(np.int32))
-            dp_pad_index_total_with_offset = ms.from_numpy(
-                dp_pad_index_total_with_offset.astype(np.int32))
-            dp_unpad_index_total_with_offset = ms.from_numpy(
-                dp_unpad_index_total_with_offset.astype(np.int32))
-        else:
-            dp_unpad_index = None
-            dp_pad_index = None
-            dp_pad_index_total_with_offset = None
-            dp_unpad_index_total_with_offset = None
+    #         dp_unpad_index = ms.from_numpy(dp_unpad_index.astype(np.int32))
+    #         dp_pad_index = ms.from_numpy(dp_pad_index.astype(np.int32))
+    #         dp_pad_index_total_with_offset = ms.from_numpy(
+    #             dp_pad_index_total_with_offset.astype(np.int32))
+    #         dp_unpad_index_total_with_offset = ms.from_numpy(
+    #             dp_unpad_index_total_with_offset.astype(np.int32))
+    #     else:
+    #         dp_unpad_index = None
+    #         dp_pad_index = None
+    #         dp_pad_index_total_with_offset = None
+    #         dp_unpad_index_total_with_offset = None
 
-        new_model_inputs["dp_unpad_index"] = dp_unpad_index
-        new_model_inputs["dp_pad_index"] = dp_pad_index
-        new_model_inputs["dp_pad_index_total_with_offset"] = \
-            dp_pad_index_total_with_offset
-        new_model_inputs["dp_unpad_index_total_with_offset"] = \
-            dp_unpad_index_total_with_offset
+    #     new_model_inputs["dp_unpad_index"] = dp_unpad_index
+    #     new_model_inputs["dp_pad_index"] = dp_pad_index
+    #     new_model_inputs["dp_pad_index_total_with_offset"] = \
+    #         dp_pad_index_total_with_offset
+    #     new_model_inputs["dp_unpad_index_total_with_offset"] = \
+    #         dp_unpad_index_total_with_offset
 
-        return new_model_inputs, is_prefill
+    #     return new_model_inputs, is_prefill
 
-    def set_ready_model_inputs(self, dyn_input_ids, dyn_position_ids,
-                               dyn_key_caches, dyn_value_caches,
-                               dyn_slot_mapping, dynamic_attention_mask,
-                               dyn_batch_valid_length, dyn_q_seq_lens,
-                               dyn_block_tables, dyn_intermediate_tensors,
-                               dyn_inputs_embeds):
-        dyn_dp_pad_index = (Tensor(shape=[None], dtype=mstype.int32)
-                            if self.dp_pad_input else None)
-        dyn_dp_unpad_index = (Tensor(shape=[None], dtype=mstype.int32)
-                              if self.dp_pad_input else None)
-        dyn_dp_pad_index_with_offset = (Tensor(
-            shape=[None], dtype=mstype.int32) if self.dp_pad_input else None)
-        dyn_dp_unpad_index_total_with_offset = (Tensor(
-            shape=[None], dtype=mstype.int32) if self.dp_pad_input else None)
-        return self.ready_model.set_inputs(
-            dyn_input_ids, dyn_position_ids, dyn_key_caches, dyn_value_caches,
-            dyn_slot_mapping, dynamic_attention_mask, dyn_batch_valid_length,
-            dyn_q_seq_lens, dyn_block_tables, dyn_intermediate_tensors,
-            dyn_inputs_embeds, dyn_dp_pad_index, dyn_dp_unpad_index,
-            dyn_dp_pad_index_with_offset, dyn_dp_unpad_index_total_with_offset)
+    # def set_ready_model_inputs(self, dyn_input_ids, dyn_position_ids,
+    #                            dyn_key_caches, dyn_value_caches,
+    #                            dyn_slot_mapping, dynamic_attention_mask,
+    #                            dyn_batch_valid_length, dyn_q_seq_lens,
+    #                            dyn_block_tables, dyn_intermediate_tensors,
+    #                            dyn_inputs_embeds):
+    #     dyn_dp_pad_index = (Tensor(shape=[None], dtype=mstype.int32)
+    #                         if self.dp_pad_input else None)
+    #     dyn_dp_unpad_index = (Tensor(shape=[None], dtype=mstype.int32)
+    #                           if self.dp_pad_input else None)
+    #     dyn_dp_pad_index_with_offset = (Tensor(
+    #         shape=[None], dtype=mstype.int32) if self.dp_pad_input else None)
+    #     dyn_dp_unpad_index_total_with_offset = (Tensor(
+    #         shape=[None], dtype=mstype.int32) if self.dp_pad_input else None)
+    #     return self.ready_model.set_inputs(
+    #         dyn_input_ids, dyn_position_ids, dyn_key_caches, dyn_value_caches,
+    #         dyn_slot_mapping, dynamic_attention_mask, dyn_batch_valid_length,
+    #         dyn_q_seq_lens, dyn_block_tables, dyn_intermediate_tensors,
+    #         dyn_inputs_embeds, dyn_dp_pad_index, dyn_dp_unpad_index,
+    #         dyn_dp_pad_index_with_offset,
+    #         dyn_dp_unpad_index_total_with_offset)
