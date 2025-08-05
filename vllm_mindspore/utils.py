@@ -60,6 +60,7 @@ FORMAT_TYPE = {
     "nz": 29,
 }
 
+
 def get_valid_dtype(dtype):
     if isinstance(dtype, str):
         dtype = STR_DTYPE_TO_MS_DTYPE[dtype]

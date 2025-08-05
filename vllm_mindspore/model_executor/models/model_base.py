@@ -48,29 +48,28 @@ class AttentionWrapper:
         num_block = 0
         if is_310p():
             self.kv_shape = [num_block, block_size, num_kv_heads * head_size]
-            self.kv_cache = [
-                (
-                    ops.auto_generate.format_cast(
-                        ms.mint.zeros(
-                            self.kv_shape, dtype=vllm_config.model_config.dtype
-                        ),
-                        FORMAT_TYPE['nz'],
-                    ),
-                    ops.auto_generate.format_cast(
-                        ms.mint.zeros(
-                            self.kv_shape, dtype=vllm_config.model_config.dtype
-                        ),
-                        FORMAT_TYPE['nz'],
-                    ),
-                )
-                for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
-            ]
+            self.kv_cache = [(
+                ops.auto_generate.format_cast(
+                    ms.mint.zeros(self.kv_shape,
+                                  dtype=vllm_config.model_config.dtype),
+                    FORMAT_TYPE['nz'],
+                ),
+                ops.auto_generate.format_cast(
+                    ms.mint.zeros(self.kv_shape,
+                                  dtype=vllm_config.model_config.dtype),
+                    FORMAT_TYPE['nz'],
+                ),
+            ) for _ in range(
+                vllm_config.parallel_config.pipeline_parallel_size)]
         else:
             self.kv_shape = [num_block, block_size, num_kv_heads, head_size]
             self.kv_cache = [(
-                ms.mint.zeros(self.kv_shape, dtype=vllm_config.model_config.dtype),
-                ms.mint.zeros(self.kv_shape, dtype=vllm_config.model_config.dtype),
-            ) for _ in range(vllm_config.parallel_config.pipeline_parallel_size)]
+                ms.mint.zeros(self.kv_shape,
+                              dtype=vllm_config.model_config.dtype),
+                ms.mint.zeros(self.kv_shape,
+                              dtype=vllm_config.model_config.dtype),
+            ) for _ in range(
+                vllm_config.parallel_config.pipeline_parallel_size)]
 
         self.attn_type = AttentionType.DECODER
 
