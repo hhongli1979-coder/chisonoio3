@@ -1,6 +1,5 @@
-# Qwen3-32B Atlas 300I Duo vLLM+MindSpore 推理指南
-- [Qwen3-32B Atlas 300I Duo vLLM+MindSpore 推理指南](#qwen3-32b-atlas-300i-duo-vllmmindspore-推理指南)
-  - [模型介绍](#模型介绍)
+# Qwen2.5-32B Atlas 300I Duo vLLM+MindSpore 推理指南
+- [Qwen2.5-32B Atlas 300I Duo vLLM+MindSpore 推理指南](#Qwen2.5-32b-atlas-300i-duo-vllmmindspore-推理指南)
   - [下载模型权重](#下载模型权重)
     - [注意事项](#注意事项)
   - [开源镜像一键部署](#开源镜像一键部署)
@@ -17,10 +16,6 @@
   - [执行推理请求测试](#执行推理请求测试)
   - [附录](#附录)
 
-
-## 模型介绍
-
-QwQ\-32B是千问于2025年3月6日发布的人工智能大型语言模型。这是一款拥有 320 亿参数的模型，其性能可与具备 6710 亿参数（其中 370 亿被激活）的 DeepSeek\-R1 媲美。这一成果突显了将强化学习应用于经过大规模预训练的强大基础模型的有效性。
 
 ## 下载模型权重
 
@@ -51,25 +46,26 @@ docker pull hub.oepkgs.net/oedeploy/openeuler/x86_64/intelligence_boom:0.1.0-x86
 
 ### 启动镜像命令
 
-假设您的NPU设备安装在/dev/davinci[0-3]上，并且您的NPU驱动程序安装在/usr/local/Ascend上：
+假设您的NPU设备安装在/dev/davinci[0-3]上，并且您的NPU驱动程序安装在/usr/local/Ascend上(以aarch64为例)：
 
 ```shell
 docker run
---name QWQ-32b
---device /dev/davinci0
---device=/dev/davinci1
---device=/dev/davinci2
---device=/dev/davinci3
---device /dev/davinci_manager
---device /dev/devmm_svm
---device /dev/hisi_hdc
---network host
--v /usr/local/dcmi:/usr/local/dcmi
--v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi
--v /usr/local/Ascend/driver/lib64/:/usr/local/Ascend/driver/lib64/
--v /usr/local/Ascend/driver/version.info:/usr/local/Ascend/driver/version.info
--v /etc/ascend_install.info:/etc/ascend_install.info
--it mindspore_300iduo:20250627 /bin/bash
+--name QWQ-32b \
+--device /dev/davinci0 \
+--device=/dev/davinci1 \
+--device=/dev/davinci2 \
+--device=/dev/davinci3 \
+--device /dev/davinci_manager \
+--device /dev/devmm_svm \
+--device /dev/hisi_hdc \
+--network host \
+-v /usr/local/dcmi:/usr/local/dcmi \
+-v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi \
+-v /usr/local/Ascend/driver/lib64/:/usr/local/Ascend/driver/lib64/ \
+-v /usr/local/Ascend/driver/version.info:/usr/local/Ascend/driver/version.info \
+-v /etc/ascend_install.info:/etc/ascend_install.info \
+-it hub.oepkgs.net/oedeploy/openeuler/aarch64/intelligence_boom:0.1.0-aarch64-300I-Duo-mindspore2.7-openeuler24.03-lts-sp2 \
+/bin/bash
 ```
 
 ### 一键部署
