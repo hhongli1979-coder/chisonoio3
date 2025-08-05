@@ -480,7 +480,10 @@ class NativeModel(MsModelBase):
                                        dtype=self.model_config.dtype)
         self.ready_lm_head.set_inputs(dynamic_hidden_states)
 
-    def prepare_moe_dp_inputs(self):
+    def prepare_moe_tp_ep_inputs(self):
+        """
+        prepare moe tp + ep padding indices for models that support moe tp + ep.
+        """
         if self.moe_dp_pad:
             dp_meta = get_forward_context().dp_metadata
             token_num_total_cumsum = dp_meta.cu_tokens_across_dp_cpu
@@ -553,7 +556,7 @@ class NativeModel(MsModelBase):
 
         if getattr(self, "supports_moe_dp_tp", False):
             dp_unpad_index, dp_pad_index, dp_pad_index_total_with_offset, \
-            dp_unpad_index_total_with_offset = self.prepare_moe_dp_inputs()
+            dp_unpad_index_total_with_offset = self.prepare_moe_tp_ep_inputs()
             new_model_inputs["dp_unpad_index"] = dp_unpad_index
             new_model_inputs["dp_pad_index"] = dp_pad_index
             new_model_inputs["dp_pad_index_total_with_offset"] = \

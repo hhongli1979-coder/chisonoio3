@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
+# Adapted from
+# https://github.com/vllm-project/vllm/blob/main/vllm/model_executor/layers/fused_moe/layer.py
+#
 # Copyright 2025 Huawei Technologies Co., Ltd.
+# Copyright 2025 The vLLM team.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -14,6 +17,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+"""Fused MoE layers with MindSpore."""
 
 from abc import abstractmethod
 from dataclasses import dataclass

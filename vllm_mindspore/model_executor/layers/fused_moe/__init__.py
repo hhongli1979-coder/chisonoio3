@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
+# Adapted from
+# https://github.com/vllm-project/vllm/blob/main/vllm/model_executor/layers/fused_moe/__init__.py
+#
 # Copyright 2025 Huawei Technologies Co., Ltd.
+# Copyright 2025 The vLLM team.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
