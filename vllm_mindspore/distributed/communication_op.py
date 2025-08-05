@@ -23,7 +23,6 @@ Implement a unified communication interface for both graph and pynative mode.
 
 from typing import Any, Dict, Optional, Union
 import torch
-
 from mindspore import Tensor, mint, nn, ops
 from vllm.distributed.parallel_state import (
     get_tensor_model_parallel_rank, get_tensor_model_parallel_world_size,
@@ -99,3 +98,4 @@ class GatherFromModelParallelRegion(nn.Cell):
         if self.tp_rank != dst:
             return None
         return mint.transpose(output, 0, dim)
+
