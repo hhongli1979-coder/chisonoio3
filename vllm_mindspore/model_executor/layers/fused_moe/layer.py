@@ -26,14 +26,13 @@ from mindspore import Parameter, Tensor, from_numpy, mint, nn, ops
 from vllm.config import ParallelConfig, get_current_vllm_config
 from vllm.distributed import (get_dp_group, get_ep_group,
                               get_tensor_model_parallel_rank,
-                              get_tensor_model_parallel_world_size)
+                              get_tensor_model_parallel_world_size,
+                              get_tp_group)
 from vllm.logger import init_logger
 from vllm.model_executor.layers.quantization.base_config import (
     QuantizationConfig)
 from vllm.model_executor.utils import set_weight_attrs
 
-from vllm_mindspore.distributed.communication_op import (
-    ReduceFromModelParallelRegion)
 from vllm_mindspore.model_executor.layers.fused_moe.fused_moe import (
     FusedExperts, fused_topk, grouped_topk)
 from vllm_mindspore.model_executor.layers.quantization.base_config import (
@@ -154,6 +153,8 @@ class FusedMoEParallelConfig:
         assert use_ep
 
         vllm_config = get_current_vllm_config()
+        # custom_ep_size is used for tp + ep parallel,
+        # which is not supported in original vllm.
         if vllm_config.additional_config is not None and \
            vllm_config.additional_config.get("ep_size", None) is not None:
             custom_ep_size = int(
@@ -279,6 +280,7 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase, nn.Cell):
                        hidden_size: int, intermediate_size_per_partition: int,
                        params_dtype, **extra_weight_attrs):
         # Fused gate_up_proj (column parallel)
+        # Transpose the weight to make it compatible with the GroupMatMul kernel
         w13_weight = Parameter(mint.empty(num_experts,
                                           hidden_size,
                                           2 * intermediate_size_per_partition,
@@ -286,6 +288,7 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase, nn.Cell):
                                requires_grad=False)
         layer.insert_param_to_cell("w13_weight", w13_weight)
         set_weight_attrs(w13_weight, extra_weight_attrs)
+        # Mark the weight as transposed, so the weight loader can know it.
         set_weight_attrs(w13_weight, {"is_transpose": True})
 
         # down_proj (row parallel)
@@ -376,6 +379,10 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase, nn.Cell):
 
 
 def determine_expert_map(ep_size: int, ep_rank: int, global_num_experts: int):
+    """
+    use numpy rather than tensor because tensor operation will be on NPU
+    with mindspore, which is slow.
+    """
     assert ep_size > 0
     if ep_size == 1:
         return (global_num_experts, None)
@@ -466,15 +473,6 @@ class FusedMoE(nn.Cell):
                 vllm_parallel_config=vllm_config.parallel_config))
 
         self.global_num_experts = num_experts
-
-        # For smuggling this layer into the fused moe custom op
-        self.use_direct_call = self.dp_size == 1
-        if not self.use_direct_call:
-            compilation_config = vllm_config.compilation_config
-            if prefix in compilation_config.static_forward_context:
-                raise ValueError("Duplicate layer name: {}".format(prefix))
-            compilation_config.static_forward_context[prefix] = self
-            self.layer_name = prefix
 
         # Determine expert maps
         if self.use_ep:
@@ -584,14 +582,12 @@ class FusedMoE(nn.Cell):
         self.ep_group = get_ep_group().device_group._name
 
         self.tp_world_size = get_tensor_model_parallel_world_size()
-
-        self.all_reduce_from_tp_group = ReduceFromModelParallelRegion()
+        self.tp_group = get_tp_group().device_group._name
+        self.all_reduce_from_dp_group = ops.AllReduce(group=self.tp_group)
 
         if (self.pure_tp or self.tp_ep) and self.dp_size > 1:
             self.all_gather_from_dp_group = ops.AllGather(group=self.dp_group)
             self.all_reduce_from_dp_group = ops.AllReduce(group=self.dp_group)
-            self.reduce_scatter_from_ep_group = ops.ReduceScatter(
-                group=self.ep_group)
             self.reduce_scatter_from_dp_group = ops.ReduceScatter(
                 group=self.dp_group)
 
@@ -920,6 +916,7 @@ class FusedMoE(nn.Cell):
                [0, 4, 5, 6, 8, 9, 10, 11, 12, 13]
         """
         if (self.pure_tp or self.tp_ep) and self.dp_size > 1:
+            # TODO: replace AllGather with AllGatherV to eliminate padding
             # ops.AllGather is not supported for uneven size tensor,
             # so need to pad to same size.
             hidden_buffer = mint.index_select(hidden_states, 0, dp_pad_index)
@@ -957,23 +954,14 @@ class FusedMoE(nn.Cell):
                 final_hidden_states, 0, dp_pad_index_total_with_offset)
             final_hidden_states = final_hidden_states.reshape(
                 self.dp_size, -1, final_hidden_states.shape[-1])
-            # if self.reduce_results:
-            #     final_hidden_states = mint.repeat_interleave(
-            #         final_hidden_states, self.tp_world_size, dim=0)
-            #     final_hidden_states = final_hidden_states.reshape(
-            #         -1, final_hidden_states.shape[-1])
-            #     final_hidden_states = self.reduce_scatter_from_ep_group(
-            #         final_hidden_states)
-            #     final_hidden_states = mint.index_select(
-            #         final_hidden_states, 0, dp_unpad_index)
-            # else:
             final_hidden_states = final_hidden_states.reshape(
                 -1, final_hidden_states.shape[-1])
+            # TODO: replace ReudceScatter with ReduceScatterV
+            # to eliminate padding
             final_hidden_states = self.reduce_scatter_from_dp_group(
                 final_hidden_states)
             final_hidden_states = mint.index_select(final_hidden_states, 0,
                                                     dp_unpad_index)
-            # return final_hidden_states
 
         if self.reduce_results and (self.tp_size > 1 or self.ep_size > 1):
             # Default set to False. (May have to add shared expert outputs.)
@@ -985,6 +973,8 @@ class FusedMoE(nn.Cell):
     def forward_impl_chunked(self, full_hidden_states: Tensor,
                              full_router_logits: Tensor):
         # TODO: to implement chunked forward for FusedMoE.
+        # Chunked forward can solve the batch size limitation
+        # of the dispatch-combine kernel.
 
         hidden_states = full_hidden_states
         router_logits = full_router_logits

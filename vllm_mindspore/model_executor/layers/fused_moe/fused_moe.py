@@ -94,7 +94,6 @@ class FusedExperts(nn.Cell):
                                     (self.ep_size - 1)))
             self.experts_num_map = experts_num_map
             self.ep_group = get_ep_group().device_group._name
-            # self.ep_rank = get_ep_group().rank_in_group
 
         # pure ep mode
         if moe_config.moe_parallel_config.ep_size > 1 and \
@@ -179,9 +178,6 @@ class FusedExperts(nn.Cell):
                                      group_list_type=1)[0]
 
     def _ffn(self, hidden_state, w1, w2, group_list, activation):
-        # gate_hidden_out = self._group_matmul(hidden_state,
-        #                                      mint.transpose(w1, -1, -2),
-        #                                      group_list)
         gate_hidden_out = self._group_matmul(hidden_state, w1, group_list)
         gate, hidden = mint.split(gate_hidden_out,
                                   (w1.shape[2] // 2, w1.shape[2] // 2), -1)
