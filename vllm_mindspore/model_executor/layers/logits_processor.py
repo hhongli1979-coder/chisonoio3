@@ -85,20 +85,27 @@ class LogitsProcessor(nn.Cell):
         self.cached_input_info = {}
 
     def set_dynamic_inputs(self):
-        dyn_hidden_states = Tensor(
-            shape=[None, None], dtype=self.vllm_config.model_config.dtype)
-        
-        dyn_indices_shape = [None for _ in range(
-                    self.cached_input_info["indices"]["ndim"])]
-        dyn_indices_dtype = self.cached_input_info["indices"]["dtype"]
-        dyn_indices = None if self.cached_input_info["indices"] is None else \
-            Tensor(shape=dyn_indices_shape, dtype=dyn_indices_dtype)
+        dyn_hidden_states = Tensor(shape=[None, None],
+                                   dtype=self.vllm_config.model_config.dtype)
 
-        dyn_bias_shape = [None for _ in range(
-                    self.cached_input_info["bias"]["ndim"])]
-        dyn_bias_dtype = self.cached_input_info["bias"]["dtype"]
-        dyn_bias = None if self.cached_input_info["bias"] is None else \
-            Tensor(shape=dyn_bias_shape, dtype=dyn_bias_dtype)
+        if self.cached_input_info["indices"] is None:
+            dyn_indices = None
+        else:
+            dyn_indices_shape = [
+                None for _ in range(self.cached_input_info["indices"]["ndim"])
+            ]
+            dyn_indices_dtype = self.cached_input_info["indices"]["dtype"]
+            dyn_indices = Tensor(shape=dyn_indices_shape,
+                                 dtype=dyn_indices_dtype)
+
+        if self.cached_input_info["bias"] is None:
+            dyn_bias = None
+        else:
+            dyn_bias_shape = [
+                None for _ in range(self.cached_input_info["bias"]["ndim"])
+            ]
+            dyn_bias_dtype = self.cached_input_info["bias"]["dtype"]
+            dyn_bias = Tensor(shape=dyn_bias_shape, dtype=dyn_bias_dtype)
 
         self.set_inputs(dyn_hidden_states, dyn_indices, dyn_bias)
 
