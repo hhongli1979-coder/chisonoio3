@@ -61,7 +61,7 @@ def test_vllm_qwen3_30b_a3b():
     # Create an LLM.
     llm = LLM(model="/home/workspace/mindspore_dataset/weight/Qwen3-30B-A3B",
               gpu_memory_utilization=0.9,
-              tensor_parallel_size=2,
+              tensor_parallel_size=4,
               max_model_len=4096)
     # Generate texts from the prompts.
     # The output is a list of RequestOutput objects
