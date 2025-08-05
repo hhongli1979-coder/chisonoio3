@@ -583,7 +583,7 @@ class FusedMoE(nn.Cell):
 
         self.tp_world_size = get_tensor_model_parallel_world_size()
         self.tp_group = get_tp_group().device_group._name
-        self.all_reduce_from_dp_group = ops.AllReduce(group=self.tp_group)
+        self.all_reduce_from_tp_group = ops.AllReduce(group=self.tp_group)
 
         if (self.pure_tp or self.tp_ep) and self.dp_size > 1:
             self.all_gather_from_dp_group = ops.AllGather(group=self.dp_group)
