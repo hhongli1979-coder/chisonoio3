@@ -506,4 +506,20 @@ from vllm_mindspore.entrypoints.__main__ import (
 
 patch_server_run_api_server_worker_proc()
 
+from vllm_mindspore.model_executor.layers.quantization import (
+    get_quantization_config)
+
+vllm.model_executor.layers.quantization.get_quantization_config \
+    = get_quantization_config
+vllm.config.get_quantization_config = get_quantization_config
+vllm.model_executor.model_loader.weight_utils.get_quantization_config \
+    = get_quantization_config
+
+from vllm_mindspore.model_executor.model_loader.weight_utils import (
+    get_quant_config)
+
+vllm.model_executor.model_loader.weight_utils.get_quant_config \
+    = get_quant_config
+vllm.config.get_quant_config = get_quant_config
+
 check_ready()
