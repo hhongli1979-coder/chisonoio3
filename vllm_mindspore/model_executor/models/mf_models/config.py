@@ -90,6 +90,11 @@ MODEL_RELATED_MAPPING = {
         'layernorm_compute_dtype': 'bfloat16',
         'rotary_dtype': 'bfloat16',
         'router_dense_type': 'bfloat16',
+    },
+    'glm4': {
+        'params_dtype': 'bfloat16',  # need an input
+        'layernorm_compute_dtype': 'bfloat16',
+        'rotary_dtype': 'bfloat16',
     }
     # Add anther model type...
 }
