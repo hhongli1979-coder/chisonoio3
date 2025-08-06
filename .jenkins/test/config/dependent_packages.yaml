@@ -1,5 +1,5 @@
 mindspore:
-  'https://repo.mindspore.cn/mindspore/mindspore/version/202507/20250717/br_infer_iter_20250717031508_4a22a0fff06e31e66c543c710941c9518577125f_newest/'
+  'https://repo.mindspore.cn/mindspore/mindspore/version/202508/20250804/br_infer_iter_20250804031508_cad49aa94b7e5236a85ccd5130afa5bc3a56b440_newest'
 
 mindspore_gs:
   'https://repo.mindspore.cn/mindspore/golden-stick/version/202508/20250801/develop_20250801153507_79a587d313d7c31b3a890da57b8e6afcfa896e6d_newest/'
