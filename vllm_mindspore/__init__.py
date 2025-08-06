@@ -174,16 +174,18 @@ from vllm_mindspore.model_executor.model_loader.weight_utils import (
 vllm.model_executor.model_loader.default_loader.safetensors_weights_iterator = (
     safetensors_weights_iterator)
 
-from vllm_mindspore.worker.worker import _warm_up_model
+from vllm_mindspore.worker.worker import (_warm_up_model,
+                                          wrapper_worker_bind_cpu)
 from vllm_mindspore.worker.profile import (
     wrapper_worker_init,
     wrapper_worker_init_device,
 )
-from vllm.worker.worker import Worker
+from vllm.worker.worker import Worker as V0Worker
 
-Worker._warm_up_model = _warm_up_model
-Worker.__init__ = wrapper_worker_init(Worker.__init__)
-Worker.init_device = wrapper_worker_init_device(Worker.init_device)
+V0Worker._warm_up_model = _warm_up_model
+V0Worker.__init__ = (wrapper_worker_bind_cpu(
+    wrapper_worker_init(V0Worker.__init__)))
+V0Worker.init_device = wrapper_worker_init_device(V0Worker.init_device)
 
 from vllm_mindspore.worker.model_runner import (
     _get_cuda_graph_pad_size,
@@ -303,10 +305,24 @@ from vllm.inputs.registry import InputProcessingContext
 
 InputProcessingContext.call_hf_processor = call_hf_processor
 
-from vllm_mindspore.multimodal.inputs import as_kwargs
+from vllm_mindspore.multimodal.inputs import as_kwargs, \
+    from_items, MultiModalFieldElem, build_elems
+
 from vllm.multimodal.inputs import MultiModalKwargs
+from vllm.multimodal.inputs import MultiModalFlatField
 
 MultiModalKwargs.as_kwargs = as_kwargs
+MultiModalKwargs.from_items = from_items
+
+MultiModalFlatField.build_elems = build_elems
+vllm.multimodal.inputs.MultiModalFieldElem = MultiModalFieldElem
+vllm.v1.serial_utils.MultiModalFieldElem = MultiModalFieldElem
+
+from vllm_mindspore.v1.serial_utils import _encode_tensor, _decode_tensor
+from vllm.v1.serial_utils import MsgpackEncoder, MsgpackDecoder
+
+MsgpackEncoder._encode_tensor = _encode_tensor
+MsgpackDecoder._decode_tensor = _decode_tensor
 
 from vllm_mindspore.model_executor.layers.rotary_embedding import (
     InferMRotaryEmbedding, )
@@ -332,6 +348,11 @@ import vllm.v1.worker.gpu_model_runner
 from vllm_mindspore.v1.worker.gpu_model_runner import _prepare_inputs
 
 vllm.v1.worker.gpu_model_runner.GPUModelRunner._prepare_inputs = _prepare_inputs
+
+from vllm_mindspore.v1.worker.gpu_model_runner import _calc_mrope_positions
+
+vllm.v1.worker.gpu_model_runner.GPUModelRunner._calc_mrope_positions = \
+    _calc_mrope_positions
 
 from vllm_mindspore.v1.worker.gpu_model_runner import _update_states
 
@@ -388,17 +409,22 @@ vllm.v1.worker.gpu_input_batch.InputBatch._make_prompt_token_ids_tensor = (
 vllm.v1.worker.gpu_model_runner.InputBatch._make_prompt_token_ids_tensor = (
     _make_prompt_token_ids_tensor)
 
-from vllm.v1.worker.gpu_worker import Worker
-from vllm_mindspore.v1.worker.gpu_worker import init_device
-
-Worker.__init__ = wrapper_worker_init(Worker.__init__)
-Worker.init_device = wrapper_worker_init_device(init_device)
-
 import vllm.v1.utils
 from vllm_mindspore.v1.utils import copy_slice
 
 vllm.v1.utils.copy_slice = copy_slice
 vllm.v1.worker.gpu_input_batch.copy_slice = copy_slice
+
+from vllm_mindspore.model_executor.layers.sampler import (
+    _apply_top_k_top_p,
+    _apply_min_p,
+    _random_sample,
+)
+import vllm.model_executor.layers
+
+vllm.model_executor.layers.sampler._apply_top_k_top_p = _apply_top_k_top_p
+vllm.model_executor.layers.sampler._apply_min_p = _apply_min_p
+vllm.model_executor.layers.sampler._random_sample = _random_sample
 
 from vllm_mindspore.v1.sample.ops.penalties import _convert_to_tensors
 import vllm.v1.sample.ops.penalties
@@ -440,10 +466,15 @@ vllm.distributed.device_communicators.base_device_communicator.\
     DeviceCommunicatorBase.prepare_communication_buffer_for_model = \
         lambda self, model : None
 
-from vllm_mindspore.v1.worker.gpu_worker import compile_or_warm_up_model
-from vllm.v1.worker.gpu_worker import Worker
+from vllm_mindspore.v1.worker.gpu_worker import (compile_or_warm_up_model,
+                                                 init_device)
 
-Worker.compile_or_warm_up_model = compile_or_warm_up_model
+from vllm.v1.worker.gpu_worker import Worker as V1Worker
+
+V1Worker.__init__ = (wrapper_worker_bind_cpu(
+    wrapper_worker_init(V1Worker.__init__)))
+V1Worker.init_device = wrapper_worker_init_device(init_device)
+V1Worker.compile_or_warm_up_model = compile_or_warm_up_model
 
 from vllm_mindspore.v1.core.sched.scheduler import update_from_output
 from vllm.v1.core.sched.scheduler import Scheduler

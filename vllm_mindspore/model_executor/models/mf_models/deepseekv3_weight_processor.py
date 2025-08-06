@@ -329,6 +329,14 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             router_dense_hf_name)
         router_dense_ms_param, _ = self.get_safetensor_from_file(
             router_dense_hf_name, src_hf_dir, hf_weight_map)
+
+        if self.moe_split_ep and self.ep_method != EPMethod.ALLTOALL:
+            expert_idx = [idx for idx in range(router_dense_ms_param.shape[0])]
+            in_start_expert_idx = self.ep_group_nums * self.moe_ep_rank_id
+            expert_idx = expert_idx[
+                in_start_expert_idx:] + expert_idx[:in_start_expert_idx]
+            router_dense_ms_param = np.array(router_dense_ms_param)[expert_idx]
+
         self.parameter_dict[router_dense_ms_name] = ms.Parameter(
             ms.from_numpy(router_dense_ms_param).astype(ms.bfloat16),
             name=router_dense_ms_name,
@@ -355,6 +363,19 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
         w2_scale_ms_name = f"{base_path}.w2._layer.matmul.weight_scale"
         w3_scale_ms_name = f"{base_path}.w3._layer.matmul.weight_scale"
 
+        if self.ep_method == EPMethod.ALLTOALL:
+            # use dispatch_quant and dequantSwiGluQuant
+            # which supports group_list to optimize performance
+            w1_ms_name = w1_ms_name.replace("._layer.weight", ".weight")
+            w2_ms_name = w2_ms_name.replace("._layer.weight", ".weight")
+            w3_ms_name = w3_ms_name.replace("._layer.weight", ".weight")
+            w1_scale_ms_name = w1_scale_ms_name.replace(
+                "._layer.matmul.weight_scale", ".weight_scale")
+            w2_scale_ms_name = w2_scale_ms_name.replace(
+                "._layer.matmul.weight_scale", ".weight_scale")
+            w3_scale_ms_name = w3_scale_ms_name.replace(
+                "._layer.matmul.weight_scale", ".weight_scale")
+
         (w1_list, w2_list, w3_list,
          w1_scale_list, w2_scale_list, w3_scale_list) = \
             self.infer_quant_process_moe(src_hf_dir, hf_weight_map, layer_id)
@@ -370,6 +391,16 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
         if ffn_concat:
             # w_gate_hidden
             w_gate_hidden_name = f"{base_path}.w_gate_hidden._layer.weight"
+            # w_scale_gate_hidden
+            w_scale_gate_hidden_name = \
+                f"{base_path}.w_gate_hidden._layer.matmul.weight_scale"
+
+            if self.ep_method == EPMethod.ALLTOALL:
+                w_gate_hidden_name = w_gate_hidden_name.replace(
+                    "._layer.weight", ".weight")
+                w_scale_gate_hidden_name = w_scale_gate_hidden_name.replace(
+                    "._layer.matmul.weight_scale", ".weight_scale")
+
             w_gate_hidden_np = np.concatenate(
                 [w1_ms_stack_param, w3_ms_stack_param], axis=1)
             w_gate_hidden_param = ms.from_numpy(w_gate_hidden_np).permute(
@@ -378,14 +409,13 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
                 w_gate_hidden_param,
                 name=w_gate_hidden_name,
                 requires_grad=False)
-            # w_scale_gate_hidden
-            w_scale_gate_hidden_name = \
-                f"{base_path}.w_gate_hidden._layer.matmul.weight_scale"
 
             w_scale_gate_hidden_np = np.concatenate(
                 [w1_scale_ms_stack_param, w3_scale_ms_stack_param], axis=1)
+            weight_scale_dtype = (ms.bfloat16 if self.ep_method
+                                  != EPMethod.ALLTOALL else ms.float32)
             w_scale_gate_hidden_param = ms.from_numpy(
-                w_scale_gate_hidden_np).astype(ms.bfloat16)
+                w_scale_gate_hidden_np).astype(weight_scale_dtype)
             self.parameter_dict[w_scale_gate_hidden_name] = ms.Parameter(
                 w_scale_gate_hidden_param,
                 name=w_scale_gate_hidden_name,
@@ -1000,19 +1030,30 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             qkv2l_quant_scale_name = f"{base_path}.quant_op.input_scale"
             qkv2l_rmsnorm_beta_name = f"{base_path}.quant_op.beta"
 
-            qkv2l_weight = np.concatenate((q2l_ms_param, kv2l_ms_param), 0)
+            if hasattr(self.config.model.model_config, "use_mla_pre"
+                       ) and self.config.model.model_config.use_mla_pre:
+                qkv2l_weight = np.concatenate((kv2l_ms_param, q2l_ms_param), 0)
+                qkv2l_bias = np.concatenate(
+                    (kv2l_quant_bias_ms_param, q2l_quant_bias_ms_param), 0)
+                qkv2l_scale = np.concatenate(
+                    (kv2l_dequant_scale_ms_param, q2l_dequant_scale_ms_param),
+                    0)
+            else:
+                qkv2l_weight = np.concatenate((q2l_ms_param, kv2l_ms_param), 0)
+                qkv2l_bias = np.concatenate(
+                    (q2l_quant_bias_ms_param, kv2l_quant_bias_ms_param), 0)
+                qkv2l_scale = np.concatenate(
+                    (q2l_dequant_scale_ms_param, kv2l_dequant_scale_ms_param),
+                    0)
+
             parameter_dict[qkv2l_weight_name] = ms.Parameter(
                 ms.Tensor(qkv2l_weight, ms.int8),
                 name=qkv2l_weight_name,
                 requires_grad=False)
-            qkv2l_bias = np.concatenate(
-                (q2l_quant_bias_ms_param, kv2l_quant_bias_ms_param), 0)
             parameter_dict[qkv2l_bias_name] = ms.Parameter(
                 ms.Tensor(qkv2l_bias, ms.int32),
                 name=qkv2l_bias_name,
                 requires_grad=False)
-            qkv2l_scale = np.concatenate(
-                (q2l_dequant_scale_ms_param, kv2l_dequant_scale_ms_param), 0)
             parameter_dict[qkv2l_scale_name] = ms.Parameter(
                 ms.Tensor(qkv2l_scale, ms.float32),
                 name=qkv2l_scale_name,
@@ -1159,6 +1200,66 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             weight_name = weight_name.replace('shared_head.', '')
         return weight_name
 
+    def infer_process_moe_with_ep_tp(self, src_hf_dir, hf_weight_map,
+                                     layer_id):
+        w1_list = []
+        w2_list = []
+        w3_list = []
+
+        for index in range(self.ep_start, self.ep_stop):
+            w1_hf_name = f"model.layers.{layer_id}.mlp.experts.{index}." \
+                         f"gate_proj.weight"
+            w2_hf_name = f"model.layers.{layer_id}.mlp.experts.{index}." \
+                         f"down_proj.weight"
+            w3_hf_name = f"model.layers.{layer_id}.mlp.experts.{index}." \
+                         f"up_proj.weight"
+
+            w1_ms_param, _ = self.get_safetensor_from_file_split_moe_tp_group(
+                w1_hf_name, src_hf_dir, hf_weight_map, split_axis=0)
+            w2_ms_param, _ = self.get_safetensor_from_file_split_moe_tp_group(
+                w2_hf_name, src_hf_dir, hf_weight_map, split_axis=1)
+            w3_ms_param, _ = self.get_safetensor_from_file_split_moe_tp_group(
+                w3_hf_name, src_hf_dir, hf_weight_map, split_axis=0)
+
+            w1_list.append(w1_ms_param)
+            w2_list.append(w2_ms_param)
+            w3_list.append(w3_ms_param)
+
+        return w1_list, w2_list, w3_list
+
+    def infer_process_moe_with_ep(self, src_hf_dir, hf_weight_map, layer_id):
+        w1_list = []
+        w2_list = []
+        w3_list = []
+
+        for index in range(self.ep_start, self.ep_stop):
+            w1_hf_name = f"model.layers.{layer_id}.mlp.experts.{index}." \
+                         f"gate_proj.weight"
+            w2_hf_name = f"model.layers.{layer_id}.mlp.experts.{index}." \
+                         f"down_proj.weight"
+            w3_hf_name = f"model.layers.{layer_id}.mlp.experts.{index}." \
+                         f"up_proj.weight"
+
+            w1_ms_param, _ = self.get_safetensor_from_file(
+                w1_hf_name, src_hf_dir, hf_weight_map)
+            w2_ms_param, _ = self.get_safetensor_from_file(
+                w2_hf_name, src_hf_dir, hf_weight_map)
+            w3_ms_param, _ = self.get_safetensor_from_file(
+                w3_hf_name, src_hf_dir, hf_weight_map)
+
+            w1_list.append(w1_ms_param)
+            w2_list.append(w2_ms_param)
+            w3_list.append(w3_ms_param)
+
+        return w1_list, w2_list, w3_list
+
+    def infer_process_moe(self, src_hf_dir, hf_weight_map, layer_id):
+        if self.moe_tp_size > 1:
+            return self.infer_process_moe_with_ep_tp(src_hf_dir, hf_weight_map,
+                                                     layer_id)
+        return self.infer_process_moe_with_ep(src_hf_dir, hf_weight_map,
+                                              layer_id)
+
     def infer_process_moe_routed_expert_ffn_weight(self, src_hf_dir, layer_id,
                                                    hf_weight_map):
         """process moe router expert weight"""
@@ -1169,6 +1270,14 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
         router_dense_ms_name = self.convert_weight_name(router_dense_hf_name)
         router_dense_ms_param, _ = self.get_safetensor_from_file(
             router_dense_hf_name, src_hf_dir, hf_weight_map)
+
+        if self.moe_split_ep and self.ep_method != EPMethod.ALLTOALL:
+            expert_idx = [idx for idx in range(router_dense_ms_param.shape[0])]
+            in_start_expert_idx = self.ep_group_nums * self.moe_ep_rank_id
+            expert_idx = expert_idx[
+                in_start_expert_idx:] + expert_idx[:in_start_expert_idx]
+            router_dense_ms_param = np.array(router_dense_ms_param)[expert_idx]
+
         self.parameter_dict[router_dense_ms_name] = ms.Parameter(
             ms.from_numpy(router_dense_ms_param).astype(ms.bfloat16),
             name=router_dense_ms_name,
@@ -1186,9 +1295,8 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
             name=e_score_correction_bias_ms_name,
             requires_grad=False)
 
-        w1_list = []
-        w2_list = []
-        w3_list = []
+        w1_list, w2_list, w3_list = \
+            self.infer_process_moe(src_hf_dir, hf_weight_map, layer_id)
 
         base_ms_name = f"model.layers.{layer_id}.feed_forward.routed_experts"
         w1_ms_name = f"{base_ms_name}.ffn.w1.weight"
@@ -1203,24 +1311,6 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
         w3_ms_name = (
             w3_ms_name if self.start_layer <= layer_id < self.end_layer
             else self.convert_mtp_weight_name(w3_ms_name))
-
-        for index in range(0, self.num_router_experts):
-            base_hf_name = f"model.layers.{layer_id}.mlp.experts.{index}"
-            w1_hf_name = f"{base_hf_name}.gate_proj.weight"
-            w1_ms_param, _ = self.get_safetensor_from_file_split_tp_group(
-                w1_hf_name, src_hf_dir, hf_weight_map, split_axis=0)
-
-            w2_hf_name = f"{base_hf_name}.down_proj.weight"
-            w2_ms_param, _ = self.get_safetensor_from_file_split_tp_group(
-                w2_hf_name, src_hf_dir, hf_weight_map, split_axis=1)
-
-            w3_hf_name = f"{base_hf_name}.up_proj.weight"
-            w3_ms_param, _ = self.get_safetensor_from_file_split_tp_group(
-                w3_hf_name, src_hf_dir, hf_weight_map, split_axis=0)
-
-            w1_list.append(w1_ms_param)
-            w2_list.append(w2_ms_param)
-            w3_list.append(w3_ms_param)
 
         w1_ms_stack_param = np.stack(w1_list, axis=0)
         w2_ms_stack_param = np.stack(w2_list, axis=0)

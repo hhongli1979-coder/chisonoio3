@@ -44,8 +44,8 @@ from vllm.distributed.parallel_state import (
 from vllm.forward_context import get_forward_context
 from vllm.logger import init_logger
 from vllm.model_executor.models.interfaces import SupportsPP
+from vllm.model_executor.layers.sampler import get_sampler
 
-from vllm_mindspore.model_executor.layers.sampler import get_sampler
 from vllm_mindspore.model_executor.models.attention_mask import (
     MLALowerTriangularMask)
 
@@ -60,6 +60,7 @@ from vllm_mindspore.model_executor.models.utils import (
     make_empty_intermediate_tensors_factory)
 
 with contextlib.suppress(ImportError):
+    # DLLM
     # Need to apply dllm pd patch on vllm to use pd disagg related functions
     from vllm.attention.layer import maybe_save_kv_layer_to_connector
 
@@ -202,6 +203,7 @@ class DeepseekV3ForCausalLM(MfModelBase, SupportsPP):
             key_cache.append(k_cache)
         return mutable(key_cache), None
 
+    # DLLM
     def connector_send_kvcache(self):
         logger.debug("reached deepseek_v3 connector_send_kvcache")
         _pynative_executor.sync()

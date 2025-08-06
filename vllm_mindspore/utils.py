@@ -184,16 +184,58 @@ def is_mindone_model_backend():
             == vllmModelBackendEnum.MIND_ONE)
 
 
+# DLLM
 def register_connector():
     try:
         from vllm.distributed.kv_transfer.kv_connector.factory import (
             KVConnectorFactory)
 
+        # use D2H for KVtransfer
         KVConnectorFactory.register_connector(
             "DLLMDsConnector", "dllm.dkvc.v1.dllm_ds_connector",
             "DLLMDsConnector")
+        # use D2D for KVtransfer
+        KVConnectorFactory.register_connector(
+            "DLLMDsD2DConnector", "dllm.dkvc.v1.dllm_ds_d2d_connector",
+            "DLLMDsD2DConnector")
     except:  # noqa: E722
         pass
+
+
+def is_version_at_least(current_version, base_version):
+    """
+        return current_version >= base_version.
+        Check whether the current version is higher than or equal to the
+        base version.
+        for current_version: 1.8.1, base_version: 1.11.0, it return False.
+    """
+    version_split_char = '.'
+    if version_split_char not in base_version or version_split_char \
+        not in current_version:
+        raise ValueError(
+            "The version string will contain the `.`."
+            "For example, current_version 1.8.1， base_version: 1.11.0.")
+    for x, y in zip(current_version.split(version_split_char),
+                    base_version.split(version_split_char)):
+        if not x.isdigit() or not y.isdigit():
+            continue
+        if int(x) != int(y):
+            return int(x) >= int(y)
+    return True
+
+
+def get_ascend_soc_version():
+    """Get ascend soc version."""
+    if is_version_at_least(ms.__version__, "2.2.0"):
+        from mindspore._c_expression import MSContext
+        return MSContext.get_instance().get_ascend_soc_version()
+    raise ValueError("The get_ascend_soc_version function is only "
+                     "supported on MindSpore 2.6 and above.")
+
+
+def is_310p():
+    device = get_ascend_soc_version()
+    return device in ['310p', 'ascend310p']
 
 
 def check_ready():
@@ -238,7 +280,12 @@ def convert_np_to_ms_dtype(value):
 
 
 # Replace the directly loaded module in vllm, such as 'from module import xxx'
-def update_modules(name, module):
+def update_modules(name: str, module):
+    valid_modules = ("vllm", )
+    if name.split(".")[0] not in valid_modules:
+        raise KeyError(
+            "The target module should be one of {}, but got {}!".format(
+                valid_modules, name))
     logger.debug(f"replace module {0} by {1}".format(name, module))
     sys.modules.update({name: module})
 

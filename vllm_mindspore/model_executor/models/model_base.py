@@ -33,6 +33,7 @@ from vllm.sequence import IntermediateTensors
 
 from vllm_mindspore.model_executor.models.attention_mask import (
     LowerTriangularMask)
+from vllm_mindspore.model_executor.utils import set_model_context
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 from vllm_mindspore.v1.attention.backends.ms_attn import MsAttentionMetadata
 
@@ -102,7 +103,7 @@ class MsModelBase:
         self.is_multi_step_chunked_prefill = (self.is_multi_step
                                               and self.enable_chunked_prefill)
 
-        self.set_flags = False
+        self.set_flags: bool = False
         self.kv_caches: list[Any] = []
         self.casual_mask = LowerTriangularMask(
             dtype=self.model_config.dtype,
@@ -197,13 +198,15 @@ class MsModelBase:
         inputs_embeds: Optional[Tensor] = None,
         previous_hidden_states: Optional[Tensor] = None,
         spec_step_idx: int = 0,
+        **kwargs,
     ) -> Union[Tensor, IntermediateTensors]:
         return self.forward(input_ids,
                             positions,
                             intermediate_tensors,
                             inputs_embeds,
                             previous_hidden_states=previous_hidden_states,
-                            spec_step_idx=spec_step_idx)
+                            spec_step_idx=spec_step_idx,
+                            **kwargs)
 
     def forward(self,
                 input_ids: Tensor,
@@ -251,7 +254,12 @@ class MsModelBase:
             "Function load_weights should be Implemented!")
 
     def _dummy_attention_metadata(self, input_ids: Tensor, positions: Tensor):
-        input_len = input_ids.shape[0]
+        if input_ids is not None:
+            input_len = input_ids.shape[0]
+        elif positions is not None:
+            # input_ids is None in multi modal model with v1 arch
+            input_len = positions.shape[-1]
+
         max_seq_len = ms.Tensor(input_len, dtype=ms.int32)
         seq_lengths = ms.Tensor([input_len], dtype=ms.int32)
         q_seq_lens_np = np.array([input_len], dtype=np.int32)
@@ -310,13 +318,15 @@ class MsModelBase:
             query_lens_np = attn_metadata.q_seq_lens_np
             seq_lens_np = attn_metadata.seq_lens_np
 
+        if input_ids is not None:
+            input_ids = input_ids.astype(ms.int32)
         q_seq_lens = ms.Tensor(query_lens_np, dtype=ms.int32)
         position_ids = ms.Tensor(positions, dtype=ms.int32)
         attention_mask = self.casual_mask.gen_attention_mask(
-            is_prefill, positions, query_lens_np)
+            is_prefill, positions, query_lens_np, attn_metadata)
 
         model_inputs = {}
-        model_inputs["input_ids"] = input_ids.astype(ms.int32)
+        model_inputs["input_ids"] = input_ids
         model_inputs["batch_valid_length"] = ms.from_numpy(seq_lens_np)
         model_inputs["block_tables"] = attn_metadata.block_tables
         model_inputs["slot_mapping"] = attn_metadata.slot_mapping
@@ -337,15 +347,21 @@ class NativeModel(MsModelBase):
         if vllm_config.lora_config is not None:
             # native model lora only support pynative mode now
             vllm_config.model_config.enforce_eager = True
-        self.is_graph_mode = not vllm_config.model_config.enforce_eager
-        self.prev_prefill = False
-        self.run_model = None
+        self.is_eager_mode = vllm_config.model_config.enforce_eager
+        self.prefill_graph = None
+        self.decode_graph = None
 
     @property
     def ready_model(self) -> nn.Cell:
         if self.model is None:
             raise RuntimeError("Model not initialized")
         return self.model
+
+    @property
+    def ready_lm_head(self) -> nn.Cell:
+        if self.lm_head is None:
+            raise RuntimeError("lm head not initialized")
+        return self.lm_head
 
     def common_preprocess(self, vllm_config, prefix=""):
         self.set_modules({"model": self.model, "lm_head": self.lm_head})
@@ -364,9 +380,28 @@ class NativeModel(MsModelBase):
             compilation_config.static_forward_context[str(
                 i)] = self.kv_caches[i]
 
-    def set_model_inputs(self, is_prefill, intermediate_tensors):
-        dyn_input_ids = Tensor(shape=[None], dtype=mstype.int32)
-        dyn_position_ids = Tensor(shape=[None], dtype=mstype.int32)
+    def set_model_inputs(self,
+                         input_ids=None,
+                         position_ids=None,
+                         intermediate_tensors=None,
+                         inputs_embeds=None):
+        if input_ids is None:
+            dyn_input_ids = None
+        else:
+            dyn_input_ids = ms.Tensor(shape=[None] * input_ids.ndim,
+                                      dtype=mstype.int32)
+
+        if position_ids is None:
+            dyn_position_ids = None
+        else:
+            dyn_position_ids = ms.Tensor(shape=[None] * position_ids.ndim,
+                                         dtype=mstype.int32)
+
+        if inputs_embeds is None:
+            dyn_inputs_embeds = None
+        else:
+            dyn_inputs_embeds = ms.Tensor(shape=[None] * inputs_embeds.ndim,
+                                          dtype=inputs_embeds.dtype)
 
         block_size = self.cache_config.block_size
         num_kv_heads = self.model_config.get_num_kv_heads(self.parallel_config)
@@ -387,18 +422,13 @@ class NativeModel(MsModelBase):
         dyn_value_caches = mutable(
             [dyn_value_cache for _ in range(num_layers)])
 
-        dyn_slot_mapping = Tensor(shape=[
-            None,
-        ], dtype=mstype.int32)
+        dyn_slot_mapping = Tensor(shape=[None], dtype=mstype.int32)
         dynamic_attention_mask = Tensor(shape=[None, None],
                                         dtype=self.model_config.dtype)
-        dyn_batch_valid_length = Tensor(shape=[
-            None,
-        ], dtype=mstype.int32)
-        dyn_q_seq_lens = Tensor(shape=[
-            None,
-        ], dtype=mstype.int32)
+        dyn_batch_valid_length = Tensor(shape=[None], dtype=mstype.int32)
+        dyn_q_seq_lens = Tensor(shape=[None], dtype=mstype.int32)
         dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
+
         if intermediate_tensors is None:
             dyn_hidden_states = None
             dyn_residual = None
@@ -407,18 +437,36 @@ class NativeModel(MsModelBase):
                                        dtype=self.model_config.dtype)
             dyn_residual = Tensor(shape=[None, None],
                                   dtype=self.model_config.dtype)
-        dyn_inputs_embeds = None
-        self.ready_model.set_inputs(
-            dyn_input_ids, dyn_position_ids, dyn_key_caches, dyn_value_caches,
-            is_prefill, dyn_slot_mapping, dynamic_attention_mask,
-            dyn_batch_valid_length, dyn_q_seq_lens, dyn_block_tables,
-            dyn_hidden_states, dyn_residual, dyn_inputs_embeds)
+
+        self.ready_model.set_inputs(dyn_input_ids, dyn_position_ids,
+                                    dyn_key_caches, dyn_value_caches,
+                                    dyn_slot_mapping, dynamic_attention_mask,
+                                    dyn_batch_valid_length, dyn_q_seq_lens,
+                                    dyn_block_tables, dyn_hidden_states,
+                                    dyn_residual, dyn_inputs_embeds)
+
+        dynamic_hidden_states = Tensor(shape=[None, None],
+                                       dtype=self.model_config.dtype)
+        self.ready_lm_head.set_inputs(dynamic_hidden_states)
+
 
     def prepare_inputs(self, input_ids, positions, intermediate_tensors,
                        inputs_embeds):
         model_inputs, is_prefill = self.prepare_base_inputs(
             input_ids, positions)
 
+
+        new_model_inputs = {}
+        new_model_inputs["input_ids"] = model_inputs["input_ids"]
+        new_model_inputs["batch_valid_length"] = model_inputs[
+            "batch_valid_length"]
+        new_model_inputs["block_tables"] = model_inputs["block_tables"]
+        new_model_inputs["slot_mapping"] = model_inputs["slot_mapping"]
+        new_model_inputs["positions"] = model_inputs["position_ids"]
+        new_model_inputs["q_seq_lens"] = model_inputs["q_seq_lens"]
+        new_model_inputs["attn_mask"] = model_inputs["attention_mask"]
+        new_model_inputs["key_caches"] = model_inputs["key_cache"]
+        new_model_inputs["value_caches"] = model_inputs["value_cache"]
         # for pp
         if intermediate_tensors is None:
             model_inputs["hidden_states"] = None
@@ -431,7 +479,7 @@ class NativeModel(MsModelBase):
         # for multimodal model
         model_inputs["inputs_embeds"] = inputs_embeds
 
-        return model_inputs, is_prefill
+        return new_model_inputs, is_prefill
 
     def exec_model(self,
                    input_ids: Tensor,
@@ -443,34 +491,34 @@ class NativeModel(MsModelBase):
                                                        intermediate_tensors,
                                                        inputs_embeds)
 
-        if self.prev_prefill != is_prefill and self.is_graph_mode:
-            self.set_model_inputs(is_prefill, intermediate_tensors)
-        self.prev_prefill = is_prefill
-
         # for dummy_attention_metadata
         if is_prefill and not self.set_flags:
             self.set_flags = True
 
-        if self.run_model is None:
-            self.run_model = ms.jit(
-                function=self.model,
-                jit_level='O0') if self.is_graph_mode else self.model
-        if self.model is None:
-            raise RuntimeError("model is not initialized")
-        model_output = self.run_model(
-            input_ids=model_inputs["input_ids"],
-            positions=model_inputs["position_ids"],
-            key_caches=model_inputs["key_cache"],
-            value_caches=model_inputs["value_cache"],
-            is_prefill=is_prefill,
-            slot_mapping=model_inputs["slot_mapping"],
-            attn_mask=model_inputs["attention_mask"],
-            batch_valid_length=model_inputs["batch_valid_length"],
-            q_seq_lens=model_inputs["q_seq_lens"],
-            block_tables=model_inputs["block_tables"],
-            hidden_states=model_inputs["hidden_states"],
-            residual=model_inputs["residual"],
-            inputs_embeds=model_inputs["inputs_embeds"],
-        )  # type: ignore[misc]
+        # eager mode
+        if self.is_eager_mode:
+            set_model_context("is_prefill", is_prefill)
+            model_output = self.model(**model_inputs)
+            return model_output
 
+        # graph mode
+        if is_prefill:
+            self.model.phase = "prefill"
+            if self.prefill_graph is None:
+                set_model_context("is_prefill", True)
+                self.model._set_jit_graph_name("prefill")
+                self.set_model_inputs(input_ids, positions,
+                                      intermediate_tensors, inputs_embeds)
+                self.prefill_graph = ms.jit(function=self.model,
+                                            jit_level="O0")
+            model_output = self.prefill_graph(**model_inputs)
+        else:
+            self.model.phase = "increment"
+            if self.decode_graph is None:
+                set_model_context("is_prefill", False)
+                self.model._set_jit_graph_name("decode")
+                self.set_model_inputs(input_ids, positions,
+                                      intermediate_tensors, inputs_embeds)
+                self.decode_graph = ms.jit(function=self.model, jit_level="O0")
+            model_output = self.decode_graph(**model_inputs)
         return model_output
