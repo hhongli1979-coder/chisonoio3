@@ -22,9 +22,17 @@ from typing import Any, Optional
 
 import mindspore as ms
 import numpy as np
-from mindspore import Generator as msGenerator
 from mindspore import Tensor, mint, mutable
+from mindspore import Generator as msGenerator
+from vllm_mindspore.v1.attention.backends.ms_attn import MsAttentionMetadata
+from vllm_mindspore.utils import get_valid_dtype, get_dtype_size, get_fa3_no_quant_layers
+from vllm_mindspore.model_executor.layers.rotary_embedding import InferMRotaryEmbedding as MRotaryEmbedding  # type: ignore[attr-defined]
+
+from vllm.v1.outputs import ModelRunnerOutput
 from vllm.attention import AttentionType
+from vllm.v1.kv_cache_interface import FullAttentionSpec, KVCacheSpec, SlidingWindowSpec
+from vllm_mindspore.v1.kv_cache_interface import MLAQuantFullAttentionSpec
+from vllm.v1.utils import bind_kv_cache
 from vllm.logger import init_logger
 from vllm.sampling_params import SamplingType
 from vllm.v1.kv_cache_interface import (FullAttentionSpec, KVCacheSpec,
@@ -223,12 +231,38 @@ def _allocate_kv_cache_tensors(self, kv_cache_config):
     use_mla = kv_cache_spec.use_mla
     dtype = kv_cache_spec.dtype
     coef = 1 if use_mla else 2
+    use_mla_op = bool(self.vllm_config.additional_config and self.vllm_config.additional_config.get('use_mla_op') == 1)
+    fa3_quant = bool(self.vllm_config.additional_config and self.vllm_config.additional_config.get('fa3_quant') == 1)
+    fa3_no_quant_layers = get_fa3_no_quant_layers()
+    kv_lora_rank = getattr(self.vllm_config.model_config.hf_text_config, 'kv_lora_rank', 0)
+    qk_rope_head_dim = getattr(self.vllm_config.model_config.hf_text_config, 'qk_rope_head_dim', 0)
+    def get_dtype_from_groups(layer_name, kv_cache_groups):
+        for group in kv_cache_groups:
+            if layer_name in group.layer_names:
+                kv_cache_spec = group.kv_cache_spec
+                use_mla = kv_cache_spec.use_mla
+                dtype = kv_cache_spec.dtype
+                coef = 1 if use_mla else 2
+                return dtype, coef
+        return None, None
 
     kv_cache_raw_tensors: dict[str, Tensor] = {}
     target_dtype = get_valid_dtype(dtype)
     dtype_size = get_dtype_size(target_dtype)
+    print("target_dtype----", target_dtype)
     for kv_cache_tensor in kv_cache_config.kv_cache_tensors:
+        assert len(kv_cache_tensor.shared_by) == 1
         raw_tensors = []
+        layer_name = kv_cache_tensor.shared_by[0]
+        if fa3_quant:
+            target_dtype, coef = get_dtype_from_groups(layer_name, kv_cache_config.kv_cache_groups)
+            dtype_size = get_dtype_size(target_dtype)
+        is_fa3_quant_layer = use_mla_op and fa3_quant and layer_name not in fa3_no_quant_layers
+        print("is_fa3_quant_layer----", is_fa3_quant_layer, "layer_name", layer_name)
+        if is_fa3_quant_layer:
+            raw_tensor_shape = kv_cache_tensor.size
+        else:
+            raw_tensor_shape = kv_cache_tensor.size // dtype_size // coef
         raw_tensor_shape = kv_cache_tensor.size // dtype_size // coef
         for i in range(coef):
             # Formulas for calculating each parameter:
@@ -239,11 +273,26 @@ def _allocate_kv_cache_tensors(self, kv_cache_config):
             #    self.block_size * self.num_kv_heads * self.head_size *
             #    get_dtype_size(self.dtype))
             # 4. kv cache shape: num_blocks, block_size, num_kv_heads, head_size
-            raw_tensor_split = mint.zeros(
-                raw_tensor_shape,
-                dtype=target_dtype,
-            )
-            raw_tensors.append(raw_tensor_split)
+            if not use_mla_op:
+                raw_tensors.extend(
+                    [torch.zeros(raw_tensor_shape, dtype=target_dtype, device=self.device)]
+                )
+            elif is_fa3_quant_layer:
+                raw_tensors.extend(
+                    # rope_cache dtype is bfloat16, and the target_dtype is int8, so need to add twice qk_rope_head_dim
+                    [torch.zeros(int(raw_tensor_shape * kv_lora_rank / (kv_lora_rank + qk_rope_head_dim * 2)),
+                                dtype=target_dtype, device=self.device),
+                    torch.zeros(int(raw_tensor_shape * qk_rope_head_dim / (kv_lora_rank + qk_rope_head_dim * 2)),
+                                dtype=self.vllm_config.model_config.dtype, device=self.device)]
+                )
+            else:
+                raw_tensors.extend(
+                    [torch.zeros(int(raw_tensor_shape * kv_lora_rank / (kv_lora_rank + qk_rope_head_dim)),
+                                dtype=target_dtype, device=self.device),
+                    torch.zeros(int(raw_tensor_shape * qk_rope_head_dim / (kv_lora_rank + qk_rope_head_dim)),
+                                dtype=target_dtype, device=self.device)]
+                )
+
         for layer_name in kv_cache_tensor.shared_by:
             kv_cache_raw_tensors[layer_name] = tuple(raw_tensors)
 
@@ -271,6 +320,11 @@ def _reshape_kv_cache_tensors(
         Dict[str, Tensor]: A map between layer names to their 
         corresponding memory buffer for KV cache.
     """
+    use_mla_op = bool(self.vllm_config.additional_config and self.vllm_config.additional_config.get('use_mla_op') == 1)
+    fa3_quant = bool(self.vllm_config.additional_config and self.vllm_config.additional_config.get('fa3_quant') == 1)
+    kv_lora_rank = getattr(self.vllm_config.model_config.hf_text_config, 'kv_lora_rank', 0)
+    qk_rope_head_dim = getattr(self.vllm_config.model_config.hf_text_config, 'qk_rope_head_dim', 0)
+    fa3_no_quant_layers = get_fa3_no_quant_layers()
     kv_caches: dict[str, tuple] = {}
     for i, kv_cache_group_spec in enumerate(kv_cache_config.kv_cache_groups):
         kv_cache_spec = kv_cache_group_spec.kv_cache_spec
@@ -279,9 +333,14 @@ def _reshape_kv_cache_tensors(
             raw_tensor = kv_cache_raw_tensors[layer_name]
             target_dtype = get_valid_dtype(kv_cache_spec.dtype)
             dtype_size = get_dtype_size(target_dtype)
-            num_blocks = (raw_tensor[0].numel() * coef * dtype_size //
-                          kv_cache_spec.page_size_bytes)
-            if isinstance(kv_cache_spec, FullAttentionSpec):
+            is_fa3_quant_layer = use_mla_op and fa3_quant and layer_name not in fa3_no_quant_layers
+            if is_fa3_quant_layer:
+                num_blocks = (raw_tensor[0].numel() + raw_tensor[1].numel() * 2) * coef  // kv_cache_spec.page_size_bytes
+            else:
+                num_blocks = \
+                    (raw_tensor[0].numel() if not use_mla_op else (raw_tensor[0].numel() + raw_tensor[1].numel())) * \
+                    coef * dtype_size // kv_cache_spec.page_size_bytes
+            if isinstance(kv_cache_spec, (FullAttentionSpec, MLAQuantFullAttentionSpec)):
                 kv_cache_shape = self.attn_backends[i].get_kv_cache_shape(
                     num_blocks, kv_cache_spec.block_size,
                     kv_cache_spec.num_kv_heads, kv_cache_spec.head_size)
@@ -304,10 +363,29 @@ def _reshape_kv_cache_tensors(
                     for i in range(len(kv_cache_stride_order))
                 ]
                 kv_cache_layer = []
-                for kv_cache_raw_tensor in kv_cache_raw_tensors[layer_name]:
-                    cache_block = kv_cache_raw_tensor.view(
-                        kv_cache_shape[1:]).permute(*inv_order[1:])
-                    kv_cache_layer.append(cache_block)
+                for idx, kv_cache_raw_tensor in enumerate(
+                        kv_cache_raw_tensors[layer_name]):
+                    if use_mla_op:
+                        cache_shape = [
+                            *(kv_cache_shape[1:-1]),
+                            kv_lora_rank if idx == 0 else qk_rope_head_dim
+                        ]
+                        cache_block = kv_cache_raw_tensor.view(
+                            cache_shape).permute(*inv_order[1:])
+                    else:
+                        cache_block = kv_cache_raw_tensor.view(kv_cache_shape[1:]).permute(*inv_order[1:])
+                    if fa3_quant:
+                        num_blocks, block_size, _, _ = cache_block.shape
+                        cache_block = ops.reshape(cache_block, (num_blocks, block_size, -1))
+                        from mindspore.common.api import _pynative_executor
+                        cache_block_nz = ops.auto_generate.format_cast(cache_block, 29)
+                        _pynative_executor.sync()
+                        import gc
+                        del cache_block
+                        gc.collect()
+                        kv_cache_layer.append(cache_block_nz)
+                    else:
+                        kv_cache_layer.append(cache_block)
                 kv_caches[layer_name] = mutable(tuple(kv_cache_layer))
             else:
                 raise NotImplementedError
@@ -524,6 +602,9 @@ def get_kv_cache_spec(self) -> dict[str, KVCacheSpec]:
     forward_ctx = self.vllm_config.compilation_config.static_forward_context
     block_size = self.vllm_config.cache_config.block_size
     use_mla = self.vllm_config.model_config.use_mla
+    use_mla_op = bool(self.vllm_config.additional_config and self.vllm_config.additional_config.get('use_mla_op') == 1)
+    fa3_quant = bool(self.vllm_config.additional_config and self.vllm_config.additional_config.get('fa3_quant') == 1)
+    fa3_no_quant_layers = get_fa3_no_quant_layers()
     kv_cache_spec: dict[str, KVCacheSpec] = {}
     for layer_name, attn_module in forward_ctx.items():
         # vllm-mindspore AttentionWrapper is not an Attention isinstance
@@ -538,12 +619,24 @@ def get_kv_cache_spec(self) -> dict[str, KVCacheSpec]:
                     sliding_window=attn_module.sliding_window,
                     use_mla=use_mla)
             else:
-                kv_cache_spec[layer_name] = FullAttentionSpec(
+                kv_cache_dtype = self.kv_cache_dtype
+                fa3_quant_layer = layer_name not in fa3_no_quant_layers
+                if fa3_quant and not fa3_quant_layer:
+                    kv_cache_dtype = self.vllm_config.model_config.dtype
+                if use_mla_op and fa3_quant and fa3_quant_layer:
+                    kv_cache_spec[layer_name] = MLAQuantFullAttentionSpec(
                     block_size=block_size,
                     num_kv_heads=attn_module.num_kv_heads,
                     head_size=attn_module.head_size,
-                    dtype=self.kv_cache_dtype,
+                    dtype=kv_cache_dtype,
                     use_mla=use_mla)
+                else:
+                    kv_cache_spec[layer_name] = FullAttentionSpec(
+                        block_size=block_size,
+                        num_kv_heads=attn_module.num_kv_heads,
+                        head_size=attn_module.head_size,
+                        dtype=kv_cache_dtype,
+                        use_mla=use_mla)
         elif attn_module.attn_type in (AttentionType.ENCODER,
                                        AttentionType.ENCODER_ONLY):
             # encoder-only attention does not need KV cache.
