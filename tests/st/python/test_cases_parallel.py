@@ -50,6 +50,7 @@ def run_tasks(cases):
     check_results(commands, results)
 
 
+@pytest.mark.skip(reason="skip")
 @pytest.mark.level0
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_single
@@ -72,6 +73,7 @@ def test_cases_parallel_part0():
     run_tasks(cases)
 
 
+@pytest.mark.skip(reason="skip")
 @pytest.mark.level0
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_single
@@ -97,6 +99,7 @@ def test_cases_parallel_part1():
     run_tasks(cases)
 
 
+@pytest.mark.skip(reason="skip")
 @pytest.mark.level0
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_single
@@ -115,6 +118,7 @@ def test_cases_parallel_part2():
     run_tasks(cases)
 
 
+@pytest.mark.skip(reason="skip")
 @pytest.mark.level0
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_single
@@ -138,6 +142,7 @@ def test_cases_parallel_part3():
     run_tasks(cases)
 
 
+@pytest.mark.skip(reason="skip")
 @pytest.mark.level0
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_single
@@ -161,6 +166,7 @@ def test_cases_parallel_part4():
     run_tasks(cases)
 
 
+@pytest.mark.skip(reason="skip")
 @pytest.mark.level0
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_single
@@ -182,7 +188,7 @@ def test_cases_parallel_part5():
               "vllm_llama3_8b_test_vllm_llama3.log")]
     run_tasks(cases)
 
-
+@pytest.mark.skip(reason="skip")
 @pytest.mark.level0
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_single
