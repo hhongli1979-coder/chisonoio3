@@ -27,7 +27,7 @@
 # type: ignore
 # isort:skip_file
 
-from typing import (TYPE_CHECKING, Optional, Union)
+from typing import (TYPE_CHECKING, Optional, Union, Tuple)
 from collections.abc import Iterable
 
 if TYPE_CHECKING:
@@ -325,6 +325,7 @@ class Qwen2Model(nn.Cell):
             self.norm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps)
         else:
             self.norm = PPMissingLayer()
+        self.aux_hidden_state_layers: tuple[int] = tuple()
 
     def get_input_embeddings(self, input_ids: Tensor) -> Tensor:
         return self.embed_tokens(input_ids)
@@ -355,11 +356,14 @@ class Qwen2Model(nn.Cell):
             hidden_states = intermediate_tensors["hidden_states"]
             residual = intermediate_tensors["residual"]
 
-        for i in range(self.start_layer, self.end_layer):  # PP 并行对层进行切分
-            layer = self.layers[i]
+        aux_hidden_states = []
+        for idx, layer in enumerate(
+                self.layers[self.start_layer:self.end_layer]):
+            if idx in self.aux_hidden_state_layers:
+                aux_hidden_states.append(hidden_states + residual)
             hidden_states, residual = layer(positions, hidden_states,
-                                            key_caches[i - self.start_layer],
-                                            value_caches[i - self.start_layer],
+                                            key_caches[idx - self.start_layer],
+                                            value_caches[idx - self.start_layer],
                                             is_prefill, slot_mapping,
                                             attn_mask, batch_valid_length,
                                             q_seq_lens, block_tables, residual)
@@ -369,6 +373,8 @@ class Qwen2Model(nn.Cell):
                 "residual": residual
             })
         hidden_states, _ = self.norm(hidden_states, residual)
+        if len(aux_hidden_states) > 0:
+            return hidden_states, aux_hidden_states
         return hidden_states
 
     def load_split_weights(self, weights: Iterable[tuple[str, Tensor]],
@@ -584,3 +590,10 @@ class Qwen2ForCausalLM(NativeModel, SupportsLoRA):
         logits = self.logits_processor(self.lm_head, hidden_states,
                                        sampling_metadata)
         return logits
+    
+    def set_aux_hidden_state_layers(self, layers: tuple[int]) -> none:
+        self.model.aux_hidden_state_layers = layers
+
+    def get_eagle3_aux_hidden_state_layers(self) -> tuple[int]:
+        num_layers = len(self.model.layers)
+        return (2, num_layers // 2, num_layers - 3)

@@ -180,6 +180,58 @@ def _verify_args(self) -> None:
             f"max_num_partial_prefills ({self.max_num_partial_prefills}).")
 
 
+def _verify_args_spec(self) -> None:
+    if self.num_speculative_tokens is None:
+        raise ValueError(
+            "num_speculative_tokens must be provided with "
+            "speculative model unless the draft model config contains an "
+            "n_predict parameter.")
+
+    if self.num_speculative_tokens <= 0:
+        raise ValueError("Expected num_speculative_tokens to be greater "
+                         f"than zero ({self.num_speculative_tokens}).")
+
+    if self.draft_model_config:
+        self.draft_model_config.verify_with_parallel_config(
+            self.draft_parallel_config)
+        # Validate and set draft token acceptance related settings.
+
+    if self.acceptance_method is None:
+        raise ValueError("acceptance_method is not set. "
+                         "Expected values are rejection_sampler or "
+                         "typical_acceptance_sampler.")
+
+    if (self.acceptance_method != 'rejection_sampler'
+            and self.acceptance_method != 'typical_acceptance_sampler'):
+        raise ValueError(
+            "Expected acceptance_method to be either "
+            "rejection_sampler or typical_acceptance_sampler. Instead it "
+            f"is {self.acceptance_method}")
+
+    if self.acceptance_method == "typical_acceptance_sampler" and (
+        (self.posterior_threshold is not None
+         and self.posterior_threshold < 0) or
+        (self.posterior_alpha is not None and self.posterior_alpha < 0)):
+        raise ValueError(
+            "Expected the posterior_threshold and posterior_alpha of "
+            "typical_acceptance_sampler to be > 0. "
+            "Instead found posterior_threshold = "
+            f"{self.posterior_threshold} and posterior_alpha = "
+            f"{self.posterior_alpha}")
+
+    if (self.disable_by_batch_size is not None
+            and self.disable_by_batch_size < 2):
+        raise ValueError("Expect the batch size threshold of disabling "
+                         "speculative decoding is > 1, but got "
+                         f"{self.disable_by_batch_size=}")
+
+    if self.method == "eagle3" and self.target_model_config and \
+        "qwen2" not in self.target_model_config.hf_text_config.model_type:
+        raise ValueError(
+            "Eagle3 is only supported for Qwen2 models. "
+            f"Got {self.target_model_config.hf_text_config.model_type=}")
+
+
 def model_post_init(self, __context) -> None:
 
     count_none = self.custom_ops.count("none")

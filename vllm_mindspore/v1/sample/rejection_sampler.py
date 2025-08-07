@@ -18,16 +18,22 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# isort: skip_file
 
 from typing import Optional
 
+import mindspore as ms
+import mindspore.ops as ops
+import numpy as np
 import torch
 import torch.nn as nn
+from mindspore import Tensor, ops
+from mindspore.common import dtype as mstype
 from vllm.logger import init_logger
 from vllm.v1.sample.metadata import SamplingMetadata
 from vllm.v1.sample.ops.topk_topp_sampler import apply_top_k_top_p
 from vllm.v1.spec_decode.metadata import SpecDecodeMetadata
+
+from vllm_mindspore.v1.sample.ops.topk_topp_sampler import apply_top_k_top_p
 
 logger = init_logger(__name__)
 
@@ -36,7 +42,6 @@ GREEDY_TEMPERATURE = -1
 # Maximum number of speculative draft tokens allowed per request in a single
 # step. This value is chosen to be large enough to handle typical use cases.
 MAX_SPEC_LEN = 32
-
 
 class RejectionSampler(nn.Module):
     """
@@ -65,13 +70,13 @@ class RejectionSampler(nn.Module):
         self,
         metadata: SpecDecodeMetadata,
         # [num_tokens, vocab_size]
-        draft_probs: Optional[torch.Tensor],
+        draft_probs: Optional[Tensor],
         # [num_tokens, vocab_size]
-        target_logits: torch.Tensor,
+        target_logits: Tensor,
         # [batch_size, 1]
-        bonus_token_ids: torch.Tensor,
+        bonus_token_ids: Tensor,
         sampling_metadata: SamplingMetadata,
-    ) -> torch.Tensor:
+    ) -> Tensor:
         '''
         Args:
             metadata:
@@ -100,10 +105,12 @@ class RejectionSampler(nn.Module):
             output_token_ids (torch.Tensor):
                 A tensor containing the final output token IDs.
         '''
+        # print("================reject_sampler=========================")
         assert metadata.max_spec_len <= MAX_SPEC_LEN
         # [num_tokens, vocab_size]
         # NOTE(woosuk): `target_logits` can be updated in place inside the
         # `compute_probs` function.
+
         target_probs = compute_probs(
             target_logits,
             metadata.cu_num_draft_tokens,
@@ -124,7 +131,7 @@ class RejectionSampler(nn.Module):
 
     @staticmethod
     def parse_output(
-        output_token_ids: torch.Tensor,
+        output_token_ids: Tensor,
         vocab_size: int,
     ) -> list[list[int]]:
         """Parse the output of the rejection sampler.
@@ -152,20 +159,20 @@ class RejectionSampler(nn.Module):
 
 def rejection_sample(
     # [num_tokens]
-    draft_token_ids: torch.Tensor,
+    draft_token_ids: Tensor,
     # [batch_size]
     num_draft_tokens: list[int],
     max_spec_len: int,
     # [batch_size]
-    cu_num_draft_tokens: torch.Tensor,
+    cu_num_draft_tokens: Tensor,
     # [num_tokens, vocab_size]
-    draft_probs: Optional[torch.Tensor],
+    draft_probs: Optional[Tensor],
     # [num_tokens, vocab_size]
-    target_probs: torch.Tensor,
+    target_probs: Tensor,
     # [batch_size, 1]
-    bonus_token_ids: torch.Tensor,
+    bonus_token_ids: Tensor,
     sampling_metadata: SamplingMetadata,
-) -> torch.Tensor:
+) -> Tensor:
     assert draft_token_ids.ndim == 1
     assert draft_probs is None or draft_probs.ndim == 2
     assert cu_num_draft_tokens.ndim == 1
@@ -187,28 +194,36 @@ def rejection_sample(
         dtype=torch.int32,  # Consistent with SamplerOutput.sampled_token_ids.
         device=device,
     )
-    output_token_ids.fill_(PLACEHOLDER_TOKEN_ID)
+    output_token_ids.fill_(PLACEHOLDER_TOKEN_ID) 
+    #     output_token_ids = Tensor(np.full(
+    #     (batch_size, max_spec_len + 1), 
+    #     fill_value=PLACEHOLDER_TOKEN_ID, 
+    #     dtype=np.int32), # Use np.int32 here to match np.full
+    #     dtype=mstype.int32,
+    # )
+    # print(f"[reject_sampler]output_token_ids after fill_{output_token_ids}")
 
+    # sampling_metadata.all_greedy = False
+    # print(f"sampling_metadata.all_greedy={sampling_metadata.all_greedy}")
     if sampling_metadata.all_greedy:
         is_greedy = None
     else:
         is_greedy = sampling_metadata.temperature == GREEDY_TEMPERATURE
     if not sampling_metadata.all_random:
         # Rejection sampling for greedy sampling requests.
+        # print(f"[reject_sampler]Before rejection_greedy_sample_pytorch, target_probs={target_probs}")
         target_argmax = target_probs.argmax(dim=-1)
-        rejection_greedy_sample_kernel[(batch_size, )](  # type: ignore
+
+        output_token_ids = rejection_greedy_sample_numpy(
             output_token_ids,
             cu_num_draft_tokens,
             draft_token_ids,
             target_argmax,
             bonus_token_ids,
             is_greedy,
-            max_spec_len,
-            num_warps=1,
         )
         if sampling_metadata.all_greedy:
             return output_token_ids
-
     # Generate uniform probabilities for rejection sampling.
     # [num_tokens]
     uniform_probs = generate_uniform_probs(
@@ -232,7 +247,7 @@ def rejection_sample(
     )
 
     # Rejection sampling for random sampling requests.
-    rejection_random_sample_kernel[(batch_size, )](  # type: ignore
+    rejection_random_sample_pytorch(
         output_token_ids,
         cu_num_draft_tokens,
         draft_token_ids,
@@ -245,16 +260,15 @@ def rejection_sample(
         max_spec_len,
         vocab_size,
         IS_NGRAM=draft_probs is None,
-        num_warps=1,
+        # num_warps=1,
     )
     return output_token_ids
 
-
 def compute_probs(
-    logits: torch.Tensor,  # [num_tokens, vocab_size]
-    cu_num_draft_tokens: torch.Tensor,  # [batch_size]
+    logits: Tensor,  # [num_tokens, vocab_size]
+    cu_num_draft_tokens: Tensor,  # [batch_size]
     sampling_metadata: SamplingMetadata,
-) -> torch.Tensor:
+) -> Tensor:
     """Compute probability distribution from logits based on sampling metadata.
 
     This function applies temperature scaling to the logits and converts
@@ -310,14 +324,13 @@ def compute_probs(
     output_prob = logits.softmax(dim=-1, dtype=torch.float32)
     return output_prob
 
-
 def expand_batch_to_tokens(
     x: torch.Tensor,  # [batch_size]
     cu_num_tokens: torch.Tensor,  # [batch_size]
     num_tokens: int,
     replace_from: int = 0,
     replace_to: int = 0,
-) -> torch.Tensor:
+) -> Tensor:
     """Expand [batch_size] tensor to [num_tokens] tensor based on the number of
     tokens per batch in cu_num_tokens.
 
@@ -340,17 +353,194 @@ def expand_batch_to_tokens(
     batch_size = x.shape[0]
     assert cu_num_tokens.shape[0] == batch_size
     expanded_x = x.new_empty(num_tokens)
-    expand_kernel[(batch_size, )](  # type: ignore
+    expand_pytorch(
         expanded_x,
         x,
         cu_num_tokens,
         replace_from,
         replace_to,
         MAX_NUM_TOKENS=MAX_SPEC_LEN,  # To avoid recompilation.
-        num_warps=1,
     )
     return expanded_x
 
+
+def expand_pytorch(
+    output_ptr,  # [num_tokens]
+    input_ptr,  # [batch_size]
+    cu_num_tokens_ptr,  # [batch_size]
+    replace_from,
+    replace_to,
+    MAX_NUM_TOKENS,
+):
+    batch_size = len(input_ptr)
+
+    for req_idx in range(batch_size):
+        start_idx = 0 if req_idx == 0 else cu_num_tokens_ptr[req_idx - 1]
+        end_idx = cu_num_tokens_ptr[req_idx]
+        num_tokens = end_idx - start_idx
+
+        src_val = input_ptr[req_idx]
+        src_val = replace_to if src_val == replace_from else src_val
+
+        offset = torch.arange(MAX_NUM_TOKENS, device=num_tokens.device)
+        mask = offset < num_tokens
+
+        output_slice = start_idx + offset[mask]
+        output_ptr[output_slice] = src_val
+
+
+def rejection_greedy_sample_numpy(
+    output_token_ids,  # [batch_size, max_spec_len + 1], PyTorch tensor
+    cu_num_draft_tokens,  # [batch_size], PyTorch tensor
+    draft_token_ids,  # [num_tokens], PyTorch tensor
+    target_argmax,  # [num_tokens], PyTorch tensor
+    bonus_token_ids,  # [batch_size], PyTorch tensor
+    is_greedy=None,  # [batch_size] or None, PyTorch tensor
+    tokenizer=None,  # Tokenizer for debugging
+    PLACEHOLDER_TOKEN_ID=-1,
+):
+    output_token_ids_np = output_token_ids.cpu().numpy()
+    cu_num_draft_tokens_np = cu_num_draft_tokens.cpu().numpy()
+    draft_token_ids_np = draft_token_ids.cpu().numpy()
+    target_argmax_np = target_argmax.cpu().numpy()
+    bonus_token_ids_np = bonus_token_ids.cpu().numpy()
+    
+    batch_size = output_token_ids_np.shape[0]
+    
+    # Initialize is_greedy as NumPy array if None
+    if is_greedy is None:
+        is_greedy_np = np.ones(batch_size, dtype=np.bool_)
+    else:
+        is_greedy_np = is_greedy.cpu().numpy()
+
+    for req_idx in range(batch_size):
+        if not is_greedy_np[req_idx]:
+            continue
+        
+        start_idx = 0 if req_idx == 0 else cu_num_draft_tokens_np[req_idx - 1].item()
+        end_idx = cu_num_draft_tokens_np[req_idx].item()
+        num_draft_tokens = end_idx - start_idx
+        rejected = False
+        
+        for pos in range(num_draft_tokens):
+            if not rejected:
+                # print(f"[rejection_greedy_sample_numpy]start_idx={start_idx}, pos={pos}")
+                draft_token_id = draft_token_ids_np[start_idx + pos].item()
+                target_argmax_id = target_argmax_np[start_idx + pos].item()
+
+                output_token_ids_np[req_idx, pos] = target_argmax_id
+                
+                if draft_token_id != target_argmax_id:
+                    rejected = True
+        
+        if not rejected:
+            bonus_token_id = bonus_token_ids_np[req_idx].item()
+            output_token_ids_np[req_idx, num_draft_tokens] = bonus_token_id
+
+    output_token_ids = torch.from_numpy(output_token_ids_np).to(dtype=torch.int32)
+    return output_token_ids
+
+
+def rejection_random_sample_pytorch(
+    output_token_ids,  # [batch_size, max_spec_len + 1]
+    cu_num_draft_tokens,  # [batch_size]
+    draft_token_ids,  # [num_tokens]
+    draft_probs,  # [num_tokens, vocab_size] or None
+    target_probs,  # [num_tokens, vocab_size]
+    bonus_token_ids,  # [batch_size]
+    recovered_token_ids,  # [num_tokens]
+    uniform_probs,  # [num_tokens]
+    is_greedy,  # [batch_size]
+    max_spec_len,
+    vocab_size,
+    IS_NGRAM=False,
+):
+    batch_size = output_token_ids.shape[0]
+
+    for req_idx in range(batch_size):
+        if is_greedy[req_idx]:
+            continue
+
+        if req_idx == 0:
+            start_idx = 0
+        else:
+            start_idx = cu_num_draft_tokens[req_idx - 1].item()
+        end_idx = cu_num_draft_tokens[req_idx].item()
+        num_draft_tokens = end_idx - start_idx
+
+        rejected = False
+        for pos in range(num_draft_tokens):
+            if not rejected:
+                draft_token_id = draft_token_ids[start_idx + pos].item()
+
+                if IS_NGRAM:
+                    draft_prob = 1.0
+                else:
+                    draft_prob = draft_probs[start_idx + pos,
+                                             draft_token_id].item()
+
+                target_prob = target_probs[start_idx + pos,
+                                           draft_token_id].item()
+                uniform_prob = uniform_probs[start_idx + pos].item()
+
+                if draft_prob > 0 and target_prob / draft_prob >= uniform_prob:
+                    token_id = draft_token_id
+                    output_token_ids = draft_token_ids[start_idx + pos]
+                else:
+                    rejected = True
+                    token_id = recovered_token_ids[start_idx + pos].item()
+                    output_token_ids = recovered_token_ids[start_idx + pos] 
+
+                # output_token_ids[req_idx, pos] = token_id
+
+        if not rejected:
+            bonus_token_id = bonus_token_ids[req_idx].item()
+            output_token_ids[req_idx, num_draft_tokens] =  bonus_token_ids[req_idx]
+            # bonus_token_id
+
+        # print(f"[rejection_random_sample_pytorch]:output_token_ids={output_token_ids}")
+
+def sample_recovered_tokens_pytorch(
+    output_token_ids,  # [num_tokens]
+    cu_num_draft_tokens,  # [batch_size]
+    draft_token_ids,  # [num_tokens]
+    draft_probs,  # [num_tokens, vocab_size] or None
+    target_probs,  # [num_tokens, vocab_size]
+    q,  # [batch_size, vocab_size]
+    vocab_size,
+    IS_NGRAM=False,
+):
+    batch_size = len(cu_num_draft_tokens)
+
+    for req_idx in range(batch_size):
+        start_idx = 0 if req_idx == 0 else cu_num_draft_tokens[req_idx - 1]
+        end_idx = cu_num_draft_tokens[req_idx]
+        num_draft_tokens = end_idx - start_idx
+
+        for pos in range(num_draft_tokens):
+            token_idx = start_idx + pos
+
+            if IS_NGRAM:
+                draft_token_id = draft_token_ids[token_idx]
+                orig_prob = target_probs[token_idx, draft_token_id]
+                target_probs[token_idx, draft_token_id] = 0
+                prob = target_probs[token_idx].clone()
+            else:
+                draft_p = draft_probs[token_idx].clone()
+                target_p = target_probs[token_idx].clone()
+                prob = torch.maximum(target_p - draft_p,
+                                     torch.tensor(0.0, device=target_p.device))
+
+            q_values = ms.mint.full((vocab_size, ),
+                                  float('-inf'),)
+                                #   device=q.device)
+            q_values[:vocab_size] = q[req_idx, :vocab_size]
+
+            # recovered_id = torch.argmax(prob / q_values).item()
+            output_token_ids[token_idx] = torch.argmax(prob / q_values)
+
+            if IS_NGRAM:
+                target_probs[token_idx, draft_token_id] = orig_prob
 
 def generate_uniform_probs(
     num_tokens: int,
@@ -416,64 +606,31 @@ def sample_recovered_tokens(
     sampling_metadata: SamplingMetadata,
     device: torch.device,
 ) -> torch.Tensor:
-    raise NotImplementedError("sample_recovered_tokens is not implemented.")
+    # NOTE(woosuk): Create only one distribution for each request.
+    batch_size = len(num_draft_tokens)
+    vocab_size = target_probs.shape[-1]
+    q = torch.empty(
+        (batch_size, vocab_size),
+        dtype=torch.float32,
+        device=device,
+    )
+    q.exponential_()
+    for i, generator in sampling_metadata.generators.items():
+        # Do not generate random numbers for requests with no draft tokens.
+        # This can be important for reproducibility.
+        if num_draft_tokens[i] > 0:
+            q[i].exponential_(generator=generator)
 
+    recovered_token_ids = torch.empty_like(draft_token_ids)
+    sample_recovered_tokens_pytorch(
+        recovered_token_ids,
+        cu_num_draft_tokens,
+        draft_token_ids,
+        draft_probs,
+        target_probs,
+        q,
+        vocab_size,
+        IS_NGRAM=draft_probs is None,
+    )
 
-# NOTE(woosuk): Avoid specialization to prevent unnecessary recompilation.
-def rejection_greedy_sample_kernel(
-    output_token_ids_ptr,  # [batch_size, max_spec_len + 1]
-    cu_num_draft_tokens_ptr,  # [batch_size]
-    draft_token_ids_ptr,  # [num_tokens]
-    target_argmax_ptr,  # [num_tokens]
-    bonus_token_ids_ptr,  # [batch_size]
-    is_greedy_ptr,  # [batch_size] or None
-    max_spec_len,
-):
-    raise NotImplementedError(
-        "rejection_greedy_sample_kernel is not implemented.")
-
-
-# NOTE(woosuk): Avoid specialization to prevent unnecessary recompilation.
-def rejection_random_sample_kernel(
-    output_token_ids_ptr,  # [batch_size, max_spec_len + 1]
-    cu_num_draft_tokens_ptr,  # [batch_size]
-    draft_token_ids_ptr,  # [num_tokens]
-    draft_probs_ptr,  # [num_tokens, vocab_size] or None
-    target_probs_ptr,  # [num_tokens, vocab_size]
-    bonus_token_ids_ptr,  # [batch_size]
-    recovered_token_ids_ptr,  # [num_tokens]
-    uniform_probs_ptr,  # [num_tokens]
-    is_greedy_ptr,  # [batch_size]
-    max_spec_len,
-    vocab_size,
-    IS_NGRAM,
-):
-    raise NotImplementedError(
-        "rejection_random_sample_kernel is not implemented.")
-
-
-# NOTE(woosuk): Avoid specialization to prevent unnecessary recompilation.
-def expand_kernel(
-    output_ptr,  # [num_tokens]
-    input_ptr,  # [batch_size]
-    cu_num_tokens_ptr,  # [batch_size]
-    replace_from,
-    replace_to,
-    MAX_NUM_TOKENS,
-):
-    raise NotImplementedError("expand_kernel is not implemented.")
-
-
-def sample_recovered_tokens_kernel(
-    output_token_ids_ptr,  # [num_tokens]
-    cu_num_draft_tokens_ptr,  # [batch_size]
-    draft_token_ids_ptr,  # [num_tokens]
-    draft_probs_ptr,  # [num_tokens, vocab_size] or None
-    target_probs_ptr,  # [num_tokens, vocab_size]
-    q_ptr,  # [batch_size, vocab_size]
-    vocab_size,
-    PADDED_VOCAB_SIZE,
-    IS_NGRAM,
-):
-    raise NotImplementedError(
-        "sample_recovered_tokens_kernel is not implemented.")
+    return recovered_token_ids
