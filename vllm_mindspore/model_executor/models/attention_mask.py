@@ -51,6 +51,7 @@ class LowerTriangularMask:
     """
 
     def __init__(self, dtype, max_model_len):
+        # this is debug
         self.dtype = dtype
         self.max_model_len = max_model_len
         prefill_mask_coeff = 1.0 if self.dtype == mstype.bfloat16 else -10000.0
