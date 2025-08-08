@@ -1597,7 +1597,10 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
                         ('quant' not in file and (not self.is_quant or is_mtp_model)):
                     param_json_path = os.path.join(src_hf_dir, file)
                     with open(param_json_path, "r") as fp:
-                        hf_weight_map = json.load(fp)['weight_map']
+                        hf_weight_map = json.load(fp)
+                        if not hf_weight_map.get('weight_map'):
+                            continue
+                        hf_weight_map = hf_weight_map['weight_map']
                     break
             elif file.endswith('_name_map.json'):
                 param_json_path = os.path.join(src_hf_dir, file)
