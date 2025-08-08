@@ -36,7 +36,7 @@ from vllm.v1.kv_cache_interface import FullAttentionSpec, KVCacheSpec, SlidingWi
 from vllm.v1.utils import bind_kv_cache
 from vllm.multimodal import MULTIMODAL_REGISTRY, MultiModalKwargs
 from vllm.distributed.parallel_state import get_pp_group
-from vllm.utils import cdiv
+from vllm.utils import cdiv, get_exception_traceback
 from vllm.logger import init_logger
 from vllm.v1.worker.gpu_input_batch import CachedRequestState
 from vllm.model_executor.layers.rotary_embedding import MRotaryEmbedding
@@ -445,8 +445,9 @@ def wrapper_gpu_model_runner_execute_model(func):
             output = func(*args, **kwargs)
             return output
         except Exception as e:
+            traceback = get_exception_traceback()
             logger.warning(
-                f"Caught exception {str(e)} when processing req_ids {self.input_batch.req_ids}"
+                f"ModelRunner hit an exception when processing req_ids {self.input_batch.req_ids}: {traceback}"
             )
             return ModelRunnerOutput(
                 req_ids=self.input_batch.req_ids,
