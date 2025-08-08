@@ -83,6 +83,7 @@ MF_PARALLEL_MAPPING = {
     'parallel_mode': (None, 'STAND_ALONE'),
     'parallel_config.model_parallel': ('parallel_config.tensor_parallel_size', None),
     'parallel_config.pipeline_stage': ('parallel_config.pipeline_parallel_size', None),
+    'parallel_config.data_parallel': ('parallel_config.data_parallel_size', None),
     'parallel_config.vocab_emb_dp': (None, False),
     'parallel_config.expert_parallel': ('additional_config', partial(_get_addtional_conf, path='expert_parallel'))
 }
@@ -98,6 +99,9 @@ MF_MODEL_COMMON_MAPPING = {
 
 # model default config
 MODEL_RELATED_MAPPING = {
+    'deepseek_v3': {
+        'multi_latent_attention': True,
+    }
     # Add anther model type...
 }
 
