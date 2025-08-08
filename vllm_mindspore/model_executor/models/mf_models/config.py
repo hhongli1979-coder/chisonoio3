@@ -78,6 +78,26 @@ MODEL_COMMON_MAPPING = {
     'router_aux_loss_coef': ('model_config.hf_config.router_aux_loss_coef',
                              None),
     'mlp_only_layers': ('model_config.hf_config.mlp_only_layers', None),
+    'decoder_sparse_step': ('model_config.hf_config.decoder_sparse_step',
+                        None),
+    'moe_intermediate_size': ('model_config.hf_config.moe_intermediate_size',
+                            None),
+    'num_experts_per_tok': ('model_config.hf_config.num_experts_per_tok',
+                            None),
+    'num_experts': ('model_config.hf_config.num_experts', None),
+    'norm_topk_prob': ('model_config.hf_config.norm_topk_prob', None),
+    'output_router_logits': ('model_config.hf_config.output_router_logits',
+                            None),
+    'router_aux_loss_coef': ('model_config.hf_config.router_aux_loss_coef',
+                            None),
+    'mlp_only_layers': ('model_config.hf_config.mlp_only_layers', None),
+    'n_routed_experts': ('model_config.hf_config.n_routed_experts', None),
+    'routed_scaling_factor': ('model_config.hf_config.routed_scaling_factor', None),
+    'n_shared_experts': ('model_config.hf_config.n_shared_experts', None),
+    'first_k_dense_replace': ('model_config.hf_config.first_k_dense_replace', None),
+    'n_group': ('model_config.hf_config.n_group', None),
+    'topk_group': ('model_config.hf_config.topk_group', None),
+    'use_qk_norm': ('model_config.hf_config.use_qk_norm', None)
 }
 
 # model default config
@@ -86,6 +106,12 @@ MODEL_RELATED_MAPPING = {
         'params_dtype': 'bfloat16',  # need an input
     },
     'qwen3_moe': {
+        'params_dtype': 'bfloat16',  # need an input
+        'layernorm_compute_dtype': 'bfloat16',
+        'rotary_dtype': 'bfloat16',
+        'router_dense_type': 'bfloat16',
+    },
+    'glm4_moe': {
         'params_dtype': 'bfloat16',  # need an input
         'layernorm_compute_dtype': 'bfloat16',
         'rotary_dtype': 'bfloat16',
