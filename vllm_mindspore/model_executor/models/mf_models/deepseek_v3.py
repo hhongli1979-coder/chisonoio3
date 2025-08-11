@@ -45,6 +45,10 @@ from vllm.distributed.parallel_state import (
 from vllm.forward_context import get_forward_context
 from vllm.logger import init_logger
 from vllm.model_executor.layers.sampler import get_sampler
+try:
+    from vllm.model_executor.models.interfaces import MixtureOfExperts
+except:
+    MixtureOfExperts = None
 
 from vllm_mindspore.model_executor.models.attention_mask import (
     MLALowerTriangularMask)
@@ -55,6 +59,12 @@ from vllm_mindspore.model_executor.models.mf_models \
 # isort: on
 from vllm_mindspore.model_executor.models.mf_models.mf_model_base import (
     MfModelBase)
+from research.deepseek3.deepseek3_model_infer import (
+    InferenceDeepseekV3ForCausalLM,
+    DeepseekV3Model,
+    DeepseekV3MoE
+)
+from research.deepseek3.moe import ExpertParallelMoE
 from vllm_mindspore.model_executor.models.model_base import MLAAttentionWrapper
 
 with contextlib.suppress(ImportError):
@@ -123,9 +133,10 @@ def _get_padding_index(q_seq_len):
     return ms.from_numpy(attn_padding_idx), ms.from_numpy(attn_unpadding_idx), \
            ms.from_numpy(ffn_padding_idx), ms.from_numpy(ffn_unpadding_idx)
 
-
-class DeepseekV3ForCausalLM(MfModelBase):
-
+if not MixtureOfExperts:
+    logger.warning("Current vllm version not support EPLB.")
+bases = (MfModelBase, MixtureOfExperts) if MixtureOfExperts else (MfModelBase,)
+class DeepseekV3ForCausalLM(*bases):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
         super().__init__(vllm_config=vllm_config, prefix=prefix)
         self.is_quant = bool(
@@ -161,6 +172,35 @@ class DeepseekV3ForCausalLM(MfModelBase):
             dtype=self.mf_model_config.compute_dtype,
             max_model_len=self.model_config.max_model_len)
 
+        self.enable_eplb = hasattr(self.mf_model_config.moe_config, "enable_eplb") and \
+            self.mf_model_config.moe_config.enable_eplb and MixtureOfExperts is not None
+        if self.enable_eplb:
+            self.expert_weights = []
+            self.moe_layers = self._get_moe_layers()
+            example_moe = self.moe_layers[-1]
+            self.num_logical_experts = example_moe.expert_num
+            self.num_physical_experts = example_moe.physical_expert_num
+            self.num_local_physical_experts = example_moe.local_ep_num
+            self.num_routed_experts = example_moe.expert_num
+            self.num_shared_experts = example_moe.dispatch_shared_expert_num
+            self.num_redundant_experts = example_moe.redundant_expert_num
+            self.num_moe_layers = len(self.moe_layers)
+            self.num_expert_groups = self.mf_model_config.moe_config.n_group
+        else:
+            logger.info("EPLB in vllm_mindspore is disable, need to check the version of vllm and mindformers.")
+
+    def _get_moe_layers(self):
+        if not isinstance(self.network, InferenceDeepseekV3ForCausalLM) or \
+            not isinstance(self.network.model, DeepseekV3Model):
+            return []
+        moe_layers: list[ExpertParallelMoE] = []
+        for layer in self.network.model.layers:
+            if not isinstance(layer.feed_forward, DeepseekV3MoE) or \
+                not isinstance(layer.feed_forward.routed_experts, ExpertParallelMoE):
+                continue
+            moe_layers.append(layer.feed_forward.routed_experts)
+        return moe_layers
+
     def _generate_model_config(self):
         self.mf_config.load_checkpoint = self.get_model_path()
 
@@ -191,6 +231,22 @@ class DeepseekV3ForCausalLM(MfModelBase):
                 ptq.apply(network)
                 ptq.convert(network)
         return network, network.lm_head
+
+    def set_eplb_state(
+        self,
+        expert_load_view: Tensor,
+        logical_to_physical_map: Tensor,
+        logical_replica_count: Tensor,
+    ) -> None:
+        for layer_idx, layer in enumerate(self.moe_layers):
+            # Register the expert weights.
+            self.expert_weights.append(layer.get_expert_weights())
+            layer.set_eplb_state(
+                moe_layer_idx=layer_idx,
+                expert_load_view=expert_load_view,
+                logical_to_physical_map=logical_to_physical_map,
+                logical_replica_count=logical_replica_count,
+            )
 
     def get_kvcache(self):
         key_cache = []
