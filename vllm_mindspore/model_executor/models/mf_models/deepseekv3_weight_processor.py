@@ -402,19 +402,6 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
         w2_scale_ms_stack_param = np.stack(w2_scale_list, axis=0)
         w3_scale_ms_stack_param = np.stack(w3_scale_list, axis=0)
 
-<<<<<<< HEAD
-=======
-        if self.is_310p:
-            weight_scale_dtype = ms.float32
-            weight_concat_axis = 2
-            w1_ms_stack_param = w1_ms_stack_param.transpose(0, 2, 1)
-            w2_ms_stack_param = w2_ms_stack_param.transpose(0, 2, 1)
-            w3_ms_stack_param = w3_ms_stack_param.transpose(0, 2, 1)
-        else:
-            weight_scale_dtype = ms.bfloat16
-            weight_concat_axis = 1
-
->>>>>>> f3c366e (change atlas_inference to is_310p)
         if ffn_concat:
             # w_gate_hidden
             w_gate_hidden_name = f"{base_path}.w_gate_hidden._layer.weight"

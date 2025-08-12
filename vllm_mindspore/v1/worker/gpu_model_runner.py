@@ -335,7 +335,6 @@ def _reshape_kv_cache_tensors(
                     for i in range(len(kv_cache_stride_order))
                 ]
                 kv_cache_layer = []
-<<<<<<< HEAD
                 for idx, kv_cache_raw_tensor in enumerate(
                         kv_cache_raw_tensors[layer_name]):
                     if use_mla_op:

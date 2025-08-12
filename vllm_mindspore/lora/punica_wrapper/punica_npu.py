@@ -147,6 +147,7 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
                                       if get_model_context("is_prefill") else
                                       self._expand_slice_decode)
         return expand_slice_fun(y, x, w_t_all, y_offset, y_slice_size, add_inputs)
+        #return self._expand_slice_prefill(y, x, w_t_all, y_offset, y_slice_size, add_inputs)
 
     def _apply_shrink(self, x, w_t_all, scale):
         """
@@ -161,8 +162,8 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
         # y = y.view(-1, y.shape[-1])
         shrink_fun: Callable = (self._shrink_prefill
                                 if get_model_context("is_prefill") else self._shrink_decode)
-        y =  shrink_fun(x, w_t_all, scale)
-        return y
+        #y =  shrink_fun(x, w_t_all, scale)
+        return shrink_fun(x, w_t_all, scale)
 
     def update_metadata(
             self,
@@ -176,16 +177,20 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
         self._update_base_metadata(mapping, lora_index_to_id, max_loras,
                                    vocab_size, extra_vocab_size,
                                    long_lora_context)
-        if mapping.is_prefill:
-            # Update metadata required for prefill-related operators.
-            self._update_prefill_metadata(self.token_lora_indices)
-            self.is_prefill = True
-        else:
-            self.is_prefill = False
+        # if mapping.is_prefill:
+        # Update metadata required for prefill-related operators.
+        self._update_prefill_metadata(self.token_lora_indices)
+        self.is_prefill = True
+        # else:
+        #     self.is_prefill = False
         _, seq_len, lora_indices, _, _, _ = self.prefill_metadata
         sorted_ids, sorted_counts = sort_lora_by_token_count(
                 lora_indices, seq_len)
         group_list = sorted_counts
+        if len(group_list) < self.max_loras:
+            new_tensor = mint.zeros(self.max_loras, dtype=group_list.dtype)
+            new_tensor[:group_list.size(0)] = group_list
+            group_list = new_tensor
         self.group_list.set_data(group_list.astype(dtype.int64))
         # if len(lora_indices) > self.max_loras:
         #     self.group_list.set_data(seq_len[:self.max_loras].astype(dtype.int64))
@@ -261,7 +266,6 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
         # if lora_bias_stacked is not None:
         #     self._apply_bias(self.token_lora_indices, y, output_slices,
         #                      lora_bias_stacked)
-        # for slice_idx in range(len(lora_b_stacked)):
         y = self._apply_expand(
             y,
             x,
@@ -270,7 +274,6 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
             output_slices,
             add_inputs=add_inputs,
         )
-            #offset_left += output_slices[slice_idx]
         return y.view_as(y_org)
 
     def add_lora_embedding(self,

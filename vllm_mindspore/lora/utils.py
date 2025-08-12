@@ -66,5 +66,5 @@ def replace_submodule(model, module_name, new_module):
     new_module.lora_b_stacked.name = lora_b_name
     if new_module.base_layer.bias is not None:
         new_module.base_layer.bias.name = bias_name
-        new_module.lora_bias_stacked.name = lora_bias_name
+        #new_module.lora_bias_stacked.name = lora_bias_name
     return new_module

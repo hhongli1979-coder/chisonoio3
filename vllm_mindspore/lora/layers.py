@@ -353,15 +353,9 @@ class BaseLinearLayerWithLoRA(BaseLayerWithLoRA):
                         lora_config.lora_dtype))
         if lora_config.bias_enabled:
             lora_bias_out_size = lora_b_out_size
-            self.lora_bias_stacked = tuple(
-                mint.zeros(
-                    (
-                        max_loras,
-                        1,
-                        lora_bias_out_size,
-                    ),
-                    dtype=lora_config.lora_dtype,
-                ) for _ in range(self.n_slices))
+            self.lora_bias_stacked = Parameter(
+                initializer('zeros', (self.n_slices, max_loras, 1, lora_bias_out_size),
+                            lora_config.lora_dtype))
         self.output_slices = (self.lora_b_stacked[0].shape[2], )
 
     def reset_lora(self, index: int):
@@ -414,7 +408,7 @@ class BaseLinearLayerWithLoRA(BaseLayerWithLoRA):
               x: ms.Tensor,
               bias: Optional[ms.Tensor] = None) -> ms.Tensor:
         output = self.base_layer.quant_method.apply(self.base_layer, x, bias)
-        self.punica_wrapper.add_lora_linear(output, x, self.lora_a_stacked[0],
+        output = self.punica_wrapper(output, x, self.lora_a_stacked[0],
                                             self.lora_b_stacked[0],
                                             self.lora_bias_stacked, 1.0,
                                             self.output_slices)
@@ -550,7 +544,7 @@ class MergedColumnParallelLinearWithLoRA(ColumnParallelLinearWithLoRA):
         model_config: Optional[PretrainedConfig] = None,
     ) -> None:
         """
-        The main reason for overriding this function is to enhance  code 
+        The main reason for overriding this function is to enhance  code
         maintainability.
         """
         self.lora_config = lora_config
@@ -577,26 +571,9 @@ class MergedColumnParallelLinearWithLoRA(ColumnParallelLinearWithLoRA):
             initializer('zeros', (self.n_slices, max_loras, 1, self.output_slices[0], lora_config.max_lora_rank),
                         lora_config.lora_dtype))
         if lora_config.bias_enabled:
-            self.lora_bias_stacked = tuple(
-                mint.zeros(
-                (
-                    max_loras,
-                    1,
-                    output_size,
-                    lora_config.max_lora_rank,
-                ),
-                dtype=lora_config.lora_dtype,
-            ) for output_size in self.output_slices)
-        if lora_config.bias_enabled:
-            self.lora_bias_stacked = tuple(
-                mint.zeros(
-                    (
-                        max_loras,
-                        1,
-                        output_size,
-                    ),
-                    dtype=lora_config.lora_dtype,
-                ) for output_size in self.output_slices)
+            self.lora_bias_stacked = Parameter(
+                initializer('zeros', (self.n_slices, max_loras, 1, self.output_slices[0]),
+                            lora_config.lora_dtype))
 
     def slice_lora_a(
             self, lora_a: list[Union[ms.Tensor,
@@ -802,7 +779,7 @@ class MergedQKVParallelLinearWithLoRA(MergedColumnParallelLinearWithLoRA):
         model_config: Optional[PretrainedConfig] = None,
     ) -> None:
         """
-        The main reason for overloading this function is to handle inconsistent 
+        The main reason for overloading this function is to handle inconsistent
         weight dimensions in qkv lora.
         """
         super().create_lora_weights(max_loras, lora_config, model_config)

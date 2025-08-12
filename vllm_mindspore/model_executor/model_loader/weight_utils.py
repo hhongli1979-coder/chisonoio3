@@ -70,7 +70,7 @@ def split_loaded_weight(loaded_weight, shard_dim, start_idx, shard_size):
         if (str(loaded_weight.dtype) == 'bfloat16' and is_310p()) 
         else loaded_weight
     )
-    return loaded_weight
+    return loaded_weight.asnumpy()
 
 
 def safetensors_weights_iterator(
@@ -86,20 +86,12 @@ def safetensors_weights_iterator(
     ):
         with safe_open(st_file, framework="np") as f:
             for name in f.keys():  # noqa: SIM118
-<<<<<<< HEAD
-                # TODO： use slice
-                x = f.get_tensor(name)
-                x = x.astype(np.float16) \
-                    if (str(x.dtype) == 'bfloat16' and is_310p()) else x
-                yield name, ms.tensor(x)
-=======
                 # Return a lightweight PySafeSlice object that uses file
                 # pointer offset internally to read Safetensor on demand,
                 # avoiding memory explosion. Actual data can be obtained
                 # through slicing operation like param[start:end]
                 param = f.get_slice(name)
                 yield name, param
->>>>>>> 8858529 (fix new branch)
 
 
 def default_weight_loader(param: Parameter, loaded_weight: Any) -> None:

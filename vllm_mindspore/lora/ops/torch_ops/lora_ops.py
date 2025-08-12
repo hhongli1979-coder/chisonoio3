@@ -113,23 +113,25 @@ def sgmv_shrink(
     #                             group_type=0,
     #                             group_list_type=1)
     #outputs = bgmv_shrink(inputs, lora_a_weights, 0, scaling)
+    #group_list = seq_len_tensor
+    #lora_a_weights = lora_a_weights[lora_indices_tensor]
     lora_a_weights = lora_a_weights.squeeze(1)
     lora_a_weights = mint.transpose(lora_a_weights, 1, 2)
     outputs = grouped_matmul_v4([inputs], [lora_a_weights],
                                 group_list=group_list,
                                 split_item=3,
                                 group_type=0,
-                                group_list_type=1)
+                                group_list_type=1)[0]
     # output_tensor[:, :outputs.shape[1]] = scaling * outputs[:]
     return outputs * scaling
 
 
 def bgmv_shrink(inputs,
-                lora_b_weights,
+                lora_a_weights,
                 lora_indices_tensor,
                 scaling=1.0):
-    selected_loras = lora_b_weights[lora_indices_tensor]
-    inputs = inputs.astype(lora_b_weights[0].dtype)
+    selected_loras = lora_a_weights[lora_indices_tensor]
+    inputs = inputs.astype(lora_a_weights[0].dtype)
     # if len(selected_loras.shape) == 4:
     selected_loras = selected_loras.squeeze(1)
     outputs = einsum_ms(inputs, selected_loras) * scaling
@@ -175,13 +177,15 @@ def sgmv_expand_slice(inputs,
     # else:
     #     output_tensor = outputs[:]
     #output_tensor = bgmv_expand_slice(inputs, lora_b_weights, output_tensor, 0, 0, 0)
+    #group_list = seq_len_tensor
+    #lora_b_weights = lora_b_weights[lora_indices_tensor]
     lora_b_weights = lora_b_weights.squeeze(1)
     lora_b_weights = mint.transpose(lora_b_weights, 1, 2)
     outputs = grouped_matmul_v4([inputs], [lora_b_weights],
                                 group_list=group_list,
                                 split_item=3,
                                 group_type=0,
-                                group_list_type=1)
+                                group_list_type=1)[0]
     output_tensor = ops.add(output_tensor, outputs)
     return output_tensor
 
