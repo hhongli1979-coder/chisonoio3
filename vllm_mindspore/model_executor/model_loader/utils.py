@@ -18,7 +18,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """ utils for load model """
+import numpy as np
+from mindspore import nn as ms_nn
+import torch
 from torch import nn
+from vllm.attention import Attention
 from vllm.config import ModelConfig
 from vllm.model_executor.models import ModelRegistry
 
