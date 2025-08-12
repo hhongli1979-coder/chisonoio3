@@ -1,0 +1,373 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Copyright 2025 Huawei Technologies Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""Main entry point for monkey patching vllm."""
+
+# isort:skip_file
+import os
+
+# update the log configuration ahead of other modifications.
+import vllm_mindspore.logger  # noqa F401
+
+import vllm.engine.arg_utils
+from vllm_mindspore.engine.arg_utils import _is_v1_supported_oracle
+
+vllm.engine.arg_utils.EngineArgs._is_v1_supported_oracle = (
+    _is_v1_supported_oracle)
+
+import vllm.v1.engine.core
+from vllm_mindspore.v1.engine.core import (
+    _init_data_parallel,
+    shutdown,
+)
+
+vllm.v1.engine.core.DPEngineCoreProc._init_data_parallel = _init_data_parallel
+vllm.v1.engine.core.DPEngineCoreProc.shutdown = shutdown
+
+from vllm_mindspore.utils import (
+    make_tensor_with_pad,
+    async_tensor_h2d,
+    ascend_is_initialized,
+    ms_memory_profiling,
+)
+
+vllm.utils.make_tensor_with_pad = make_tensor_with_pad
+vllm.utils.async_tensor_h2d = async_tensor_h2d
+vllm.utils.cuda_is_initialized = ascend_is_initialized
+vllm.utils.memory_profiling = ms_memory_profiling
+
+import vllm.lora.utils
+
+from vllm_mindspore.model_executor.layers.linear import LinearBase
+from vllm_mindspore.lora.utils import _all_lora_classes
+
+vllm.lora.utils._all_lora_classes = _all_lora_classes
+vllm.lora.utils.LinearBase = LinearBase
+
+import vllm.lora.models
+from vllm_mindspore.lora.models import (
+    register_module,
+    from_local_checkpoint,
+    from_lora_tensors,
+)
+
+vllm.lora.models.LoRAModelManager.register_module = register_module
+vllm.lora.models.LoRAModel.from_local_checkpoint = from_local_checkpoint
+vllm.lora.models.LoRAModel.from_lora_tensors = from_lora_tensors
+
+from vllm_mindspore.lora.layers import (
+    ColumnParallelLinearWithLoRA,
+    MergedColumnParallelLinearWithLoRA,
+    MergedQKVParallelLinearWithLoRA,
+    QKVParallelLinearWithLoRA,
+    RowParallelLinearWithLoRA,
+)
+
+import vllm.lora.layers
+
+vllm.lora.layers.ColumnParallelLinearWithLoRA = ColumnParallelLinearWithLoRA
+vllm.lora.layers.MergedColumnParallelLinearWithLoRA = (
+    MergedColumnParallelLinearWithLoRA)
+vllm.lora.layers.MergedQKVParallelLinearWithLoRA = (
+    MergedQKVParallelLinearWithLoRA)
+vllm.lora.layers.QKVParallelLinearWithLoRA = QKVParallelLinearWithLoRA
+vllm.lora.layers.RowParallelLinearWithLoRA = RowParallelLinearWithLoRA
+
+import vllm.executor
+
+from vllm_mindspore.model_executor.models.registry import (
+    MindSporeModelRegistry,
+    _SUBPROCESS_COMMAND,
+)
+
+vllm.config.ModelRegistry = MindSporeModelRegistry
+
+import vllm.model_executor
+
+vllm.model_executor.models.ModelRegistry = MindSporeModelRegistry
+vllm.model_executor.models.registry._SUBPROCESS_COMMAND = _SUBPROCESS_COMMAND
+
+from vllm_mindspore.model_executor.model_loader.utils import (
+    get_ms_model_architecture, )
+
+# To patching the get_model_architecture, should import it first.
+from vllm.model_executor.model_loader import get_model_architecture  # noqa F401
+
+vllm.model_executor.model_loader.get_model_architecture = (
+    get_ms_model_architecture)
+vllm.model_executor.model_loader.utils.get_model_architecture = (
+    get_ms_model_architecture)
+vllm.model_executor.model_loader.default_loader.get_model_architecture = (
+    get_ms_model_architecture)
+
+from vllm_mindspore.model_executor.sampling_metadata import SamplingTensors
+
+vllm.model_executor.sampling_metadata.async_tensor_h2d = async_tensor_h2d
+vllm.model_executor.sampling_metadata.SamplingTensors.from_lists = (
+    SamplingTensors.from_lists)
+
+from vllm_mindspore.model_executor.model_loader.weight_utils import (
+    safetensors_weights_iterator, )
+
+vllm.model_executor.model_loader.default_loader.safetensors_weights_iterator = (
+    safetensors_weights_iterator)
+
+enabled_collocation = os.environ.get("ENABLE_COLLOCATION", False)
+if (enabled_collocation in ["True", "true", True]):
+    from vllm_mindspore.distributed.collocation_parallel_state import (
+        wrapper_group_coordinator_init, )
+    from vllm.distributed.parallel_state import GroupCoordinator
+    GroupCoordinator.__init__ = wrapper_group_coordinator_init(
+        GroupCoordinator.__init__)
+
+from vllm_mindspore.executor.multiproc_worker_utils import (
+    get_mp_context as ms_get_mp_context,
+    terminate_worker as ms_terminate_worker,
+)
+
+# To patching the get_mp_context, should import it first.
+from vllm.executor.multiproc_worker_utils import get_mp_context  # noqa F401
+
+vllm.executor.multiproc_worker_utils.get_mp_context = ms_get_mp_context
+
+import vllm.executor.multiproc_worker_utils
+
+vllm.executor.multiproc_worker_utils.ProcessWorkerWrapper.terminate_worker = (
+    ms_terminate_worker)
+
+import vllm.v1.executor.multiproc_executor
+
+vllm.v1.executor.multiproc_executor.get_mp_context = ms_get_mp_context
+import vllm.v1.utils
+
+vllm.v1.utils.get_mp_context = ms_get_mp_context
+
+from vllm_mindspore.executor.ray_gpu_executor import (
+    ms_init_workers_ray,
+    initialize_ray_cluster,
+)
+
+from vllm.executor.ray_distributed_executor import RayDistributedExecutor
+
+RayDistributedExecutor._init_workers_ray = ms_init_workers_ray
+
+vllm.executor.ray_distributed_executor.initialize_ray_cluster = (
+    initialize_ray_cluster)
+vllm.executor.ray_utils.initialize_ray_cluster = initialize_ray_cluster
+
+import vllm.engine.llm_engine
+import vllm.engine.async_llm_engine
+
+vllm.engine.llm_engine.initialize_ray_cluster = initialize_ray_cluster
+vllm.engine.async_llm_engine.initialize_ray_cluster = initialize_ray_cluster
+
+if (enabled_collocation in ["True", "true", True]):
+    from vllm_mindspore.executor.collocation_executor_base import (
+        wrapper_distributed_executor_base_init,
+        distributed_execute_model,
+    )
+    from vllm.executor.executor_base import DistributedExecutorBase
+    DistributedExecutorBase.__init__ = wrapper_distributed_executor_base_init(
+        DistributedExecutorBase.__init__)
+    DistributedExecutorBase.execute_model = distributed_execute_model
+
+from vllm_mindspore.config import (
+    _verify_quantization,
+    _verify_args,
+    vllm_config_post_init,
+    model_post_init,
+    _get_and_verify_dtype,
+    stateless_init_dp_group,
+    has_unfinished_dp,
+)
+
+vllm.config.ModelConfig._verify_quantization = _verify_quantization
+vllm.config.VllmConfig.__post_init__ = vllm_config_post_init
+vllm.config.SchedulerConfig._verify_args = _verify_args
+vllm.config.CompilationConfig.model_post_init = model_post_init
+vllm.config._get_and_verify_dtype = _get_and_verify_dtype
+vllm.config.ParallelConfig.stateless_init_dp_group = stateless_init_dp_group
+vllm.config.ParallelConfig.has_unfinished_dp = has_unfinished_dp
+
+# TODO(tronzhang): worker patches begin
+from vllm_mindspore.utils import update_modules
+from vllm_mindspore.attention.backends import ms_attn
+
+update_modules("vllm.attention.backends.flash_attn", ms_attn)
+
+from vllm_mindspore.worker.spec_decode_worker import (
+    spec_decode_worker_init,
+    _run_no_spec,
+    _verify_tokens,
+    _create_output,
+    _merge_outputs,
+)
+from vllm.spec_decode.spec_decode_worker import SpecDecodeWorker
+
+SpecDecodeWorker.__init__ = spec_decode_worker_init
+SpecDecodeWorker._verify_tokens = _verify_tokens
+SpecDecodeWorker._run_no_spec = _run_no_spec
+
+from vllm.model_executor.layers.spec_decode_base_sampler import (
+    SpecDecodeBaseSampler, )
+
+SpecDecodeBaseSampler._create_output = _create_output
+
+from vllm.spec_decode.top1_proposer import Top1Proposer
+
+Top1Proposer._merge_outputs = _merge_outputs
+
+from vllm_mindspore.model_executor.layers.rejection_sampler import (
+    _smallest_positive_value, )
+from vllm.model_executor.layers.rejection_sampler import RejectionSampler
+
+RejectionSampler._smallest_positive_value = _smallest_positive_value
+RejectionSampler._smallest_positive_value.__set_name__(
+    RejectionSampler, "_smallest_positive_value")
+# TODO(tronzhang): worker patches end
+
+######### for multi-model
+from vllm_mindspore.inputs.registry import call_hf_processor
+from vllm.inputs.registry import InputProcessingContext
+
+InputProcessingContext.call_hf_processor = call_hf_processor
+
+from vllm_mindspore.multimodal.inputs import as_kwargs, \
+    from_items, MultiModalFieldElem, build_elems
+
+from vllm.multimodal.inputs import MultiModalKwargs
+from vllm.multimodal.inputs import MultiModalFlatField
+
+MultiModalKwargs.as_kwargs = as_kwargs
+MultiModalKwargs.from_items = from_items
+
+MultiModalFlatField.build_elems = build_elems
+vllm.multimodal.inputs.MultiModalFieldElem = MultiModalFieldElem
+vllm.v1.serial_utils.MultiModalFieldElem = MultiModalFieldElem
+
+from vllm_mindspore.v1.serial_utils import _encode_tensor, _decode_tensor
+from vllm.v1.serial_utils import MsgpackEncoder, MsgpackDecoder
+
+MsgpackEncoder._encode_tensor = _encode_tensor
+MsgpackDecoder._decode_tensor = _decode_tensor
+
+from vllm_mindspore.model_executor.layers.rotary_embedding import (
+    InferMRotaryEmbedding, )
+
+vllm.model_executor.layers.rotary_embedding.MRotaryEmbedding = (
+    InferMRotaryEmbedding)
+
+# patch for V1
+from vllm_mindspore.v1.attention.backends import ms_attn
+
+update_modules("vllm.v1.attention.backends.flash_attn", ms_attn)
+
+# TODO(tronzhang): worker patches
+import vllm.v1.worker.block_table
+from vllm_mindspore.v1.worker.block_table import BlockTable
+
+vllm.v1.worker.block_table.BlockTable = BlockTable
+
+import vllm.v1.utils
+
+from vllm_mindspore.model_executor.layers.sampler import (
+    _apply_top_k_top_p,
+    _apply_min_p,
+    _random_sample,
+)
+import vllm.model_executor.layers
+
+vllm.model_executor.layers.sampler._apply_top_k_top_p = _apply_top_k_top_p
+vllm.model_executor.layers.sampler._apply_min_p = _apply_min_p
+vllm.model_executor.layers.sampler._random_sample = _random_sample
+
+from vllm_mindspore.v1.sample.ops.penalties import _convert_to_tensors
+import vllm.v1.sample.ops.penalties
+
+vllm.v1.sample.ops.penalties._convert_to_tensors = _convert_to_tensors
+
+from vllm_mindspore.model_executor.layers.utils import apply_penalties
+import vllm.model_executor.layers.utils
+
+vllm.model_executor.layers.sampler.apply_penalties = apply_penalties
+vllm.model_executor.layers.utils.apply_penalties = apply_penalties
+vllm.v1.sample.ops.penalties.apply_penalties = apply_penalties
+
+from vllm_mindspore.v1.sample.ops.topk_topp_sampler import (
+    apply_top_k_top_p,
+    random_sample,
+    apply_top_k_only,
+    topk_topp_sampler_forward_native,
+)
+
+import vllm.v1.sample.ops.topk_topp_sampler
+from vllm.v1.sample.ops.topk_topp_sampler import TopKTopPSampler
+
+TopKTopPSampler.forward_native = topk_topp_sampler_forward_native
+vllm.v1.sample.ops.topk_topp_sampler.apply_top_k_top_p = apply_top_k_top_p
+vllm.v1.sample.ops.topk_topp_sampler.random_sample = random_sample
+vllm.v1.sample.ops.topk_topp_sampler.apply_top_k_only = apply_top_k_only
+from vllm_mindspore.v1.sample.sampler import apply_temperature
+import vllm.v1.sample.sampler
+
+vllm.v1.sample.sampler.Sampler.apply_temperature = apply_temperature
+
+from vllm_mindspore.distributed.shm_broadcast import initialize_ShmRingBuffer
+from vllm.distributed.device_communicators.shm_broadcast import ShmRingBuffer
+
+ShmRingBuffer.__init__ = initialize_ShmRingBuffer
+
+import vllm.distributed.device_communicators.base_device_communicator
+
+vllm.distributed.device_communicators.base_device_communicator.\
+    DeviceCommunicatorBase.prepare_communication_buffer_for_model = \
+        lambda self, model : None
+
+from vllm_mindspore.v1.core.sched.scheduler import update_from_output
+from vllm.v1.core.sched.scheduler import Scheduler
+
+Scheduler.update_from_output = update_from_output
+
+from vllm_mindspore.v1.executor.multiproc_executor import (
+    executor_ensure_worker_termination, )
+from vllm.v1.executor.multiproc_executor import MultiprocExecutor
+
+MultiprocExecutor._ensure_worker_termination = staticmethod(
+    executor_ensure_worker_termination)
+
+from vllm_mindspore.utils import check_ready
+
+from vllm_mindspore.engine.multiprocessing.engine import cleanup
+import vllm.engine.multiprocessing.engine
+
+vllm.engine.multiprocessing.engine.MQLLMEngine.cleanup = cleanup
+
+from vllm_mindspore.entrypoints.openai.tool_parsers import (
+    deepseekv3_tool_parser, )
+
+update_modules("vllm.entrypoints.openai.tool_parsers.deepseekv3_tool_parser",
+               deepseekv3_tool_parser)
+
+from vllm_mindspore.entrypoints.__main__ import (
+    patch_server_run_api_server_worker_proc, )
+
+patch_server_run_api_server_worker_proc()
+
+from vllm_mindspore.model_executor.models.registry import _normalize_archs
+from vllm.model_executor.models.registry import _ModelRegistry
+
+_ModelRegistry._normalize_archs = _normalize_archs
+
+check_ready()

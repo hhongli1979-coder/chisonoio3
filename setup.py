@@ -227,8 +227,8 @@ setup(
     include_package_data=True,
     package_data=package_data,
     entry_points={
-        "console_scripts": [
-            "vllm-mindspore=vllm_mindspore.scripts:main",
-        ],
+        "vllm.platform_plugins":
+        ["ascend_mindspore = vllm_mindspore.scripts:get_platform"],
+        "console_scripts": ["vllm-mindspore=vllm_mindspore.scripts:main"],
     },
 )
