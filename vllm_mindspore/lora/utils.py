@@ -50,3 +50,21 @@ _all_lora_classes: set[type[BaseLayerWithLoRA]] = {
     RowParallelLinearWithShardedLoRA,
     LinearScalingRotaryEmbeddingWithLoRA,
 }
+
+def replace_submodule(model, module_name, new_module):
+    """Replace a submodule in a model with a new module."""
+    parent = model.get_submodule(".".join(module_name.split(".")[:-1]))
+    target_name = module_name.split(".")[-1]
+    weight_name = module_name + ".weight"
+    lora_a_name = module_name + ".lora_a_weight"
+    lora_b_name = module_name + ".lora_b_weight"
+    lora_bias_name = module_name + ".lora_bias"
+    bias_name = module_name + ".bias"
+    setattr(parent, target_name, new_module)
+    new_module.base_layer.weight.name = weight_name
+    new_module.lora_a_stacked.name = lora_a_name
+    new_module.lora_b_stacked.name = lora_b_name
+    if new_module.base_layer.bias is not None:
+        new_module.base_layer.bias.name = bias_name
+        new_module.lora_bias_stacked.name = lora_bias_name
+    return new_module
