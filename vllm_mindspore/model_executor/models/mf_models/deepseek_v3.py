@@ -136,6 +136,11 @@ class DeepseekV3ForCausalLM(MfModelBase):
             bool(vllm_config.additional_config
                  and vllm_config.additional_config.get('use_mla_op') == 1)
         self.mf_model_config.use_mla_op = self.use_mla_op
+        if self.fa3_quant:
+            self.mf_model_config.quantization_config.kvcache_quant_dtype = \
+                "int8"
+            self.mf_model_config.quantization_config.modules_to_not_convert = \
+                self.fa3_no_quant_layers
         if self.use_mla_op:
             assert envs.VLLM_USE_V1
 
@@ -144,7 +149,9 @@ class DeepseekV3ForCausalLM(MfModelBase):
         self.sampler = get_sampler()
         self.set_modules({"model": self.network})
         self.kv_caches = [
-            MLAAttentionWrapper()
+            MLAAttentionWrapper(ms.int8) if self.fa3_quant and str(i) not in \
+                            self.fa3_no_quant_layers else \
+            MLAAttentionWrapper(vllm_config.model_config.dtype)
             for i in range(self.mf_model_config.num_layers)
         ]
         compilation_config = get_current_vllm_config().compilation_config
