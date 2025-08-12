@@ -39,27 +39,18 @@ class AscendPlatform(Platform):
 
     _enum = PlatformEnum.OOT
     device_name: str = "npu"
-    device_type: str = "cuda"  # To use cuda worker, executor...
+    device_type: str = "npu"
     simple_compile_backend: str = "npu"
     ray_device_key: str = "NPU"
     device_control_env_var: str = "ASCEND_RT_VISIBLE_DEVICES"
 
-    @classmethod
-    def get_device_capability(cls, device_id: int = 0):
-        return None
-
-    @classmethod
-    def has_device_capability(
-        cls,
-        capability: Union[tuple[int, int], int],
-        device_id: int = 0,
-    ) -> bool:
-        return True
+    def is_sleep_mode_available(self) -> bool:
+        return False
 
     @classmethod
     def get_device_name(cls, device_id: int = 0) -> str:
         """Get the name of a device."""
-        return torch.cuda.get_device_name(device_id)
+        return "Ascend"
 
     @classmethod
     def is_async_output_supported(cls, _) -> bool:
@@ -81,22 +72,23 @@ class AscendPlatform(Platform):
                         "--num-scheduler-steps.")
                 else:
                     parallel_config.worker_cls = \
-                        "vllm.worker.multi_step_worker.MultiStepWorker"
+                        "vllm_mindspore.worker.npu_multi_step_worker.MultiStepWorker" # noqa E501
             elif vllm_config.speculative_config:
                 if envs.VLLM_USE_V1:
                     parallel_config.worker_cls = \
-                            "vllm.v1.worker.gpu_worker.Worker"
+                            "vllm_mindspore.v1.worker.npu_worker.NPUWorker"
                 else:
                     parallel_config.worker_cls = \
                         "vllm.spec_decode.spec_decode_worker.create_spec_worker"
                     parallel_config.sd_worker_cls = \
-                        "vllm.worker.worker.Worker"
+                        "vllm_mindspore.worker.npu_worker.NPUWorker"
             else:
                 if envs.VLLM_USE_V1:
                     parallel_config.worker_cls = \
-                            "vllm.v1.worker.gpu_worker.Worker"
+                            "vllm_mindspore.v1.worker.npu_worker.NPUWorker"
                 else:
-                    parallel_config.worker_cls = "vllm.worker.worker.Worker"
+                    parallel_config.worker_cls = \
+                        "vllm_mindspore.worker.npu_worker.NPUWorker"
 
         cache_config = vllm_config.cache_config
         if cache_config and cache_config.block_size is None:
@@ -149,6 +141,10 @@ class AscendPlatform(Platform):
         """Get the total memory of a device in bytes."""
         device_props = torch.cuda.get_device_properties(device_id)
         return device_props.total_memory
+
+    @classmethod
+    def is_pin_memory_available(cls) -> bool:
+        return False
 
     @classmethod
     def supports_v1(cls, model_config: ModelConfig) -> bool:
