@@ -63,6 +63,13 @@ def get_valid_dtype(dtype):
     return dtype
 
 
+def get_dtype_size(dtype: torch.dtype) -> int:
+    """Get the size of the data type in bytes."""
+    if isinstance(dtype, str):
+        dtype = STR_DTYPE_TO_TENSOR_DTYPE[dtype]
+    return torch.tensor([], dtype=dtype).element_size()
+
+
 def _create_empty_tensor(ms_type):
     init_func = Zero()
     init_func.__enable_zero_dim__ = True
@@ -143,11 +150,6 @@ STR_DTYPE_TO_MS_DTYPE = {
     "fp8_e5m2": mstype.uint8,
 }
 
-class vllmModelBackendEnum(str, Enum):
-    """Define the variable Enum of vLLM_MODEL_BACKEND"""
-    MF = 'MindFormers'
-    MIND_ONE = 'MindONE'
-
 
 class vllmModelBackendEnum(str, Enum):
     """Define the variable Enum of vLLM_MODEL_BACKEND"""
@@ -181,6 +183,24 @@ def is_mindone_model_backend():
             == vllmModelBackendEnum.MIND_ONE)
 
 
+# DLLM
+def register_connector():
+    try:
+        from vllm.distributed.kv_transfer.kv_connector.factory import (
+            KVConnectorFactory)
+
+        # use D2H for KVtransfer
+        KVConnectorFactory.register_connector(
+            "DLLMDsConnector", "dllm.dkvc.v1.dllm_ds_connector",
+            "DLLMDsConnector")
+        # use D2D for KVtransfer
+        KVConnectorFactory.register_connector(
+            "DLLMDsD2DConnector", "dllm.dkvc.v1.dllm_ds_d2d_connector",
+            "DLLMDsD2DConnector")
+    except:  # noqa: E722
+        pass
+
+
 def check_ready():
     from mindspore import set_context
 
@@ -202,6 +222,7 @@ def check_ready():
         logger.info("Run with MindONE backend!")
     else:
         logger.info("Run with native model backend!")
+    register_connector()
 
 
 def convert_np_to_ms_dtype(value):
@@ -223,7 +244,7 @@ def convert_np_to_ms_dtype(value):
 
 # Replace the directly loaded module in vllm, such as 'from module import xxx'
 def update_modules(name: str, module):
-    valid_modules = ("vllm", "torch")
+    valid_modules = ("vllm", )
     if name.split(".")[0] not in valid_modules:
         raise KeyError(
             "The target module should be one of {}, but got {}!".format(
@@ -281,7 +302,7 @@ def ms_memory_profiling(
     The increase of `torch.cuda.memory_stats()["allocated_bytes.all.peak"]` during profiling gives (b.).
 
     The increase of `non_torch_memory` from creating the current vLLM instance until after profiling to get (c.).
-    """ # noqa
+    """  # noqa
     gc.collect()
     torch.cuda.empty_cache()
     torch.cuda.reset_peak_memory_stats()
@@ -305,7 +326,8 @@ def ms_memory_profiling(
     diff_profile = result.after_profile - result.before_profile
     diff_from_create = result.after_profile - result.before_create
 
-    # use reserved memory instead of allocated memory to describe increase of torch memory
+    # use reserved memory instead of allocated memory to describe increase of
+    # torch memory
     result.torch_peak_increase = diff_profile.torch_memory
     result.non_torch_increase = diff_from_create.non_torch_memory
     result.profile_time = diff_profile.timestamp
