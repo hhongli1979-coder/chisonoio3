@@ -119,6 +119,7 @@ install_mindformers() {
     log "Using mindformers commit: $commit_id"
 }
 
+
 cleanup_package() {
     log "Cleaning $*"
     pip uninstall "$@" -y || true
