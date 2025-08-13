@@ -8,4 +8,4 @@ msadapter:
   'https://repo.mindspore.cn/mindspore/msadapter/version/202508/20250807/master_20250807010019_c8b87e9ea3e68dd131b4ef1c697209493bf60df0_newest/'
 
 vllm:
-  'https://repo.mindspore.cn/mirrors/vllm/version/202505/20250514/v0.8.4.dev0_newest/'
+  'https://repo.mindspore.cn/mirrors/vllm/version/202507/20250715/v0.9.1/'
