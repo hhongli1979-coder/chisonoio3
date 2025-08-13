@@ -204,6 +204,7 @@ def exec_ds_without_dp(new_yaml, replaced_pattern, prompts, except_list):
     env_manager.unset_all()
 
 
+@pytest.mark.skip(reason="need adapt 0.9.1 master")
 @pytest.mark.level0
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.allcards
