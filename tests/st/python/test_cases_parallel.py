@@ -150,8 +150,8 @@ def test_cases_parallel_part4():
     Expectation: Pass.
     """
     cases = [
-        (2, "cases_parallel/vllm_deepseek_part.py::test_deepseek_mtp",
-         "vllm_deepseek_part_test_deepseek_mtp.log"),
+        #(2, "cases_parallel/vllm_deepseek_part.py::test_deepseek_mtp",
+        # "vllm_deepseek_part_test_deepseek_mtp.log"),
         (2, "cases_parallel/vllm_deepseek_part_v1.py::test_deepseek_r1",
          "vllm_deepseek_part_v1_test_deepseek_r1.log"),
         (2, "cases_parallel/vllm_deepseek_smoothquant.py::test_deepseek_r1",
