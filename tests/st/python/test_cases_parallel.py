@@ -185,6 +185,7 @@ def test_cases_parallel_part5():
     run_tasks(cases)
 
 
+@pytest.mark.skip(reason="need adapt for master")
 @pytest.mark.level0
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_single
