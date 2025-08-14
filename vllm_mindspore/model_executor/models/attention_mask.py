@@ -157,23 +157,23 @@ class MultiModalLowerTriangularMask(LowerTriangularMask):
                            seq_lens_np,
                            attn_metadata=None):
         max_query_len = query_lens_np.max()
-        max_seq_len = seq_lens_np.max()
+        # max_seq_len = seq_lens_np.max()
         if is_prefill:
             attention_mask = self.prefill_mask
         elif max_query_len > 1:
-            if max_seq_len <= self.cached_mask_len:
-                mm_position_ids_list = []
-                for i in range(len(seq_lens_np)):
-                    mm_position_ids_list.append(
-                        np.arange(seq_lens_np[i] - query_lens_np,
-                                  seq_lens_np[i]))
-                mm_position_ids = np.concatenate(mm_position_ids_list)
-                mm_position_ids = Tensor(mm_position_ids,
-                                         dtype=position_ids.dtype)
-                attention_mask = mint.index_select(self.decode_mask, 0,
-                                                   mm_position_ids)
-            else:
-                attention_mask = self.create_mask(query_lens_np, seq_lens_np)
+            # if max_seq_len <= self.cached_mask_len:
+            #     mm_position_ids_list = []
+            #     for i in range(len(seq_lens_np)):
+            #         mm_position_ids_list.append(
+            #             np.arange(seq_lens_np[i] - query_lens_np,
+            #                       seq_lens_np[i]))
+            #     mm_position_ids = np.concatenate(mm_position_ids_list)
+            #     mm_position_ids = Tensor(mm_position_ids,
+            #                              dtype=position_ids.dtype)
+            #     attention_mask = mint.index_select(self.decode_mask, 0,
+            #                                        mm_position_ids)
+            # else:
+            attention_mask = self.create_mask(query_lens_np, seq_lens_np)
         else:
             attention_mask = self.hard_mask
         return attention_mask

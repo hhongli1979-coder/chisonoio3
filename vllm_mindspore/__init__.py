@@ -389,12 +389,12 @@ from vllm_mindspore.v1.worker.gpu_model_runner import _reshape_kv_cache_tensors
 vllm.v1.worker.gpu_model_runner.GPUModelRunner._reshape_kv_cache_tensors = (
     _reshape_kv_cache_tensors)
 
-from vllm_mindspore.v1.worker.gpu_model_runner import (
-    wrapper_gpu_model_runner_execute_model, )
-from vllm.v1.worker.gpu_model_runner import GPUModelRunner
-
-vllm.v1.worker.gpu_model_runner.GPUModelRunner.execute_model = (
-    wrapper_gpu_model_runner_execute_model(GPUModelRunner.execute_model))
+# from vllm_mindspore.v1.worker.gpu_model_runner import (
+#     wrapper_gpu_model_runner_execute_model, )
+# from vllm.v1.worker.gpu_model_runner import GPUModelRunner
+#
+# vllm.v1.worker.gpu_model_runner.GPUModelRunner.execute_model = (
+#     wrapper_gpu_model_runner_execute_model(GPUModelRunner.execute_model))
 
 from vllm_mindspore.v1.worker.gpu_model_runner import get_dp_padding
 
