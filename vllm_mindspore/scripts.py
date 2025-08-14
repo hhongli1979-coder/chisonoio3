@@ -55,6 +55,10 @@ def env_setup(target_env_dict=None):
             os.environ[key] = value
 
 
+def register_platform():
+    return "vllm_mindspore.platforms.ascend.AscendPlatform"
+
+
 def main():
     env_setup()
 

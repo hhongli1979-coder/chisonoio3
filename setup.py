@@ -227,10 +227,10 @@ setup(
     include_package_data=True,
     package_data=package_data,
     entry_points={
-        "console_scripts": [
-            "vllm-mindspore=vllm_mindspore.scripts:main",
-        ],
-        "vllm.general_plugins": [
-            "mindspore_model = vllm_mindspore.plugins:register_models"],
+        "console_scripts": ["vllm-mindspore=vllm_mindspore.scripts:main"],
+        "vllm.platform_plugins":
+        ["ascend_mindspore = vllm_mindspore.scripts:register_platform"],
+        "vllm.general_plugins":
+        ["mindspore_model = vllm_mindspore.plugins:register_models"],
     },
 )
