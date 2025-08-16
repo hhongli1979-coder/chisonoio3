@@ -33,8 +33,7 @@ from vllm.config import LoRAConfig
 from vllm.distributed import (get_tensor_model_parallel_rank,
                               get_tensor_model_parallel_world_size,
                               split_tensor_along_last_dim,
-                              tensor_model_parallel_all_gather,
-                              tensor_model_parallel_all_reduce)
+                              tensor_model_parallel_all_gather)
 from vllm.distributed.utils import divide
 # yapf: enable
 from vllm.model_executor.layers.logits_processor import LogitsProcessor
@@ -356,13 +355,15 @@ class BaseLinearLayerWithLoRA(BaseLayerWithLoRA):
             self.lora_bias_stacked = Parameter(
                 initializer('zeros', (self.n_slices, max_loras, 1, lora_bias_out_size),
                             lora_config.lora_dtype))
+        else:
+            self.lora_bias_stacked = None
         self.output_slices = (self.lora_b_stacked[0].shape[2], )
 
     def reset_lora(self, index: int):
         for s_index in range(self.n_slices):
             self.lora_a_stacked[s_index][index] = 0
             self.lora_b_stacked[s_index][index] = 0
-            if self.lora_config.bias_enabled:
+            if self.lora_bias_stacked:
                 # Make mypy happy
                 self.lora_bias_stacked = cast(tuple[ms.Tensor, ...],
                                               self.lora_bias_stacked)
@@ -396,7 +397,7 @@ class BaseLinearLayerWithLoRA(BaseLayerWithLoRA):
         self.lora_b_stacked[0][index,
                                0, :lora_b.shape[1], :lora_b.shape[0]].copy_(
                                    lora_b.T, non_blocking=True)
-        if lora_bias is not None:
+        if self.lora_bias_stacked is not None:
 
             self.lora_bias_stacked = cast(tuple[ms.Tensor, ...],
                                           self.lora_bias_stacked)
@@ -874,7 +875,7 @@ class RowParallelLinearWithLoRA(BaseLinearLayerWithLoRA):
         # Matrix multiply.
         output_parallel = self.apply(input_parallel)
         if self.base_layer.reduce_results and self.base_layer.tp_size > 1:
-            output_ = tensor_model_parallel_all_reduce(output_parallel)
+            output_ = self.base_layer.tensor_model_parallel_all_reduce(output_parallel)
         else:
             output_ = output_parallel
 

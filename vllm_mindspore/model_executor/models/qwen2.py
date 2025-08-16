@@ -380,6 +380,7 @@ class Qwen2Model(nn.Cell):
                 continue
 
             param = params_dict[name]
+            loaded_weight = ms.Tensor(loaded_weight[:], dtype=param.dtype)
             param.set_data(loaded_weight.contiguous())
 
         def adjust_weight(params_dict):
@@ -391,7 +392,7 @@ class Qwen2Model(nn.Cell):
                 "o_proj.weight",
                 "gate_up_proj.weight",
                 "down_proj.weight",
-                # "lm_head.weight",
+                "lm_head.weight",
             ]
 
             rank_id = get_rank()
@@ -461,9 +462,6 @@ class Qwen2Model(nn.Cell):
                     param = params_dict[name]
                     weight_loader = getattr(param, "weight_loader",
                                             default_weight_loader)
-                    # Norm type in weights may be f32
-                    if(loaded_weight.dtype != param.dtype):
-                        loaded_weight = loaded_weight.to(dtype=param.dtype)
                     weight_loader(param, loaded_weight)
                     loaded_params.add(name)
 
@@ -476,7 +474,7 @@ class Qwen2Model(nn.Cell):
                 "o_proj.weight",
                 "gate_up_proj.weight",
                 "down_proj.weight",
-                # "lm_head.weight",
+                "lm_head.weight",
             ]
 
             for name, param in params_dict.items():

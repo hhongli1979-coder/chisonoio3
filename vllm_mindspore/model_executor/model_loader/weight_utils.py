@@ -70,7 +70,7 @@ def split_loaded_weight(loaded_weight, shard_dim, start_idx, shard_size):
         if (str(loaded_weight.dtype) == 'bfloat16' and is_310p()) 
         else loaded_weight
     )
-    return loaded_weight.asnumpy()
+    return loaded_weight
 
 
 def safetensors_weights_iterator(
