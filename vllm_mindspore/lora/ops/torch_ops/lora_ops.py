@@ -20,7 +20,7 @@
 """
 For punica_npu
 """
-from mindspore import mint, ops
+from mindspore import mint, ops, dtype
 from mindspore.ops.auto_generate import grouped_matmul_v4
 
 
@@ -86,6 +86,7 @@ def sgmv_shrink(
     inputs,
     lora_a_weights,
     group_list,
+    lora_indices,
     b_seq_start_loc,
     seq_len_tensor,
     lora_indices_tensor,
@@ -114,9 +115,9 @@ def sgmv_shrink(
     #                             group_list_type=1)
     #outputs = bgmv_shrink(inputs, lora_a_weights, 0, scaling)
     #group_list = seq_len_tensor
-    #lora_a_weights = lora_a_weights[lora_indices_tensor]
+    lora_a_weights = lora_a_weights[lora_indices]
     lora_a_weights = lora_a_weights.squeeze(1)
-    lora_a_weights = mint.transpose(lora_a_weights, 1, 2)
+    lora_a_weights = lora_a_weights.transpose(0, 2, 1)
     outputs = grouped_matmul_v4([inputs], [lora_a_weights],
                                 group_list=group_list,
                                 split_item=3,
@@ -143,6 +144,7 @@ def sgmv_expand_slice(inputs,
                       lora_b_weights,
                       output_tensor,
                       group_list,
+                      lora_indices,
                       b_seq_start_loc,
                       seq_len_tensor,
                       lora_indices_tensor,
@@ -178,9 +180,9 @@ def sgmv_expand_slice(inputs,
     #     output_tensor = outputs[:]
     #output_tensor = bgmv_expand_slice(inputs, lora_b_weights, output_tensor, 0, 0, 0)
     #group_list = seq_len_tensor
-    #lora_b_weights = lora_b_weights[lora_indices_tensor]
+    lora_b_weights = lora_b_weights[lora_indices]
     lora_b_weights = lora_b_weights.squeeze(1)
-    lora_b_weights = mint.transpose(lora_b_weights, 1, 2)
+    lora_b_weights = lora_b_weights.transpose(0, 2, 1)
     outputs = grouped_matmul_v4([inputs], [lora_b_weights],
                                 group_list=group_list,
                                 split_item=3,
@@ -204,8 +206,8 @@ def bgmv_expand_slice(inputs,
     selected_loras = selected_loras.squeeze(1)
     outputs = einsum_ms(inputs, selected_loras)
     output_tensor = ops.add(output_tensor, outputs)
-    # if add_inputs:
-    #     output_tensor += outputs[:]
-    # else:
-    #     output_tensor = outputs[:]
+    if add_inputs:
+        output_tensor += outputs[:]
+    else:
+        output_tensor = outputs[:]
     return output_tensor

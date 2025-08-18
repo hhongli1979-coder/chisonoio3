@@ -59,6 +59,7 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
             x,
             w_t_all,
             self.group_list,
+            self.lora_indices,
             *self.prefill_metadata,
             scale,
         )
@@ -82,7 +83,6 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
             x,
             w_t_all,
             y,
-            self.group_list,
             *self.prefill_metadata,
             add_inputs,
         )
@@ -110,6 +110,7 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
             w_t_all,
             y,
             self.group_list,
+            self.lora_indices,
             *self.prefill_metadata,
             y_offset,
             y_slice_size,
@@ -146,8 +147,8 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
         expand_slice_fun: Callable = (self._expand_slice_prefill
                                       if get_model_context("is_prefill") else
                                       self._expand_slice_decode)
-        return expand_slice_fun(y, x, w_t_all, y_offset, y_slice_size, add_inputs)
-        #return self._expand_slice_prefill(y, x, w_t_all, y_offset, y_slice_size, add_inputs)
+        #return expand_slice_fun(y, x, w_t_all, y_offset, y_slice_size, add_inputs)
+        return self._expand_slice_prefill(y, x, w_t_all, y_offset, y_slice_size, add_inputs)
 
     def _apply_shrink(self, x, w_t_all, scale):
         """
@@ -163,7 +164,7 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
         shrink_fun: Callable = (self._shrink_prefill
                                 if get_model_context("is_prefill") else self._shrink_decode)
         #y =  shrink_fun(x, w_t_all, scale)
-        return shrink_fun(x, w_t_all, scale)
+        return self._shrink_prefill(x, w_t_all, scale)
 
     def update_metadata(
             self,
@@ -184,26 +185,26 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
         # else:
         #     self.is_prefill = False
         _, seq_len, lora_indices, _, _, _ = self.prefill_metadata
-        sorted_ids, sorted_counts = sort_lora_by_token_count(
-                lora_indices, seq_len)
-        group_list = sorted_counts
-        if len(group_list) < self.max_loras:
-            new_tensor = mint.zeros(self.max_loras, dtype=group_list.dtype)
-            new_tensor[:group_list.size(0)] = group_list
-            group_list = new_tensor
-        self.group_list.set_data(group_list.astype(dtype.int64))
-        # if len(lora_indices) > self.max_loras:
-        #     self.group_list.set_data(seq_len[:self.max_loras].astype(dtype.int64))
-        #     self.lora_indices.set_data(lora_indices[:self.max_loras].astype(dtype.int64))
-        # elif len(lora_indices) < self.max_loras:
-        #     pad_len = int(self.max_loras - len(lora_indices))
-        #     lora_indices = ops.pad(lora_indices, (0, pad_len), mode='constant', value=0)
-        #     seq_len = ops.pad(seq_len, (0, pad_len), mode='constant', value=0)
-        #     self.group_list.set_data(seq_len.astype(dtype.int64))
-        #     self.lora_indices.set_data(lora_indices.astype(dtype.int64))
-        # else:
-        #     self.group_list.set_data(seq_len.astype(dtype.int64))
-        #     self.lora_indices.set_data(lora_indices.astype(dtype.int64))
+        # sorted_ids, sorted_counts = sort_lora_by_token_count(
+        #         lora_indices, seq_len)
+        # group_list = sorted_counts
+        # if len(group_list) < self.max_loras:
+        #     new_tensor = mint.zeros(self.max_loras, dtype=group_list.dtype)
+        #     new_tensor[:group_list.size(0)] = group_list
+        #     group_list = new_tensor
+        # self.group_list.set_data(group_list.astype(dtype.int64))
+        if len(lora_indices) > self.max_loras:
+            self.group_list.set_data(seq_len[:self.max_loras].astype(dtype.int64))
+            self.lora_indices.set_data(lora_indices[:self.max_loras].astype(dtype.int64))
+        elif len(lora_indices) < self.max_loras:
+            pad_len = int(self.max_loras - len(lora_indices))
+            lora_indices = ops.pad(lora_indices, (0, pad_len), mode='constant', value=0)
+            seq_len = ops.pad(seq_len, (0, pad_len), mode='constant', value=0)
+            self.group_list.set_data(seq_len.astype(dtype.int64))
+            self.lora_indices.set_data(lora_indices.astype(dtype.int64))
+        else:
+            self.group_list.set_data(seq_len.astype(dtype.int64))
+            self.lora_indices.set_data(lora_indices.astype(dtype.int64))
 
 
     def add_shrink(self, x, lora_a_stacked, scale, **kwargs):
@@ -339,11 +340,10 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
         if self.no_lora:
             return
         x = x.reshape(-1, x.shape[-1])
-        # assert len(lora_a_stacked) == len(lora_b_stacked) == len(output_slices)
-        # if lora_bias_stacked is not None:
-        #     assert len(lora_bias_stacked) == len(output_slices)
-        #     y = self._apply_bias(self.token_lora_indices, y, output_slices,
-        #                          lora_bias_stacked)
+        if lora_bias_stacked is not None:
+            assert len(lora_bias_stacked) == len(output_slices)
+            y = self._apply_bias(self.token_lora_indices, y, output_slices,
+                                 lora_bias_stacked)
 
         # if buffer is None:
         #     r = lora_b_stacked[0].shape[-1]
