@@ -155,6 +155,7 @@ class vllmModelBackendEnum(str, Enum):
     """Define the variable Enum of vLLM_MODEL_BACKEND"""
     MF = 'MindFormers'
     MIND_ONE = 'MindONE'
+    NATIVE = 'Native'
 
 
 def ascend_is_initialized():
@@ -162,12 +163,12 @@ def ascend_is_initialized():
     return True
 
 
-def is_mindformers_model_backend():
-    vllm_model_backend = os.getenv("vLLM_MODEL_BACKEND")  # noqa: SIM112
-    if vllm_model_backend:
+def _check_model_backend(dst_backend):
+    vllm_model_backend = os.getenv("vLLM_MODEL_BACKEND")    # noqa: SIM112s
+    if vllm_model_backend is not None:
         try:
             vllmModelBackendEnum(vllm_model_backend)
-            return vllm_model_backend == vllmModelBackendEnum.MF
+            return vllm_model_backend == dst_backend
         except ValueError as exc:
             allowed_values = [member.value for member in vllmModelBackendEnum]
             raise ValueError(
@@ -177,10 +178,16 @@ def is_mindformers_model_backend():
         return False
 
 
+def is_mindformers_model_backend():
+    return _check_model_backend(vllmModelBackendEnum.MF)
+    
+
 def is_mindone_model_backend():
-    return (os.getenv("vLLM_MODEL_BACKEND")  # noqa: SIM112
-            and os.environ["vLLM_MODEL_BACKEND"]  # noqa: SIM112
-            == vllmModelBackendEnum.MIND_ONE)
+    return _check_model_backend(vllmModelBackendEnum.MIND_ONE)
+
+
+def is_native_model_backend():
+    return _check_model_backend(vllmModelBackendEnum.NATIVE)
 
 
 # DLLM
@@ -256,8 +263,11 @@ def check_ready():
         logger.info("Run with Mindformers backend!")
     elif is_mindone_model_backend():
         logger.info("Run with MindONE backend!")
-    else:
+    elif is_native_model_backend():
         logger.info("Run with native model backend!")
+    else:
+        logger.info("Run with AutoSelect backend!")
+
     register_connector()
 
 

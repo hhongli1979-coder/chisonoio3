@@ -22,7 +22,8 @@ from vllm.model_executor.models.registry import (_LazyRegisteredModel,
                                                  _ModelRegistry, _run)
 
 from vllm_mindspore.utils import (is_mindformers_model_backend,
-                                  is_mindone_model_backend)
+                                  is_mindone_model_backend,
+                                  is_native_model_backend)
 
 logger = init_logger(__name__)
 
@@ -38,8 +39,15 @@ _MINDFORMERS_MODELS = {
     "Qwen2ForCausalLM": ("qwen2", "Qwen2ForCausalLM"),
     "DeepseekV3ForCausalLM": ("deepseek_v3", "DeepseekV3ForCausalLM"),
     "DeepSeekMTPModel": ("deepseek_mtp", "DeepseekV3MTPForCausalLM"),
-    "MindFormersForCausalLM": ("mindformers", "MindFormersForCausalLM")
+    # "MindFormersForCausalLM": ("mindformers", "MindFormersForCausalLM")
 }
+
+# 获取mindfomers mcore 支持列表。 更新_MINDFORMERS_MODELS
+# mcore_support_list = mf.mcore_support_list()
+# for mcore_model in mcore_support_list:
+#     if mcore_model not in _MINDFORMERS_MODELS:
+#         _MINDFORMERS_MODELS.update(mcore_model, ("mindformers", "MindFormersForCausalLM"))
+
 
 _MINDONE_MODELS = {
     "TransformersForCausalLM": ("transformers", "TransformersForCausalLM"),
@@ -66,7 +74,7 @@ elif is_mindone_model_backend():
         )
         for model_arch, (mod_relname, cls_name) in _MINDONE_MODELS.items()
     }
-else:
+elif is_native_model_backend():
     _registry_dict = {
         model_arch:
         _LazyRegisteredModel(
@@ -75,6 +83,47 @@ else:
         )
         for model_arch, (mod_relname, cls_name) in _NATIVE_MODELS.items()
     }
+else:
+    # mix backend selection, priority: mindformers > native > mindone
+    model_backends = [_MINDFORMERS_MODELS, _NATIVE_MODELS, _MINDONE_MODELS]
+    model_paths = ["vllm_mindspore.model_executor.models.mf_models.{}",
+                   "vllm_mindspore.model_executor.models.{}",
+                   "vllm_mindspore.model_executor.models.mindone_models.{}"]
+    for backend, model_dir in zip(model_backends, model_paths):
+        if backend == _MINDFORMERS_MODELS:
+            try:
+                import mindformers  # noqa: F401
+            except ImportError:
+                continue
+        elif backend == _MINDONE_MODELS:
+            try:
+                import mindone  # noqa: F401
+            except ImportError:
+                continue
+        for model_arch, (mod_relname, cls_name) in backend.items():
+            if model_arch not in _registry_dict:
+                _registry_dict.update(
+                    model_arch,
+                    _LazyRegisteredModel(
+                        module_name=model_paths.format(mod_relname),
+                        class_name=cls_name,
+                    )
+                )
+
+    # To override the auto selection result
+    override_models = [("Qwen2ForCausalLM",
+                        "vllm_mindspore.model_executor.models.qwen2",
+                        "Qwen2ForCausalLM")]
+    for models in override_models:
+        arch, model_paths, cls_name = models
+        _registry_dict.update(
+            arch,
+            _LazyRegisteredModel(
+                module_name=model_paths,
+                class_name=cls_name,
+            )
+        )
+
 
 MindSporeModelRegistry = _ModelRegistry(_registry_dict)
 
@@ -83,12 +132,12 @@ _SUBPROCESS_COMMAND = [
 ]
 
 
-def is_mf_mcore_archs(architectures: list) -> bool:
-    if is_mindformers_model_backend():
-        legacy_archs = _MINDFORMERS_MODELS.copy()
-        legacy_archs.pop("MindFormersForCausalLM")
-        return not any(arch in legacy_archs for arch in architectures)
-    return False
+# def is_mf_mcore_archs(architectures: list) -> bool:
+#     if is_mindformers_model_backend():
+#         legacy_archs = _MINDFORMERS_MODELS.copy()
+#         legacy_archs.pop("MindFormersForCausalLM")
+#         return not any(arch in legacy_archs for arch in architectures)
+#     return False
 
 
 def _normalize_archs(
@@ -106,11 +155,17 @@ def _normalize_archs(
     normalized_arch = list(
         filter(lambda model: model in self.models, architectures))
 
-    # make sure Transformers backend is put at the last as a fallback
     if len(normalized_arch) != len(architectures):
-        normalized_arch.append("TransformersForCausalLM")
-        if is_mf_mcore_archs(architectures):
-            normalized_arch.append("MindFormersForCausalLM")
+        not_support_arch = list(
+            filter(lambda model: model not in normalized_arch, architectures))
+        raise NotImplementedError(f"models arch {not_support_arch} "
+                                  "not supported.")
+
+    # make sure Transformers backend is put at the last as a fallback
+    # if len(normalized_arch) != len(architectures):
+    #     normalized_arch.append("TransformersForCausalLM")
+    #     if is_mf_mcore_archs(architectures):
+    #         normalized_arch.append("MindFormersForCausalLM")
     return normalized_arch
 
 
