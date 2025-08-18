@@ -32,6 +32,7 @@ from vllm_mindspore.lora.layers import (BaseLayerWithLoRA,
                                         QKVParallelLinearWithLoRA,
                                         RowParallelLinearWithLoRA,
                                         VocabParallelEmbeddingWithLoRA)
+from vllm_mindspore.model_executor.layers.quantization.sparse_quant_modelslim import A8W8SCLinearMethod
 
 # yapf: enable
 
@@ -50,3 +51,22 @@ _all_lora_classes: set[type[BaseLayerWithLoRA]] = {
     RowParallelLinearWithShardedLoRA,
     LinearScalingRotaryEmbeddingWithLoRA,
 }
+
+def replace_submodule(model, module_name, new_module):
+    """Replace a submodule in a model with a new module."""
+    parent = model.get_submodule(".".join(module_name.split(".")[:-1]))
+    target_name = module_name.split(".")[-1]
+    setattr(parent, target_name, new_module)
+    new_module.base_layer.weight.name = module_name + ".weight"
+    new_module.lora_a_stacked.name = module_name + ".lora_a_weight"
+    new_module.lora_b_stacked.name = module_name + ".lora_b_weight"
+    if new_module.base_layer.bias is not None:
+        new_module.base_layer.bias.name = module_name + ".bias"
+        #new_module.lora_bias_stacked.name = module_name + ".lora_bias"
+    if isinstance(new_module.base_layer.quant_method, A8W8SCLinearMethod):
+        new_module.base_layer.index.name = module_name + ".index"
+        new_module.base_layer.input_scale.name = module_name + ".input_scale"
+        new_module.base_layer.input_offset.name = module_name + ".input_offset"
+        new_module.base_layer.deq_scale.name = module_name + ".deq_scale"
+        new_module.base_layer.quant_bias.name = module_name + ".quant_bias"
+    return new_module

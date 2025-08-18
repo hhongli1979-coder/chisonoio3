@@ -22,7 +22,7 @@ from typing import Any, Optional, Union, cast
 import mindspore as ms
 import numpy as np
 import vllm.envs as envs
-from mindspore import Tensor, mutable, nn
+from mindspore import Tensor, mutable, nn, ops
 from mindspore.common import dtype as mstype
 from vllm.attention.backends.abstract import AttentionType
 from vllm.config import VllmConfig, get_current_vllm_config
@@ -34,9 +34,8 @@ from vllm.sequence import IntermediateTensors
 from vllm_mindspore.model_executor.models.attention_mask import (
     LowerTriangularMask)
 from vllm_mindspore.model_executor.utils import set_model_context
-from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
+from vllm_mindspore.utils import FORMAT_TYPE, STR_DTYPE_TO_MS_DTYPE, is_310p
 from vllm_mindspore.v1.attention.backends.ms_attn import MsAttentionMetadata
-
 
 class AttentionWrapper:
 
@@ -47,11 +46,31 @@ class AttentionWrapper:
             vllm_config.parallel_config)
         head_size = vllm_config.model_config.get_head_size()
         num_block = 0
-        self.kv_shape = [num_block, block_size, num_kv_heads, head_size]
-        self.kv_cache = [(
-            ms.mint.zeros(self.kv_shape, dtype=vllm_config.model_config.dtype),
-            ms.mint.zeros(self.kv_shape, dtype=vllm_config.model_config.dtype),
-        ) for _ in range(vllm_config.parallel_config.pipeline_parallel_size)]
+        if is_310p():
+            self.kv_shape = [num_block, block_size, num_kv_heads * head_size]
+            self.kv_cache = [(
+                ops.auto_generate.format_cast(
+                    ms.mint.zeros(self.kv_shape,
+                                  dtype=vllm_config.model_config.dtype),
+                    FORMAT_TYPE['nz'],
+                ),
+                ops.auto_generate.format_cast(
+                    ms.mint.zeros(self.kv_shape,
+                                  dtype=vllm_config.model_config.dtype),
+                    FORMAT_TYPE['nz'],
+                ),
+            ) for _ in range(
+                vllm_config.parallel_config.pipeline_parallel_size)]
+        else:
+            self.kv_shape = [num_block, block_size, num_kv_heads, head_size]
+            self.kv_cache = [(
+                ms.mint.zeros(self.kv_shape,
+                              dtype=vllm_config.model_config.dtype),
+                ms.mint.zeros(self.kv_shape,
+                              dtype=vllm_config.model_config.dtype),
+            ) for _ in range(
+                vllm_config.parallel_config.pipeline_parallel_size)]
+
         self.attn_type = AttentionType.DECODER
 
         # add for v1
@@ -71,7 +90,19 @@ class MLAAttentionWrapper(AttentionWrapper):
         self.use_mla_op = bool(
             vllm_config.additional_config
             and vllm_config.additional_config.get('use_mla_op') == 1)
-        if not self.use_mla_op:
+        if is_310p():
+            self.kv_cache = [
+                (
+                    ops.auto_generate.format_cast(
+                        ms.mint.zeros(
+                            self.kv_shape, dtype=vllm_config.model_config.dtype
+                        ),
+                        FORMAT_TYPE['nz'],
+                    ),
+                )
+                for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
+            ]
+        elif not self.use_mla_op:
             self.kv_cache = [
                 (
                     ms.mint.zeros(
@@ -104,6 +135,7 @@ class MsModelBase:
         config = vllm_config.model_config.hf_config
         lora_config = vllm_config.lora_config
 
+        self.vllm_config = vllm_config
         self.config = config
         self.model_config = vllm_config.model_config
         self.lora_config = lora_config
@@ -362,9 +394,9 @@ class NativeModel(MsModelBase):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
         super().__init__(vllm_config=vllm_config, prefix=prefix)
         self.quant_config = vllm_config.quant_config
-        if vllm_config.lora_config is not None:
-            # native model lora only support pynative mode now
-            vllm_config.model_config.enforce_eager = True
+        # if vllm_config.lora_config is not None:
+        #     # native model lora only support pynative mode now
+        #     vllm_config.model_config.enforce_eager = True
         self.is_eager_mode = vllm_config.model_config.enforce_eager
         self.prefill_graph = None
         self.decode_graph = None
@@ -431,7 +463,9 @@ class NativeModel(MsModelBase):
         block_size = self.cache_config.block_size
         num_kv_heads = self.model_config.get_num_kv_heads(self.parallel_config)
         head_size = self.model_config.get_head_size()
-        kv_cache_shape = (None, block_size, num_kv_heads, head_size)
+        kv_cache_shape = (None, block_size, num_kv_heads * head_size) \
+            if is_310p() else (None, block_size, num_kv_heads,
+                                       head_size)
 
         kv_cache_dtype = (self.model_config.dtype
                           if self.cache_config.cache_dtype == "auto" else

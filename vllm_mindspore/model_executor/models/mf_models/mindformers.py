@@ -49,6 +49,8 @@ class MindFormersForCausalLM(MsModelBase):
         self.set_flags = False
         self.max_model_len = vllm_config.model_config.max_model_len
         self.hf_config = vllm_config.model_config.hf_config
+        self.is_eager_mode = vllm_config.model_config.enforce_eager
+        self.lm_head_graph = None
 
         mf_config = gen_mf_config(vllm_config)
         mf_config.load_checkpoint = self.get_model_path()
@@ -191,16 +193,20 @@ class MindFormersForCausalLM(MsModelBase):
                 and selected_token_indices.numel() <= 0:
                 logits = ms.mint.zeros((0, self.hf_config.vocab_size),
                                        dtype=self.hf_config.torch_dtype)
+                return logits
             else:
                 hidden_states = hidden_states.reshape(
                     (-1, hidden_states.shape[-1]))
                 hidden_states = hidden_states.index_select(
                     0, selected_token_indices)
-                logits = self.lm_head(hidden_states)
-                logits = logits.view(-1, logits.shape[-1])
-        else:
+        if self.is_eager_mode:
             logits = self.lm_head(hidden_states)
-            logits = logits.view(-1, logits.shape[-1])
+        else:
+            if self.lm_head_graph is None:
+                self.lm_head_graph = ms.jit(function=self.lm_head,
+                                            jit_level="O0")
+            logits = self.lm_head_graph(hidden_states)
+        logits = logits.view(-1, logits.shape[-1])
         return logits
 
     def sample(
