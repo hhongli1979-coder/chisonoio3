@@ -31,6 +31,13 @@ def _init_data_parallel(self, vllm_config: VllmConfig):
     assert dp_size > 1
     assert 0 <= local_dp_rank <= dp_rank < dp_size
 
+    if vllm_config.kv_transfer_config is not None:
+        # modify the engine_id and append the local_dp_rank to it to ensure
+        # that the kv_transfer_config is unique for each DP rank.
+        vllm_config.kv_transfer_config.engine_id = (
+            f"{vllm_config.kv_transfer_config.engine_id}_dp{local_dp_rank}"
+        )
+
     self.dp_rank = dp_rank
     self.dp_group = vllm_config.parallel_config.stateless_init_dp_group()
     self.current_wave = 0
