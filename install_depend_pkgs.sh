@@ -66,6 +66,15 @@ pip_install() {
 
 get_config() { python3 -c "import yaml; print(yaml.safe_load(open('$CONFIG_FILE'))['$1'])" 2>/dev/null; }
 
+check_python_version() {
+    local python_version=$(python3 --version 2>&1 | grep -oP 'Python \K\d+\.\d+')
+    
+    if [[ "$python_version" != "3.9" && "$python_version" != "3.10" && "$python_version" != "3.11" ]]; then
+        echo "Error: Python $python_version is not supported. Only Python 3.9, 3.10, 3.11 are supported."
+        exit 1
+    fi
+}
+
 get_mindformers_commit() {
     local mindformers_commit
     
@@ -152,6 +161,8 @@ usage() {
 }
 
 main() {
+    check_python_version
+    
     while [[ $# -gt 0 ]]; do
         case $1 in
             -f|-F|--force-reinstall)
