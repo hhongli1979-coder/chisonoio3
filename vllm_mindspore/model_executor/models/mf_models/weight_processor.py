@@ -25,7 +25,10 @@ from mindformers.parallel_core.inference.parallel_state import (
 from mindformers.parallel_core.inference.utils import get_tp_world_size
 from mindspore.communication.management import get_group_size, get_rank
 from safetensors import safe_open
-
+try:
+    from vllm.distributed.eplb.eplb_state import EplbState
+except:
+    EplbState = None
 
 class EPMethod(Enum):
     """
@@ -66,7 +69,16 @@ class BaseWeightProcessor:
             self.ep_method = EPMethod.ALLGATHER
         self.tp_rank_id = self.global_rank_id % self.tp_group_size
 
-        self.ep_group_nums = self.num_router_experts // self.moe_ep_size
+        # For eplb; we use hasattr to avoid vllm_mindspore depend on a specific update on mindformers
+        self.enable_eplb = hasattr(self.config.moe_config, "enable_eplb") and \
+            self.config.moe_config.enable_eplb and EplbState is not None
+        if self.enable_eplb:
+            self.num_redundant_expert = self.config.moe_config.redundant_expert_num \
+                if self.config.moe_config.redundant_expert_num else 0
+            self.ep_group_nums = (self.num_router_experts + self.num_redundant_expert) // self.moe_ep_size
+        else:
+            self.ep_group_nums = self.num_router_experts // self.moe_ep_size
+
         self.moe_ep_rank_id = self.global_rank_id // self.moe_tp_size
         self.moe_tp_rank_id = self.global_rank_id % self.moe_tp_size
         self.ep_start = self.moe_ep_rank_id * self.ep_group_nums
@@ -74,6 +86,12 @@ class BaseWeightProcessor:
 
         self.parameter_dict = {}
         self.file_handles = {}
+
+        # For eplb; init_physical_to_logical_map used for weight loader
+        if self.enable_eplb:
+            self.init_physical_to_logical_map = \
+                EplbState.build_initial_global_physical_to_logical_map(
+                    self.num_router_experts, self.num_redundant_expert)
 
     def get_file_handles(self, filename):
         if filename not in self.file_handles:

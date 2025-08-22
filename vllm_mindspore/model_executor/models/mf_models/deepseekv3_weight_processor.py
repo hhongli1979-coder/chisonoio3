@@ -237,6 +237,9 @@ class DeepseekV3WeightProcessor(BaseWeightProcessor):
         w3_scale_list = []
 
         for index in range(self.ep_start, self.ep_stop):
+            # get the physical experts to load
+            if self.enable_eplb:
+                index = self.init_physical_to_logical_map[index]
             base_path = f"model.layers.{layer_id}.mlp.experts.{index}"
             w1_hf_name = f"{base_path}.gate_proj.weight"
             w2_hf_name = f"{base_path}.down_proj.weight"
