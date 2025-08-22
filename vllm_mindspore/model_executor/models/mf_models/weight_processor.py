@@ -332,6 +332,24 @@ class BaseWeightProcessor:
                 "split_axis:{} is not supported.".format(split_axis))
         return split_data
 
+    def split_weight_specific_rank_and_size(self, weight, split_axis, rank_id,
+                                            group_size):
+        shape = weight.shape
+        if split_axis == 0:
+            split_size = shape[0] // group_size
+            start = rank_id * split_size
+            stop = (rank_id + 1) * split_size
+            split_data = weight[start:stop]
+        elif split_axis == 1:
+            split_size = shape[1] // group_size
+            start = rank_id * split_size
+            stop = (rank_id + 1) * split_size
+            split_data = weight[:, start:stop]
+        else:
+            raise ValueError(
+                "split_axis:{} is not supported.".format(split_axis))
+        return split_data
+
     def load_safetensors_shard(self, src_hf_dir):
         """ load safetensors and shards """
         raise NotImplementedError(
