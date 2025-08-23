@@ -193,7 +193,7 @@ def get_ms_model_architecture(
 
     return model_cls, arch
 
-def process_weights_after_loading(model, model_config) -> None:
+def process_weights_after_loading(model, model_config, target_device) -> None:
     for _, module in model.named_modules():
         quant_method = getattr(module, "quant_method", None)
         if isinstance(quant_method, QuantizeMethodBase):

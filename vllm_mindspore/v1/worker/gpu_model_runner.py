@@ -44,7 +44,6 @@ from vllm_mindspore.utils import (create_kv_cache, get_dtype_size,
                                   get_valid_dtype, is_310p, FORMAT_TYPE)
 from vllm_mindspore.v1.kv_cache_interface import MLAQuantFullAttentionSpec
 
-
 logger = init_logger(__name__)
 
 
@@ -402,11 +401,11 @@ def _reshape_kv_cache_tensors(
     Reshape the KV cache tensors to the desired shape and dtype.
 
     Args:
-        kv_cache_config: The KV cache config 
-        kv_cache_raw_tensors: The KV cache buffer of each layer, with 
+        kv_cache_config: The KV cache config
+        kv_cache_raw_tensors: The KV cache buffer of each layer, with
         correct size but uninitialized shape.
     Returns:
-        Dict[str, Tensor]: A map between layer names to their 
+        Dict[str, Tensor]: A map between layer names to their
         corresponding memory buffer for KV cache.
     """
     # Determine whether deepseek use mla op
@@ -444,9 +443,6 @@ def _reshape_kv_cache_tensors(
                 kv_cache_shape = self.attn_backends[i].get_kv_cache_shape(
                     num_blocks, kv_cache_spec.block_size,
                     kv_cache_spec.num_kv_heads, kv_cache_spec.head_size)
-                if is_310p():
-                    *dims, second_last, last = kv_cache_shape
-                    kv_cache_shape = (*dims, second_last * last)
                 try:
                     kv_cache_stride_order = self.attn_backends[
                         i].get_kv_cache_stride_order()

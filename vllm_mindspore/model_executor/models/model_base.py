@@ -160,6 +160,7 @@ class MsModelBase:
         config = vllm_config.model_config.hf_config
         lora_config = vllm_config.lora_config
 
+        self.vllm_config = vllm_config
         self.config = config
         self.model_config = vllm_config.model_config
         self.lora_config = lora_config
@@ -412,9 +413,9 @@ class NativeModel(MsModelBase):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
         super().__init__(vllm_config=vllm_config, prefix=prefix)
         self.quant_config = vllm_config.quant_config
-        if vllm_config.lora_config is not None:
+        #if vllm_config.lora_config is not None:
             # native model lora only support pynative mode now
-            vllm_config.model_config.enforce_eager = True
+        #    vllm_config.model_config.enforce_eager = True
         self.is_eager_mode = vllm_config.model_config.enforce_eager
         self.prefill_graph = None
         self.decode_graph = None

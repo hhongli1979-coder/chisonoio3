@@ -70,8 +70,7 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
                     scaling=1.0):
         selected_loras = lora_a_weights[lora_indices_tensor]
         inputs = inputs.astype(lora_a_weights[0].dtype)
-        selected_loras = selected_loras.squeeze(1)
-        outputs = einsum_ms(inputs, selected_loras)
+        outputs = ops.matmul(inputs.unsqueeze(1), selected_loras).squeeze(1)
         return scaling * outputs
 
     def sgmv_expand_slice(self,
@@ -92,8 +91,7 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
                     lora_indices_tensor):
         selected_loras = lora_b_weights[lora_indices_tensor]
         inputs = inputs.astype(lora_b_weights[0].dtype)
-        selected_loras = selected_loras.squeeze(1)
-        outputs = einsum_ms(inputs, selected_loras)
+        outputs = ops.matmul(inputs.unsqueeze(1), selected_loras).squeeze(1)
         return outputs
 
     def update_metadata(
@@ -210,13 +208,12 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
         if lora_bias_stacked is not None:
             selected_loras_bias = lora_bias_stacked[self.token_lora_indices]
             y = ops.add(y, selected_loras_bias)
-        _, seq_len, lora_indices, _, _, _ = self.prefill_metadata
         if get_model_context("is_prefill"):
             outputs = self.sgmv_shrink(x, lora_a_stacked, self.group_list, scale)
-            outputs = self.sgmv_expand_slice(outputs, lora_a_stacked, lora_indices)
+            outputs = self.sgmv_expand_slice(outputs, lora_b_stacked, self.group_list)
         else:
-            outputs = self.bgmv_shrink(x, lora_b_stacked, self.group_list, scale)
-            outputs = self.bgmv_expand_slice(outputs, lora_a_stacked, lora_indices)
+            outputs = self.bgmv_shrink(x, lora_a_stacked, self.token_lora_indices, scale)
+            outputs = self.bgmv_expand_slice(outputs, lora_b_stacked, self.token_lora_indices)
         outputs = ops.add(y, outputs)
         outputs = outputs.reshape(orign_shape)
         return outputs

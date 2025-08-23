@@ -362,37 +362,11 @@ class BaseLinearLayerWithLoRA(BaseLayerWithLoRA):
             lora_b = self.slice_lora_b(lora_b)
             if lora_bias is not None:
                 lora_bias = self.slice_bias(lora_bias)
-        if self.n_slices == 3:
-            self.lora_a_stacked[index, :, : lora_a[0].shape[1]] = lora_a[0]
-            self.lora_a_stacked[index, :, lora_a[0].shape[1] : lora_a[0].shape[1] + lora_a[1].shape[1]] = lora_a[1]
-            self.lora_a_stacked[index, :, lora_a[0].shape[1] + lora_a[1].shape[1] :] = lora_a[2]
-            self.lora_b_stacked[index, :lora_b[0].shape[0], :lora_b[0].shape[1]] = lora_b[0]
-            self.lora_b_stacked[index, lora_b[0].shape[0] : lora_b[0].shape[0] + lora_b[1].shape[0], lora_b[0].shape[1] : lora_b[0].shape[1] + lora_b[1].shape[1]] = lora_b[1]
-            self.lora_b_stacked[index, lora_b[0].shape[0] + lora_b[1].shape[0] :, lora_b[0].shape[1] + lora_b[1].shape[1] :] = lora_b[2]
-            if self.lora_bias_stacked is not None:
-                assert len(self.lora_bias_stacked)
-                lora_bias = ops.concat(lora_bias, axis=0)
-                self.lora_bias_stacked[index] = lora_bias
-        elif self.n_slices == 2:
-            self.lora_a_stacked[index, :, : lora_a[0].shape[1]] = lora_a[0]
-            self.lora_a_stacked[index, :, lora_a[0].shape[1]: lora_a[0].shape[1] + lora_a[1].shape[1]] = lora_a[1]
-            self.lora_b_stacked[index, :lora_b[0].shape[0], :lora_b[0].shape[1]] = lora_b[0]
-            self.lora_b_stacked[index, lora_b[0].shape[0]: lora_b[0].shape[0] + lora_b[1].shape[0],
-            lora_b[0].shape[1]: lora_b[0].shape[1] + lora_b[1].shape[1]] = lora_b[1]
-            if self.lora_bias_stacked is not None:
-                assert len(self.lora_bias_stacked)
-                lora_bias = ops.concat(lora_bias, axis=0)
-                self.lora_bias_stacked[index] = lora_bias
-            if self.lora_bias_stacked is not None:
-                assert len(self.lora_bias_stacked)
-                lora_bias = ops.concat(lora_bias, axis=0)
-                self.lora_bias_stacked[index] = lora_bias
-        else:
-            self.lora_a_stacked[index] = lora_a
-            self.lora_b_stacked[index] = lora_b
-            if self.lora_bias_stacked is not None:
-                assert len(self.lora_bias_stacked)
-                self.lora_bias_stacked[index] = lora_bias
+        self.lora_a_stacked[index, :, :lora_a.shape[1]] = lora_a
+        self.lora_b_stacked[index, :lora_b.shape[0], :] = lora_b
+        if self.lora_bias_stacked is not None:
+            assert len(self.lora_bias_stacked)
+            self.lora_bias_stacked[index] = lora_bias
 
     def apply(self,
               x: ms.Tensor,
@@ -594,20 +568,16 @@ class MergedColumnParallelLinearWithLoRA(ColumnParallelLinearWithLoRA):
             lora_b = self.slice_lora_b(lora_b)
             if lora_bias is not None:
                 lora_bias = self.slice_bias(lora_bias)
-        lora_weight_list = []
-        for i in range(self.n_slices):
-            if (lora_a_i := lora_a[i]) is not None and (lora_b_i := lora_b[i]) is not None:
-                lora_weight_list.append(ops.matmul(lora_a_i.transpose(1, 0), lora_b_i.transpose(1, 0)))
-        lora_weight = ops.cat(tuple(lora_weight_list), axis=-1)
-        self.lora_weight[index] = lora_weight
+        self.lora_a_stacked[index, :, : lora_a[0].shape[1]] = lora_a[0]
+        self.lora_a_stacked[index, :, self.lora_config.max_lora_rank: self.lora_config.max_lora_rank + lora_a[1].shape[1]] = lora_a[1]
+        self.lora_b_stacked[index, :lora_b[0].shape[0], :lora_b[0].shape[1]] = lora_b[0]
+        self.lora_b_stacked[index, self.lora_config.max_lora_rank: self.lora_config.max_lora_rank + lora_b[1].shape[0],
+        lora_b[0].shape[1]: lora_b[0].shape[1] + lora_b[1].shape[1]] = lora_b[1]
+        if self.lora_bias_stacked is not None:
+            assert len(self.lora_bias_stacked)
+            lora_bias = ops.concat(lora_bias, axis=0)
+            self.lora_bias_stacked[index] = lora_bias
 
-        lora_bias_list = []
-        if lora_bias is not None:
-            for i in range(self.n_slices):
-                if (lora_bias_i := lora_bias[i]) is not None:
-                    lora_bias_list.appendd(lora_bias_i)
-            lora_bias = ops.cat(tuple(lora_weight_list), axis=0)
-            self.lora_bias_stacked[index] =  lora_bias
 
     @classmethod
     @_not_fully_sharded_can_replace
@@ -725,6 +695,37 @@ class MergedQKVParallelLinearWithLoRA(MergedColumnParallelLinearWithLoRA):
             self.kv_shard_id,
             self.kv_shard_id,
         )
+
+    def set_lora(
+        self,
+        index: int,
+        lora_a: ms.Tensor,
+        lora_b: ms.Tensor,
+        embeddings_tensor: Optional[ms.Tensor],
+        lora_bias: Optional[ms.Tensor] = None,
+    ):
+        self.reset_lora(index)
+
+        if self.tp_size > 1:
+            lora_a = self.slice_lora_a(lora_a)
+            lora_b = self.slice_lora_b(lora_b)
+            if lora_bias is not None:
+                lora_bias = self.slice_bias(lora_bias)
+        self.lora_a_stacked[index, :, : lora_a[0].shape[1]] = lora_a[0]
+        self.lora_a_stacked[index, :,
+        self.lora_config.max_lora_rank: self.lora_config.max_lora_rank + lora_a[1].shape[1]] = lora_a[1]
+        self.lora_a_stacked[index, :,
+        self.lora_config.max_lora_rank * 2: self.lora_config.max_lora_rank * 2 + lora_a[2].shape[1]] = lora_a[2]
+        self.lora_b_stacked[index, :lora_b[0].shape[0], :lora_b[0].shape[1]] = lora_b[0]
+        self.lora_b_stacked[index, self.lora_config.max_lora_rank: self.lora_config.max_lora_rank + lora_b[1].shape[0],
+        lora_b[0].shape[1]: lora_b[0].shape[1] + lora_b[1].shape[1]] = lora_b[1]
+        self.lora_b_stacked[index,
+        self.lora_config.max_lora_rank * 2: self.lora_config.max_lora_rank * 2 + lora_b[2].shape[0],
+        lora_b[0].shape[1] + lora_b[1].shape[1]:] = lora_b[2]
+        if self.lora_bias_stacked is not None:
+            assert len(self.lora_bias_stacked)
+            lora_bias = ops.concat(lora_bias, axis=0)
+            self.lora_bias_stacked[index] = lora_bias
 
     @classmethod
     @_not_fully_sharded_can_replace
