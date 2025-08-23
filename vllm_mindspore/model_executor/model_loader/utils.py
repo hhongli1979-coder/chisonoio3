@@ -193,36 +193,7 @@ def get_ms_model_architecture(
 
     return model_cls, arch
 
-
-def convert_uint64_to_fp32(arr: np.ndarray):
-    arr_fp32 = arr.view(np.float32)
-    output = arr_fp32[:, :, 0::2]
-    return output
-
-
-def np_int4data_pack_to_int8_3d(np_data):
-    np_data = np_data.astype(np.int8)
-    np_data &= 0x000F
-    np_data[::, ::, 0::2] <<= 0
-    np_data[::, ::, 1::2] <<= 4
-    np_int4_data = np_data[::, ::, 0::2] | np_data[::, ::, 1::2]
-    return np_int4_data
-
-
-def unpack_int8_to_int4_3d(packed_data):
-    low_nibbles = (packed_data & 0x0F).astype(np.uint8)
-    high_nibbles = ((packed_data >> 4) & 0x0F).astype(np.uint8)
-
-    unpacked = np.empty((*packed_data.shape[:2], packed_data.shape[2] * 2),
-                        dtype=np.uint8)
-    unpacked[..., 0::2] = low_nibbles
-    unpacked[..., 1::2] = high_nibbles
-
-    return unpacked
-
-
-def process_weights_after_loading(model: nn.Module, model_config: ModelConfig,
-                                  target_device: torch.device) -> None:
+def process_weights_after_loading(model, model_config) -> None:
     for _, module in model.named_modules():
         quant_method = getattr(module, "quant_method", None)
         if isinstance(quant_method, QuantizeMethodBase):
