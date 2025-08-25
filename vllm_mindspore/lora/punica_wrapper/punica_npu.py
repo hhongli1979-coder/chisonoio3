@@ -24,12 +24,12 @@ from typing import Callable, Optional
 from mindspore import mint, nn, Parameter, ops, dtype
 from mindspore.common import dtype as mstype
 from mindspore.common.initializer import initializer
-from mindspore.ops.auto_generate import grouped_matmul_v4
+from mindspore.ops.auto_generate import grouped_matmul_v4, GroupedMatmul
 from vllm.lora.punica_wrapper.punica_base import PunicaWrapperBase
-
+import vllm.envs as envs
 from vllm_mindspore.lora.ops.torch_ops.lora_ops import (
     bgmv_expand, bgmv_expand_slice, bgmv_shrink, sgmv_expand,
-    sgmv_expand_slice, sgmv_shrink, sort_lora_by_token_count, einsum_ms)
+    sgmv_expand_slice, sgmv_shrink, einsum_ms)
 from vllm_mindspore.model_executor.utils import get_model_context
 
 
@@ -47,21 +47,22 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
         PunicaWrapperBase.__init__(self, max_num_batched_tokens, max_batches,
                                    device)
         self.max_loras = kwargs["max_loras"]
+        self.gmm = GroupedMatmul(split_item=3, group_type=0)
         self.group_list = Parameter(initializer("ones", self.max_loras, dtype.int64), name="group_list")
         self.lora_indices = Parameter(initializer("ones", self.max_loras, dtype.int64), name="lora_indices")
 
     def sgmv_shrink(self,
-                    inputs,
-                    lora_a_weights,
-                    group_list,
-                    scaling,
-                    ):
+                        inputs,
+                        lora_a_weights,
+                        group_list,
+                        scaling,
+                        ):
         outputs = grouped_matmul_v4([inputs], [lora_a_weights],
                                     group_list=group_list,
                                     split_item=3,
                                     group_type=0,
                                     group_list_type=1)[0]
-        return outputs * scaling
+        return outputs
 
     def bgmv_shrink(self,
                     inputs,
@@ -71,7 +72,7 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
         selected_loras = lora_a_weights[lora_indices_tensor]
         inputs = inputs.astype(lora_a_weights[0].dtype)
         outputs = ops.matmul(inputs.unsqueeze(1), selected_loras).squeeze(1)
-        return scaling * outputs
+        return outputs
 
     def sgmv_expand_slice(self,
                     inputs,
@@ -106,21 +107,16 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
         self._update_base_metadata(mapping, lora_index_to_id, max_loras,
                                    vocab_size, extra_vocab_size,
                                    long_lora_context)
+        self._update_prefill_metadata(self.token_lora_indices)
         if mapping.is_prefill:
             # Update metadata required for prefill-related operators.
-            self._update_prefill_metadata(self.token_lora_indices)
             self.is_prefill = True
         else:
             self.is_prefill = False
         _, seq_len, lora_indices, _, _, _ = self.prefill_metadata
-        sorted_ids, sorted_counts = sort_lora_by_token_count(
-            lora_indices, seq_len)
-        group_list = sorted_counts
-        if len(group_list) < self.max_loras:
-            new_tensor = mint.zeros(self.max_loras, dtype=group_list.dtype)
-            new_tensor[:group_list.size(0)] = group_list
-            group_list = new_tensor
-        self.group_list.set_data(group_list.astype(dtype.int64))
+        new_tensor = ops.zeros(self.max_loras, dtype=self.group_list.dtype)
+        new_tensor[lora_indices] = seq_len
+        self.group_list.set_data(new_tensor.astype(dtype.int64))
 
     def add_lora_embedding(self,
                            y,
@@ -182,7 +178,7 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
         if buffer is None:
             # We set the buffer to be float32 by default, consistent with the
             # triton op
-            buffer = mint.zeros((x.shape[0], r), dtype=mstype.float32)
+            buffer = ops.zeros((x.shape[0], r), dtype=mstype.float32)
         # LogitsProcessorWithLoRA always using bgmv.
         bgmv_shrink(x, lora_a_stacked, buffer, self.sampler_indices, scale)
         bgmv_expand(buffer,
@@ -201,19 +197,23 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
                   scale,
                   **kwargs):
         if self.no_lora:
-            return
+            return y
         x = x.reshape(-1, x.shape[-1])
         orign_shape = y.shape
         y = y.reshape(-1, y.shape[-1])
         if lora_bias_stacked is not None:
             selected_loras_bias = lora_bias_stacked[self.token_lora_indices]
             y = ops.add(y, selected_loras_bias)
-        if get_model_context("is_prefill"):
-            outputs = self.sgmv_shrink(x, lora_a_stacked, self.group_list, scale)
-            outputs = self.sgmv_expand_slice(outputs, lora_b_stacked, self.group_list)
+        if not envs.VLLM_USE_V1:
+            shrink_outputs = self.sgmv_shrink(x, lora_a_stacked, self.group_list, scale)
+            expand_outputs = self.sgmv_expand_slice(shrink_outputs, lora_b_stacked, self.group_list)
         else:
-            outputs = self.bgmv_shrink(x, lora_a_stacked, self.token_lora_indices, scale)
-            outputs = self.bgmv_expand_slice(outputs, lora_b_stacked, self.token_lora_indices)
-        outputs = ops.add(y, outputs)
+            if get_model_context("is_prefill"):
+                shrink_outputs = self.sgmv_shrink(x, lora_a_stacked, self.group_list, scale)
+                expand_outputs = self.sgmv_expand_slice(shrink_outputs, lora_b_stacked, self.group_list)
+            else:
+                shrink_outputs = self.bgmv_shrink(x, lora_a_stacked, self.token_lora_indices, scale)
+                expand_outputs = self.bgmv_expand_slice(shrink_outputs, lora_b_stacked, self.token_lora_indices)
+        outputs = ops.add(y, expand_outputs)
         outputs = outputs.reshape(orign_shape)
         return outputs

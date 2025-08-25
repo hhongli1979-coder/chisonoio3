@@ -76,10 +76,10 @@ class LogitsProcessor(nn.Cell):
         # Whether to use gather or all-gather to gather the logits.
         self.use_all_gather = current_platform.use_all_gather()
         
-        if self.use_all_gather:
-            self.tensor_model_parallel_all_gather = AllGatherFromModelParallelRegion()
-        else:
-            self.tensor_model_parallel_gather = GatherFromModelParallelRegion()
+        # if self.use_all_gather:
+        self.tensor_model_parallel_all_gather = AllGatherFromModelParallelRegion()
+        # else:
+        #     self.tensor_model_parallel_gather = GatherFromModelParallelRegion()
         self.lm_head = None
         self.run_model = None
         self.cached_input_info = {}
@@ -111,8 +111,9 @@ class LogitsProcessor(nn.Cell):
 
     def __call__(
         self,
+        lm_head: VocabParallelEmbedding,
         hidden_states: Tensor,
-        selected_token_indices: Optional[Tensor] = None,
+        sampling_metadata: Optional[SamplingMetadata] = None,
         embedding_bias: Optional[Tensor] = None,
     ) -> Optional[Tensor]:
         if self.lm_head is None:
@@ -139,12 +140,14 @@ class LogitsProcessor(nn.Cell):
                 "bias": dyn_bias_info,
             }
             self.set_dynamic_inputs()
-
-        logits = self.run_model(
-            hidden_states,
-            selected_token_indices,
-            embedding_bias
-        )
+        if selected_token_indices is not None and selected_token_indices.numel() <= 0:
+            logits = mint.zeros((0, self.vocab_size), dtype=hidden_states.dtype)
+        else:
+            logits = self.run_model(
+                hidden_states,
+                selected_token_indices,
+                embedding_bias
+            )
 
         if sampling_metadata is not None and \
                 sampling_metadata.seq_groups is not None:
@@ -157,13 +160,11 @@ class LogitsProcessor(nn.Cell):
         hidden_states: Tensor,
         selected_token_indices: Optional[Tensor] = None,
         embedding_bias: Optional[Tensor] = None,
-    ) -> Optional[Tensor]:
+        ) -> Optional[Tensor]:
         if self.logits_as_input:
             logits = hidden_states
         else:
             if selected_token_indices is not None:
-                if selected_token_indices.numel() <= 0:
-                    return mint.zeros((0, self.vocab_size), dtype=hidden_states.dtype)
                 hidden_states = mint.index_select(
                     hidden_states, 0, selected_token_indices)
 
@@ -192,12 +193,12 @@ class LogitsProcessor(nn.Cell):
         logits = lm_head.quant_method.apply(lm_head,
                                             hidden_states,
                                             bias=embedding_bias)
-        if self.use_all_gather:
+        # if self.use_all_gather:
             # Gather is not supported for some devices such as NPUs.
-            logits = self.tensor_model_parallel_all_gather(logits)
-        else:
-            # None may be returned for rank > 0
-            logits = self.tensor_model_parallel_gather(logits)
+        logits = self.tensor_model_parallel_all_gather(logits)
+        # else:
+        #     # None may be returned for rank > 0
+        #     logits = self.tensor_model_parallel_gather(logits)
         # Remove paddings in vocab (if any).
         if logits is not None:
             logits = logits[..., :self.org_vocab_size]
