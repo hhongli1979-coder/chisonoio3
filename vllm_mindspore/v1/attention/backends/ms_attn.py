@@ -202,7 +202,7 @@ class MsAttentionMetadataBuilder:
         max_context_lens = self.runner.input_batch.num_computed_tokens_cpu[:
                                                                            num_reqs].max(
                                                                            )
-        num_prompt_tokens = self.runner.input_batch.num_prompt_tokens[:num_reqs]
+        num_prompt_tokens = ms.from_numpy(self.runner.input_batch.num_prompt_tokens[:num_reqs])
         slot_mapping = ms.from_numpy(
             self.block_table.slot_mapping_np[:num_actual_tokens])
         seq_lens_np = self.runner.seq_lens_np[:num_reqs]

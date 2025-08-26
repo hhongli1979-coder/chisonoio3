@@ -282,8 +282,9 @@ class MindFormersForCausalLM(MsModelBase, SupportsPP):
         else:
             # V1
             is_prefill = attn_metadata.max_context_lens == 0
+            print(f"attn_metadata.context_lens: {attn_metadata.context_lens}, attn_metadata.num_prompt_tokens: {attn_metadata.num_prompt_tokens}")
             is_chunked = not is_prefill and \
-                         (attn_metadata.context_lens - attn_metadata.num_prompt_tokens.min()) > 0
+                         (attn_metadata.context_lens - attn_metadata.num_prompt_tokens).min() < 0
             query_lens_np = attn_metadata.q_seq_lens_np
             seq_lens_np = attn_metadata.seq_lens_np
             context_lens_tensor = attn_metadata.context_lens
