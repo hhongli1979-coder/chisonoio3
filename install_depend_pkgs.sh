@@ -27,9 +27,9 @@ log() { echo "========= $*"; }
 
 pip_install() {
     if [ "$FORCE_REINSTALL" = true ]; then
-        uv pip install --system --no-cache-dir --force-reinstall --trusted-host repo.mindspore.cn --trusted-host mirrors.aliyun.com -i https://mirrors.aliyun.com/pypi/simple "$@"
+        uv pip install --system --no-cache-dir --force-reinstall --trusted-host repo.mindspore.cn --trusted-host mirrors.aliyun.com --trusted-host ms-release.obs.cn-north-4.myhuaweicloud.com -i https://mirrors.aliyun.com/pypi/simple "$@"
     else
-        uv pip install --system --no-cache-dir --trusted-host repo.mindspore.cn --trusted-host mirrors.aliyun.com -i https://mirrors.aliyun.com/pypi/simple "$@"
+        uv pip install --system --no-cache-dir --trusted-host repo.mindspore.cn --trusted-host mirrors.aliyun.com --trusted-host ms-release.obs.cn-north-4.myhuaweicloud.com -i https://mirrors.aliyun.com/pypi/simple "$@"
     fi
 }
 
@@ -70,6 +70,24 @@ get_package_url() {
     fi
     
     echo "${base_url}${wheel_url}"
+}
+
+get_obs_package_url() {
+    local package="$1"
+    local version="$2"
+    local arch="${3:-any}"
+    local base_url=$(grep -A 1 -w "${package}:" "$CONFIG_FILE" | tail -n 1 | xargs)
+    
+    if [[ "$package" == "mindspore" ]]; then
+        local python_v="cp$(python3 --version 2>&1 | grep -oP 'Python \K\d+\.\d+' | tr -d .)"
+        local wheel_url="${base_url}${arch}/mindspore-${version}-${python_v}-${python_v}-linux_aarch64.whl"
+    elif [[ "$package" == "mindspore_gs" ]]; then
+        local wheel_url="${base_url}${arch}/mindspore_gs-${version}-py3-none-any.whl"
+    else
+        local wheel_url=$(curl -k -s "$base_url" | sed -n 's/.*href="\([^"]*\.whl\)".*/\1/p' | grep -v sha256 | head -n 1)
+    fi
+    
+    echo "${wheel_url}"
 }
 
 install_mindformers() {
@@ -152,9 +170,9 @@ main() {
     log "Starting dependency installation"
     
     local vllm_url=$(get_package_url "vllm" "any")
-    local mindspore_url=$(get_package_url "mindspore" "unified/aarch64")
+    local mindspore_url=$(get_obs_package_url "mindspore" "2.7.0" "unified/aarch64")
     local msadapter_url=$(get_package_url "msadapter" "any")
-    local mindspore_gs_url=$(get_package_url "mindspore_gs" "any")
+    local mindspore_gs_url=$(get_obs_package_url "mindspore_gs" "1.2.0" "any")
     
     log "Package URLs:"
     log "vLLM: $vllm_url"

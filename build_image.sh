@@ -40,11 +40,15 @@ FROM base_env
 
 COPY install_depend_pkgs.sh /workspace/
 COPY .jenkins/test/config/dependent_packages.yaml /workspace/.jenkins/test/config/
+ADD ./ /workspace/vllm_mindspore
 
 ARG MINDFORMERS_COMMIT=$mindformers_commit
-RUN chmod +x /workspace/install_depend_pkgs.sh && \\
-    cd /workspace && \\
+RUN chmod +x /workspace/vllm_mindspore/install_depend_pkgs.sh && \\
+    cd /workspace/vllm_mindspore && \\
     MINDFORMERS_COMMIT=\$MINDFORMERS_COMMIT AUTO_BUILD=1 ./install_depend_pkgs.sh
+
+RUN cd /workspace/vllm_mindspore && \\
+    pip install .
 
 ENV PYTHONPATH="/workspace/mindformers/:\$PYTHONPATH"
 ENV vLLM_MODEL_BACKEND=MindFormers
