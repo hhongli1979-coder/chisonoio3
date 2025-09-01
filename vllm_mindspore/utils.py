@@ -76,9 +76,10 @@ def create_kv_cache(kv_shape, dtype):
         batch_size, num_heads, seq_len, head_dim = kv_shape
         reshaped_for_nz = (batch_size, num_heads, seq_len * head_dim)
         zeros_tensor = ms.mint.zeros(reshaped_for_nz, dtype=dtype)
-
-        return ms.ops.auto_generate.format_cast(zeros_tensor,
-                                                FORMAT_TYPE['nz'])
+        kv_cache = ms.ops.auto_generate.format_cast(zeros_tensor,
+                                                    FORMAT_TYPE['nz'])
+        ms.runtime.empty_cache()
+        return kv_cache
     return ms.mint.zeros(kv_shape, dtype=dtype)
 
 
