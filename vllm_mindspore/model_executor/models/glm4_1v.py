@@ -345,8 +345,8 @@ class Glm4vVisionPatchEmbed(nn.Module):
                              has_bias=False,
                              dtype=self.dtype)
 
-    def forward(self, x: ms.Tensor) -> ms.Tensor:
-        x = self.proj(x)
+    def construct(self, x: ms.Tensor) -> ms.Tensor:
+        x = self.proj(x)  # B Ph*Pw C_out
         return x
 
 
