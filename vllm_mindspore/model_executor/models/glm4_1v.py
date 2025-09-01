@@ -83,7 +83,7 @@ from .utils import (AutoWeightsLoader, WeightsMapper,
 from .vision import get_vit_attn_backend
 
 import mindspore as ms
-from mindspore import mint
+from mindspore import mint, ops
 
 logger = init_logger(__name__)
 
@@ -189,28 +189,6 @@ class Glm4vVisionMLP(nn.Module):
         x = self.act_fn(x)
         x, _ = self.down_proj(x)
         return x
-
-
-# def all_gather_interleave(local_tensor, hidden_size: int, tp_size: int):
-#     """All-gather the input tensor interleavely across model parallel group."""
-#     import torch.distributed as dist
-
-#     gathered_tensors = [torch.zeros_like(local_tensor) for _ in range(tp_size)]
-#     dist.all_gather(
-#         gathered_tensors,
-#         local_tensor,
-#         group=parallel_state.get_tp_group().device_group,
-#     )
-
-#     gathered_tensors_split = [
-#         torch.split(tensor, hidden_size // tp_size, -1)
-#         for tensor in gathered_tensors
-#     ]
-#     ordered_tensors = [
-#         tensor for pair in zip(*gathered_tensors_split) for tensor in pair
-#     ]
-#     result_tensor = torch.cat(ordered_tensors, dim=-1)
-#     return result_tensor
 
 
 def apply_rotary_pos_emb_flashatt(
@@ -334,16 +312,12 @@ class Glm4vVisionBlock(nn.Module):
             self,
             x: torch.Tensor,
             cu_seqlens: torch.Tensor,
-            rotary_pos_emb: torch.Tensor,
-            max_seqlen: Optional[int] = None,  # Only used for Flash Attention
-            seqlens: Optional[list[int]] = None,  # Only used for xFormers
+            position_embeddings: tuple[ms.Tensor, ms.Tensor],
     ) -> torch.Tensor:
         x = x + self.attn(
             self.norm1(x),
             cu_seqlens=cu_seqlens,
-            rotary_pos_emb=rotary_pos_emb,
-            max_seqlen=max_seqlen,
-            seqlens=seqlens,
+            position_embeddings=position_embeddings
         )
 
         x = x + self.mlp(self.norm2(x))
@@ -522,9 +496,8 @@ class Glm4vVisionRotaryEmbedding(nn.Module):
         super().__init__()
         self.dim = dim
         self.theta = theta
-        inv_freq = 1.0 / (theta
-                          **(torch.arange(0, dim, 2, dtype=torch.float) / dim))
-        self.register_buffer("inv_freq", inv_freq, persistent=False)
+        self.inv_freq = 1.0 / (theta**(
+            mint.arange(0, dim, 2, dtype=ms.float32) / dim))
         self._seq_len_cached = 0
         self._freqs_cached = None
 
@@ -532,22 +505,15 @@ class Glm4vVisionRotaryEmbedding(nn.Module):
         if seqlen > self._seq_len_cached:
             seqlen *= 2
             self._seq_len_cached = seqlen
-            self.inv_freq = 1.0 / (self.theta**(torch.arange(
-                0,
-                self.dim,
-                2,
-                dtype=torch.float,
-                device=self.inv_freq.device,
-            ) / self.dim))
-            seq = torch.arange(seqlen,
-                               device=self.inv_freq.device,
-                               dtype=self.inv_freq.dtype)
-            freqs = torch.outer(seq, self.inv_freq)
+            self.inv_freq = 1.0 / (self.theta**(
+                mint.arange(0, self.dim, 2, dtype=ms.float32) / self.dim))
+            seq = mint.arange(seqlen, dtype=self.inv_freq.dtype)
+            freqs = mint.outer(seq, self.inv_freq)
             self._freqs_cached = freqs
 
-    def forward(self, seqlen: int) -> torch.Tensor:
+    def construct(self, seqlen: int) -> ms.Tensor:
         self.update_freqs_cache(seqlen)
-        return self._freqs_cached[:seqlen]
+        return self._freqs_cached[:seqlen]  # type: ignore[index]
 
 
 class Glm4vVisionTransformer(nn.Module):
@@ -622,27 +588,29 @@ class Glm4vVisionTransformer(nn.Module):
     def device(self) -> torch.device:
         return self.patch_embed.proj.weight.device
 
-    def rot_pos_emb(self, grid_thw: torch.Tensor) -> torch.Tensor:
+    def rot_pos_emb(self, grid_thw: ms.Tensor) -> ms.Tensor:
         pos_ids = []
         for t, h, w in grid_thw:
-            hpos_ids = torch.arange(h).unsqueeze(1).expand(-1, w)
-            wpos_ids = torch.arange(w).unsqueeze(0).expand(h, -1)
-            hpos_ids = (hpos_ids.reshape(
+            t, h, w = t.item(), h.item(), w.item()
+            hpos_ids = mint.arange(h).unsqueeze(1).expand((-1, w))
+            wpos_ids = mint.arange(w).unsqueeze(0).expand((h, -1))
+
+            hpos_ids = hpos_ids.reshape(
                 h // self.spatial_merge_size,
                 self.spatial_merge_size,
                 w // self.spatial_merge_size,
                 self.spatial_merge_size,
-            ).permute(0, 2, 1, 3).flatten())
-            wpos_ids = (wpos_ids.reshape(
+            ).permute(0, 2, 1, 3).flatten()
+            wpos_ids = wpos_ids.reshape(
                 h // self.spatial_merge_size,
                 self.spatial_merge_size,
                 w // self.spatial_merge_size,
                 self.spatial_merge_size,
-            ).permute(0, 2, 1, 3).flatten())
+            ).permute(0, 2, 1, 3).flatten()
             pos_ids.append(
-                torch.stack([hpos_ids, wpos_ids], dim=-1).repeat(t, 1))
-        pos_ids = torch.cat(pos_ids, dim=0)
-        max_grid_size = grid_thw[:, 1:].max()
+                mint.tile(mint.stack([hpos_ids, wpos_ids], dim=-1), (t, 1)))
+        pos_ids = mint.cat(pos_ids, dim=0)
+        max_grid_size = grid_thw[:, 1:].max().item()
         rotary_pos_emb_full = self.rotary_pos_emb(max_grid_size)
         rotary_pos_emb = rotary_pos_emb_full[pos_ids].flatten(1)
         return rotary_pos_emb, pos_ids
@@ -653,8 +621,8 @@ class Glm4vVisionTransformer(nn.Module):
     ) -> tuple[Optional[int], Optional[list[int]]]:
         max_seqlen, seqlens = None, None
         seqlens = (cu_seqlens[1:] - cu_seqlens[:-1]).tolist()
-        if self.attn_backend == _Backend.FLASH_ATTN:
-            max_seqlen = (cu_seqlens[1:] - cu_seqlens[:-1]).max().item()
+        # if self.attn_backend == _Backend.FLASH_ATTN:
+        #     max_seqlen = (cu_seqlens[1:] - cu_seqlens[:-1]).max().item()
         return max_seqlen, seqlens
 
     def forward(
@@ -670,13 +638,18 @@ class Glm4vVisionTransformer(nn.Module):
         # compute position embedding
         rotary_pos_emb, image_type_ids = self.rot_pos_emb(grid_thw)
         # compute cu_seqlens
-        cu_seqlens = torch.repeat_interleave(grid_thw[:, 1] * grid_thw[:, 2],
-                                             grid_thw[:, 0]).cumsum(
-                                                 dim=0, dtype=torch.int32)
+        grid_thw_1 = grid_thw.index_select(1, ms.Tensor([1])).reshape(-1)
+        grid_thw_2 = grid_thw.index_select(1, ms.Tensor([2])).reshape(-1)
+        grid_thw_0 = grid_thw.index_select(1, ms.Tensor([0])).reshape(-1)
+        cu_seqlens = mint.cumsum(mint.repeat_interleave(
+            grid_thw_1 * grid_thw_2, grid_thw_0),
+                                 dim=0,
+                                 dtype=ms.int32)
+
         cu_seqlens = F.pad(cu_seqlens, (1, 0), "constant", 0)
 
         # pre-compute seqlens for attn mask to reduce cuMemcpy operations
-        max_seqlen, seqlens = self.compute_attn_mask_seqlen(cu_seqlens)
+        _, seqlens = self.compute_attn_mask_seqlen(cu_seqlens)
         x = self.embeddings(x, seqlens, grid_thw, image_type_ids[:, 0],
                             image_type_ids[:, 1])
 
@@ -687,8 +660,6 @@ class Glm4vVisionTransformer(nn.Module):
                 x,
                 cu_seqlens=cu_seqlens,
                 rotary_pos_emb=rotary_pos_emb,
-                max_seqlen=max_seqlen,
-                seqlens=seqlens,
             )
 
         # adapter
