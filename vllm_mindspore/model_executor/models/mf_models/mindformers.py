@@ -71,7 +71,7 @@ class MindFormersForCausalLM(MsModelBase):
         compilation_config = get_current_vllm_config().compilation_config
         if prefix in compilation_config.static_forward_context:
             raise ValueError(f"Duplicate layer name: {prefix}")
-        for i in range(self.model_config.hf_config.num_hidden_layers):
+        for i in range(num_layers):
             compilation_config.static_forward_context[str(
                 i)] = self.kv_caches[i]
 

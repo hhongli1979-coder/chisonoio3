@@ -130,14 +130,6 @@ MODEL_RELATED_MAPPING = {
     # Add anther model type...
 }
 
-MODEL_RELATED_MAPPING_310p = {
-    'qwen3': {
-        'params_dtype': 'float16',  # need an input
-        'compute_dtype': 'float16',
-    },
-    # Add anther model type...
-}
-
 
 def _get_nested_attr(obj, path: str, default=None):
     """get nested attr from obj."""
