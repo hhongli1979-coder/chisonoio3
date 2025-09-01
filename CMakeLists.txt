@@ -38,5 +38,9 @@ if(ENABLE_TORCH_FRONT)
   endif()
 endif()
 
+set(TOP_DIR ${PROJECT_SOURCE_DIR})
+include(${PROJECT_SOURCE_DIR}/cmake/utils.cmake)
+include(${PROJECT_SOURCE_DIR}/cmake/securec.cmake)
+
 add_subdirectory(${PROJECT_SOURCE_DIR}/inferrt/src)
 add_subdirectory(${PROJECT_SOURCE_DIR}/tests)

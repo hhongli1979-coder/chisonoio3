@@ -23,19 +23,58 @@
 
 #include "common/common.h"
 #include "hardware/device.h"
+#include "hardware/hardware_abstract/device_context_manager.h"
 #include "ir/common/dtype.h"
 #include "ir/common/intrusive_ptr.h"
 
 namespace mrt {
 class Allocator {
  public:
-  Allocator() = default;
-  Allocator(hardware::Device device) {}
+  Allocator() {
+    LOG_OUT << "Default create AscendDeviceContext for allocator";
+
+    // Create device context and init
+    mrt::device::DeviceContextKey deviceContextKey{"Ascend", 0};
+    deviceContext_ = device::DeviceContextManager::GetInstance().GetOrCreateDeviceContext(deviceContextKey);
+    if (deviceContext_ == nullptr) {
+      LOG_ERROR << "Get device context failed.";
+    }
+    if (deviceContext_->deviceResManager_ == nullptr) {
+      LOG_ERROR << "Get device res manager failed.";
+    }
+    deviceContext_->Initialize();
+  }
+
+  Allocator(hardware::Device device) {
+    CHECK_IF_FAIL(device.type == hardware::DeviceType::NPU);
+
+    // Create ascend device context and init
+    mrt::device::DeviceContextKey deviceContextKey{"Ascend", 0};
+    deviceContext_ = device::DeviceContextManager::GetInstance().GetOrCreateDeviceContext(deviceContextKey);
+    if (deviceContext_ == nullptr) {
+      LOG_ERROR << "Get device context failed.";
+    }
+    if (deviceContext_->deviceResManager_ == nullptr) {
+      LOG_ERROR << "Get device res manager failed.";
+    }
+    deviceContext_->Initialize();
+  }
 
   // TODO: use device context or device res manager api instead of malloc/free.
-  void *Allocate(size_t sizeBytes) const { return malloc(sizeBytes); }
+  void *Allocate(size_t sizeBytes) const {
+    CHECK_IF_NULL(deviceContext_);
+    return deviceContext_->deviceResManager_->AllocateMemory(sizeBytes);
+    // return malloc(sizeBytes);
+  }
 
-  void Free(void *ptr) const { free(ptr); }
+  void Free(void *ptr) const {
+    CHECK_IF_NULL(deviceContext_);
+    deviceContext_->deviceResManager_->FreeMemory(ptr);
+    // free(ptr);
+  }
+
+ protected:
+  device::DeviceContext *deviceContext_{nullptr};
 };
 
 namespace ir {

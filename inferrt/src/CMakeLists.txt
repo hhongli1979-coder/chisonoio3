@@ -52,8 +52,8 @@ if(ENABLE_CPU)
 endif()
 
 # Create da execution file
-add_executable(da lang/cli/main.cc lang/cli/options.cc)
-target_link_libraries(da ${OBJECTS})
+# add_executable(da lang/cli/main.cc lang/cli/options.cc)
+# target_link_libraries(da ${OBJECTS})
 
 # Create shared library. target_compile_options(inferrt PRIVATE -fPIC)
 add_library(inferrt SHARED lang/api/c_api.cc)

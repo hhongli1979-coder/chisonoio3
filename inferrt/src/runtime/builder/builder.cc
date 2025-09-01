@@ -106,10 +106,10 @@ void Builder::CreateOpRunners() {
     if (IsSkipBuildDAKernel(node)) {
       continue;
     }
-    auto operatorPtr = ops::OpFactory<ops::Operator, ops::CPUOpFactory>::GetInstance().Create(ops::ToStr(node->op));
+    auto operatorPtr = ops::OpFactory<ops::Operator>::GetInstance().Create(ops::ToStr(node->op));
     CHECK_IF_NULL(operatorPtr);
     // TODO: need to support ascend stream creation and getting real dynamic shape info.
-    (void)(opRunners_->emplace_back(node.get(), std::move(operatorPtr), nullptr /*stream*/, true /*isDynamicShape*/));
+    (void)(opRunners_->emplace_back(node.get(), std::move(operatorPtr), stream_ /*stream*/, true /*isDynamicShape*/));
     auto iter = storagesToFree_.find(node.get());
     if (iter != storagesToFree_.end()) {
       opRunners_->back().SetStoragesToFree(std::move(iter->second));

@@ -22,6 +22,8 @@
 
 #include "ops/operator.h"
 #include "runtime/executor/op_runner.h"
+#include "hardware/hardware_abstract/stream_util.h"
+#include "hardware/hardware_abstract/device_context_manager.h"
 
 namespace mrt {
 namespace runtime {
@@ -37,7 +39,22 @@ class Executor;
 class DA_API Builder {
  public:
   Builder() = delete;
-  Builder(const ir::GraphPtr &graph) : graph_(graph) {}
+  Builder(const ir::GraphPtr &graph) : graph_(graph) {
+    // Create device context and init
+    mrt::device::DeviceContextKey deviceContextKey{"Ascend", 0};
+    deviceContext_ = device::DeviceContextManager::GetInstance().GetOrCreateDeviceContext(deviceContextKey);
+    if (deviceContext_ == nullptr) {
+      LOG_ERROR << "Get device context failed.";
+    }
+    if (deviceContext_->deviceResManager_ == nullptr) {
+      LOG_ERROR << "Get device res manager failed.";
+    }
+    deviceContext_->Initialize();
+
+    // Using the default stream which has been created during the initialization of AscendDeviceContext.
+    stream_ = deviceContext_->deviceResManager_->GetStream(kDefaultStreamIndex);
+    CHECK_IF_NULL(stream_);
+  }
   virtual ~Builder() = default;
 
   /**
@@ -78,6 +95,11 @@ class DA_API Builder {
 
   // The storages that can be safely freed once the last consumer node is done.
   std::unordered_map<ir::Node *, std::vector<ir::Storage *>> storagesToFree_;
+  // Device context
+  device::DeviceContext *deviceContext_{nullptr};
+
+  // Stream
+  void *stream_{nullptr};
 };
 }  // namespace runtime
 }  // namespace mrt

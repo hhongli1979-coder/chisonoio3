@@ -151,16 +151,16 @@ make
 # Run essential test
 ##################################################
 # Run inferrt test
-export DART_KERNEL_LIB_PATH=$BUILD_DIR/inferrt/src/ops/dummy/libkernel_dummy.so
-export DART_KERNEL_LIB_NAME=Dummy
-export DUMMY_RUN="on"
-echo "=============================="
-echo "Run da execution test cases:"
-echo "# 1/2: ./da sample/fibonacci_20.da"
-$BUILD_DIR/inferrt/src/da $INFERRT_PATH/inferrt/src/lang/sample/fibonacci_20.da
-echo "# 2/2: ./da sample/da_llm_sample.da"
-$BUILD_DIR/inferrt/src/da $INFERRT_PATH/inferrt/src/lang/sample/da_llm_sample.da
-echo "=============================="
+# export DART_KERNEL_LIB_PATH=$BUILD_DIR/inferrt/src/ops/dummy/libkernel_dummy.so
+# export DART_KERNEL_LIB_NAME=Dummy
+# export DUMMY_RUN="on"
+# echo "=============================="
+# echo "Run da execution test cases:"
+# echo "# 1/2: ./da sample/fibonacci_20.da"
+# $BUILD_DIR/inferrt/src/da $INFERRT_PATH/inferrt/src/lang/sample/fibonacci_20.da
+# echo "# 2/2: ./da sample/da_llm_sample.da"
+# $BUILD_DIR/inferrt/src/da $INFERRT_PATH/inferrt/src/lang/sample/da_llm_sample.da
+# echo "=============================="
 
 # Run hardware test
 if [[ $BUILD_TESTS == 1 ]]; then

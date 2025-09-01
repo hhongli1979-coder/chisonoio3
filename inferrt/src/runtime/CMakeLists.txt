@@ -19,5 +19,9 @@ if(ENABLE_ASCEND)
   include_directories(${Python3_INCLUDE_DIRS})
 
   set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -ldl")
-  target_link_libraries(runtime_obj hardware_ascend_obj)
+  target_link_libraries(runtime_obj hardware_ascend_obj ops_ascend_aclnn_obj)
+endif()
+
+if (ENABLE_CPU)
+  target_link_libraries(runtime_obj hardware_cpu_obj kernel_aten)
 endif()

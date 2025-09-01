@@ -11,3 +11,7 @@ add_subdirectory(op_base)
 if(ENABLE_TORCH_FRONT)
     add_subdirectory(cpu/aten)
 endif()
+
+if(ENABLE_ASCEND)
+    add_subdirectory(ascend)
+endif()
