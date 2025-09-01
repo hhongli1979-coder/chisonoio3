@@ -183,7 +183,7 @@ class Glm4vVisionMLP(nn.Cell):
                                            prefix=f"{prefix}.down_proj")
         self.act_fn = SiluAndMul()
 
-    def forward(self, x: Tensor):
+    def construct(self, x: Tensor):
         x, _ = self.gate_up_proj(x)
         x = self.act_fn(x)
         x, _ = self.down_proj(x)
@@ -235,7 +235,7 @@ class Glm4vVisionAttention(nn.Cell):
             bias=False,
         )
 
-    def forward(
+    def construct(
             self,
             x: Tensor,
             cu_seqlens: Tensor,
@@ -307,7 +307,7 @@ class Glm4vVisionBlock(nn.Cell):
             prefix=f"{prefix}.mlp",
         )
 
-    def forward(
+    def construct(
             self,
             x: Tensor,
             cu_seqlens: Tensor,
@@ -385,7 +385,7 @@ class Glm4vPatchMerger(nn.Cell):
         self.act_fn = SiluAndMul()
         self.extra_activation_func = mint.nn.GELU()
 
-    def forward(self, x: Tensor):
+    def construct(self, x: Tensor):
         x, _ = self.proj(x)
         x = self.extra_activation_func(self.post_projection_norm(x))
         gate_up, _ = self.gate_up_proj(x)
@@ -405,40 +405,33 @@ class Glm4vVisionEmbeddings(nn.Cell):
 
         self.num_patches = (self.image_size // self.patch_size)**2
         self.num_positions = self.num_patches
-        self.position_embedding = nn.Embedding(self.num_positions,
+        self.position_embedding = min.nn.Embedding(self.num_positions,
                                                self.embed_dim)
-        self.register_buffer(
-            "position_ids",
-            mint.arange(0, self.num_positions).expand((1, -1)),
-            persistent=False,
-        )
+        # self.register_buffer(
+        #     "position_ids",
+        #     mint.arange(0, self.num_positions).expand((1, -1)),
+        #     persistent=False,
+        # )
 
-    def forward(self, embeddings, lengths, image_shapes, h_coords,
+    def construct(self, embeddings, lengths, image_shapes, h_coords,
                 w_coords) -> Tensor:
         pos_embed_weight = self.position_embedding.weight
         hidden_size = pos_embed_weight.shape[1]
         total_seq = h_coords.shape[0]
-        device = pos_embed_weight.device
-
-        # Move coordinates to correct device
-        h_coords, w_coords = h_coords.to(device), w_coords.to(device)
 
         # Handle empty sequence case
         if total_seq == 0:
             adapted_pos_embed = mint.empty(0,
                                             hidden_size,
-                                            device=device,
                                             dtype=pos_embed_weight.dtype)
         else:
             # Convert inputs to tensors if needed
             if isinstance(lengths, list):
                 lengths = ms.Tensor(lengths,
-                                       device=device,
-                                       dtype=ms.long)
+                                    dtype=ms.int64)
             if not isinstance(image_shapes, Tensor):
                 image_shapes = ms.Tensor(image_shapes,
-                                            device=device,
-                                            dtype=ms.long)
+                                         dtype=ms.int64)
 
             # Prepare 2D position embedding
             orig_size_sq = pos_embed_weight.shape[0]
@@ -459,8 +452,8 @@ class Glm4vVisionEmbeddings(nn.Cell):
             ]).to(dtype=ms.float32)
 
             # Normalize coordinates to [-1, 1] range for grid_sample
-            h_coords = h_coords.to(device=device, dtype=ms.float32)
-            w_coords = w_coords.to(device=device, dtype=ms.float32)
+            h_coords = h_coords.to(dtype=ms.float32)
+            w_coords = w_coords.to(dtype=ms.float32)
             norm_w = ((w_coords + 0.5) / target_w) * 2 - 1
             norm_h = ((h_coords + 0.5) / target_h) * 2 - 1
 
@@ -472,7 +465,8 @@ class Glm4vVisionEmbeddings(nn.Cell):
             interpolated_embed_fp32 = F.grid_sample(
                 pos_embed_2d,
                 grid,
-                mode="bicubic",
+                # mode="bicubic",
+                mode="bilinear",
                 align_corners=False,
                 padding_mode="border",
             )
@@ -481,7 +475,7 @@ class Glm4vVisionEmbeddings(nn.Cell):
             adapted_pos_embed_fp32 = (
                 interpolated_embed_fp32.squeeze(0).squeeze(-1).permute(1, 0))
             adapted_pos_embed = adapted_pos_embed_fp32.to(
-                pos_embed_weight.dtype).to(embeddings.device)
+                pos_embed_weight.dtype)
 
         # Add adapted position encoding to embeddings
         embeddings = embeddings + adapted_pos_embed
@@ -625,7 +619,7 @@ class Glm4vVisionTransformer(nn.Cell):
         #     max_seqlen = (cu_seqlens[1:] - cu_seqlens[:-1]).max().item()
         return max_seqlen, seqlens
 
-    def forward(
+    def construct(
         self,
         x: Tensor,
         grid_thw: Tensor,
@@ -1407,7 +1401,7 @@ class Glm4vForConditionalGeneration(nn.Cell, SupportsMultiModal,
             )
         return inputs_embeds
 
-    def forward(
+    def construct(
         self,
         input_ids: Tensor,
         positions: Tensor,
