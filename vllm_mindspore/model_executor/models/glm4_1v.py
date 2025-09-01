@@ -32,10 +32,11 @@ from functools import partial
 from typing import Annotated, Any, Callable, Literal, Optional, Union
 
 import numpy as np
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
-from einops import rearrange
+# import torch
+import mindspore.mint.nn as nn
+import mindspore.mint.nn.functional as F
+from mindspore import Tensor
+# from einops import rearrange
 from transformers import BatchFeature
 from transformers.models.glm4v.configuration_glm4v import Glm4vVisionConfig
 from transformers.models.glm4v.image_processing_glm4v import (
@@ -50,13 +51,13 @@ from vllm.distributed import get_pp_group, \
 from vllm.distributed import utils as dist_utils
 from vllm.logger import init_logger
 from vllm.model_executor import SamplingMetadata
-from vllm.model_executor.layers.layernorm import RMSNorm
-from vllm.model_executor.layers.linear import (ColumnParallelLinear,
+from vllm_mindspore.model_executor.layers.layernorm import RMSNorm
+from vllm_mindspore.model_executor.layers.linear import (ColumnParallelLinear,
                                                MergedColumnParallelLinear,
                                                QKVParallelLinear,
                                                RowParallelLinear)
-from vllm.model_executor.layers.quantization import QuantizationConfig
-from vllm.model_executor.model_loader.weight_utils import default_weight_loader
+# from vllm.model_executor.layers.quantization import QuantizationConfig
+from vllm_mindspore.model_executor.model_loader.weight_utils import default_weight_loader
 from vllm.model_executor.models.module_mapping import MultiModelKeys
 from vllm.multimodal import MULTIMODAL_REGISTRY
 from vllm.multimodal.inputs import (MultiModalDataDict, MultiModalFieldConfig,
@@ -67,20 +68,18 @@ from vllm.multimodal.processing import (BaseMultiModalProcessor,
                                         BaseProcessingInfo, PromptReplacement,
                                         PromptUpdate, PromptUpdateDetails)
 from vllm.multimodal.profiling import BaseDummyInputsBuilder
-from vllm.platforms import _Backend
+# from vllm.platforms import _Backend
 from vllm.sequence import IntermediateTensors
 from vllm.transformers_utils.config import uses_mrope
 from vllm.utils.tensor_schema import TensorSchema, TensorShape
 
 from ..layers.activation import SiluAndMul
 from .interfaces import (MultiModalEmbeddings, SupportsLoRA,
-                         SupportsMultiModal, SupportsPP)
-from .qwen2_vl import (_create_qwen2vl_field_factory,
-                       apply_rotary_pos_emb_vision)
-from .utils import (AutoWeightsLoader, WeightsMapper,
-                    init_vllm_registered_model, maybe_prefix,
+                         SupportsMultiModal)
+from .utils import (WeightsMapper,
+                    maybe_prefix,
                     merge_multimodal_embeddings)
-from .vision import get_vit_attn_backend
+from .qwen2 import Qwen2Model
 
 import mindspore as ms
 from mindspore import mint, ops
@@ -103,8 +102,8 @@ class Glm4vImagePixelInputs(TensorSchema):
     """
     type: Literal["pixel_values"] = "pixel_values"
 
-    pixel_values: Annotated[torch.Tensor, TensorShape("np", "cpp")]
-    image_grid_thw: Annotated[torch.Tensor, TensorShape("ni", 3)]
+    pixel_values: Annotated[Tensor, TensorShape("np", "cpp")]
+    image_grid_thw: Annotated[Tensor, TensorShape("ni", 3)]
 
 
 class Glm4vImageEmbeddingInputs(TensorSchema):
@@ -117,8 +116,8 @@ class Glm4vImageEmbeddingInputs(TensorSchema):
     """
     type: Literal["image_embeds"] = "image_embeds"
 
-    image_embeds: Annotated[torch.Tensor, TensorShape("f", "h")]
-    image_grid_thw: Annotated[torch.Tensor, TensorShape("n", 3)]
+    image_embeds: Annotated[Tensor, TensorShape("f", "h")]
+    image_grid_thw: Annotated[Tensor, TensorShape("n", 3)]
 
 
 Glm4vImageInputs = Union[Glm4vImagePixelInputs, Glm4vImageEmbeddingInputs]
@@ -136,8 +135,8 @@ class Glm4vVideoPixelInputs(TensorSchema):
     """
     type: Literal["pixel_values_videos"] = "pixel_values_videos"
 
-    pixel_values_videos: Annotated[torch.Tensor, TensorShape("np", "ctpp")]
-    video_grid_thw: Annotated[torch.Tensor, TensorShape("f", 3)]
+    pixel_values_videos: Annotated[Tensor, TensorShape("np", "ctpp")]
+    video_grid_thw: Annotated[Tensor, TensorShape("f", 3)]
 
 
 class Glm4vVideoEmbeddingInputs(TensorSchema):
@@ -151,8 +150,8 @@ class Glm4vVideoEmbeddingInputs(TensorSchema):
     """
     type: Literal["video_embeds"] = "video_embeds"
 
-    video_embeds: Annotated[torch.Tensor, TensorShape("p", "h")]
-    video_grid_thw: Annotated[torch.Tensor, TensorShape("f", 3)]
+    video_embeds: Annotated[Tensor, TensorShape("p", "h")]
+    video_grid_thw: Annotated[Tensor, TensorShape("f", 3)]
 
 
 Glm4vVideoInputs = Union[Glm4vVideoPixelInputs, Glm4vVideoEmbeddingInputs]
@@ -160,14 +159,14 @@ Glm4vVideoInputs = Union[Glm4vVideoPixelInputs, Glm4vVideoEmbeddingInputs]
 # === Vision Encoder === #
 
 
-class Glm4vVisionMLP(nn.Module):
+class Glm4vVisionMLP(nn.Cell):
 
     def __init__(
         self,
         in_features: int,
         hidden_features: int,
         bias: bool = False,
-        quant_config: Optional[QuantizationConfig] = None,
+        quant_config=None,
         prefix: str = "",
     ):
         super().__init__()
@@ -184,7 +183,7 @@ class Glm4vVisionMLP(nn.Module):
                                            prefix=f"{prefix}.down_proj")
         self.act_fn = SiluAndMul()
 
-    def forward(self, x: torch.Tensor):
+    def forward(self, x: Tensor):
         x, _ = self.gate_up_proj(x)
         x = self.act_fn(x)
         x, _ = self.down_proj(x)
@@ -199,14 +198,14 @@ def apply_rotary_pos_emb_flashatt(
     return q_embed, k_embed
 
 
-class Glm4vVisionAttention(nn.Module):
+class Glm4vVisionAttention(nn.Cell):
 
     def __init__(
         self,
         embed_dim: int,
         num_heads: int,
         projection_size: int,
-        quant_config: Optional[QuantizationConfig] = None,
+        quant_config=None,
         prefix: str = "",
     ) -> None:
         super().__init__()
@@ -238,10 +237,10 @@ class Glm4vVisionAttention(nn.Module):
 
     def forward(
             self,
-            x: torch.Tensor,
-            cu_seqlens: torch.Tensor,
+            x: Tensor,
+            cu_seqlens: Tensor,
             position_embeddings: tuple[ms.Tensor, ms.Tensor],
-    ) -> torch.Tensor:
+    ) -> Tensor:
         seq_length = x.shape[0]
         qkv, _ = self.qkv(x)
         q, k, v = mint.split(
@@ -277,15 +276,15 @@ class Glm4vVisionAttention(nn.Module):
         return output
 
 
-class Glm4vVisionBlock(nn.Module):
+class Glm4vVisionBlock(nn.Cell):
 
     def __init__(
         self,
         dim: int,
         num_heads: int,
         mlp_hidden_dim: int,
-        norm_layer: Optional[Callable[[int], nn.Module]] = None,
-        quant_config: Optional[QuantizationConfig] = None,
+        norm_layer: Optional[Callable[[int], nn.Cell]] = None,
+        quant_config=None,
         prefix: str = "",
     ) -> None:
         super().__init__()
@@ -310,10 +309,10 @@ class Glm4vVisionBlock(nn.Module):
 
     def forward(
             self,
-            x: torch.Tensor,
-            cu_seqlens: torch.Tensor,
+            x: Tensor,
+            cu_seqlens: Tensor,
             position_embeddings: tuple[ms.Tensor, ms.Tensor],
-    ) -> torch.Tensor:
+    ) -> Tensor:
         x = x + self.attn(
             self.norm1(x),
             cu_seqlens=cu_seqlens,
@@ -324,7 +323,7 @@ class Glm4vVisionBlock(nn.Module):
         return x
 
 
-class Glm4vVisionPatchEmbed(nn.Module):
+class Glm4vVisionPatchEmbed(nn.Cell):
 
     def __init__(
         self,
@@ -350,13 +349,13 @@ class Glm4vVisionPatchEmbed(nn.Module):
         return x
 
 
-class Glm4vPatchMerger(nn.Module):
+class Glm4vPatchMerger(nn.Cell):
 
     def __init__(
         self,
         d_model: int,
         context_dim: int,
-        quant_config: Optional[QuantizationConfig] = None,
+        quant_config=None,
         bias: bool = False,
         prefix: str = "",
     ) -> None:
@@ -386,7 +385,7 @@ class Glm4vPatchMerger(nn.Module):
         self.act_fn = SiluAndMul()
         self.extra_activation_func = mint.nn.GELU()
 
-    def forward(self, x: torch.Tensor):
+    def forward(self, x: Tensor):
         x, _ = self.proj(x)
         x = self.extra_activation_func(self.post_projection_norm(x))
         gate_up, _ = self.gate_up_proj(x)
@@ -395,9 +394,9 @@ class Glm4vPatchMerger(nn.Module):
         return x
 
 
-class Glm4vVisionEmbeddings(nn.Module):
+class Glm4vVisionEmbeddings(nn.Cell):
 
-    def __init__(self, config: Glm4vVisionConfig):
+    def __init__(self, config):
         super().__init__()
         self.config = config
         self.embed_dim = config.hidden_size
@@ -410,12 +409,12 @@ class Glm4vVisionEmbeddings(nn.Module):
                                                self.embed_dim)
         self.register_buffer(
             "position_ids",
-            torch.arange(self.num_positions).expand((1, -1)),
+            mint.arange(0, self.num_positions).expand((1, -1)),
             persistent=False,
         )
 
     def forward(self, embeddings, lengths, image_shapes, h_coords,
-                w_coords) -> torch.Tensor:
+                w_coords) -> Tensor:
         pos_embed_weight = self.position_embedding.weight
         hidden_size = pos_embed_weight.shape[1]
         total_seq = h_coords.shape[0]
@@ -426,20 +425,20 @@ class Glm4vVisionEmbeddings(nn.Module):
 
         # Handle empty sequence case
         if total_seq == 0:
-            adapted_pos_embed = torch.empty(0,
+            adapted_pos_embed = mint.empty(0,
                                             hidden_size,
                                             device=device,
                                             dtype=pos_embed_weight.dtype)
         else:
             # Convert inputs to tensors if needed
             if isinstance(lengths, list):
-                lengths = torch.tensor(lengths,
+                lengths = ms.Tensor(lengths,
                                        device=device,
-                                       dtype=torch.long)
-            if not isinstance(image_shapes, torch.Tensor):
-                image_shapes = torch.tensor(image_shapes,
+                                       dtype=ms.long)
+            if not isinstance(image_shapes, Tensor):
+                image_shapes = ms.Tensor(image_shapes,
                                             device=device,
-                                            dtype=torch.long)
+                                            dtype=ms.long)
 
             # Prepare 2D position embedding
             orig_size_sq = pos_embed_weight.shape[0]
@@ -447,27 +446,26 @@ class Glm4vVisionEmbeddings(nn.Module):
             pos_embed_2d = (pos_embed_weight.view(
                 orig_size, orig_size,
                 hidden_size).permute(2, 0,
-                                     1).unsqueeze(0).to(device=device,
-                                                        dtype=torch.float32))
+                                     1).unsqueeze(0).astype(ms.float32))
 
             # Calculate target dimensions for each patch
-            target_h = torch.cat([
+            target_h = mint.cat([
                 image_shapes[i, 1].repeat(lengths[i])
                 for i in range(len(lengths))
-            ]).to(device=device, dtype=torch.float32)
-            target_w = torch.cat([
+            ]).to(dtype=ms.float32)
+            target_w = mint.cat([
                 image_shapes[i, 2].repeat(lengths[i])
                 for i in range(len(lengths))
-            ]).to(device=device, dtype=torch.float32)
+            ]).to(dtype=ms.float32)
 
             # Normalize coordinates to [-1, 1] range for grid_sample
-            h_coords = h_coords.to(device=device, dtype=torch.float32)
-            w_coords = w_coords.to(device=device, dtype=torch.float32)
+            h_coords = h_coords.to(device=device, dtype=ms.float32)
+            w_coords = w_coords.to(device=device, dtype=ms.float32)
             norm_w = ((w_coords + 0.5) / target_w) * 2 - 1
             norm_h = ((h_coords + 0.5) / target_h) * 2 - 1
 
             # Create sampling grid
-            grid = (torch.stack((norm_w, norm_h),
+            grid = (mint.stack((norm_w, norm_h),
                                 dim=-1).unsqueeze(0).unsqueeze(2))
 
             # Perform bicubic interpolation
@@ -490,7 +488,7 @@ class Glm4vVisionEmbeddings(nn.Module):
         return embeddings
 
 
-class Glm4vVisionRotaryEmbedding(nn.Module):
+class Glm4vVisionRotaryEmbedding(nn.Cell):
 
     def __init__(self, dim: int, theta: float = 10000.0) -> None:
         super().__init__()
@@ -516,13 +514,13 @@ class Glm4vVisionRotaryEmbedding(nn.Module):
         return self._freqs_cached[:seqlen]  # type: ignore[index]
 
 
-class Glm4vVisionTransformer(nn.Module):
+class Glm4vVisionTransformer(nn.Cell):
 
     def __init__(
         self,
-        vision_config: Glm4vVisionConfig,
+        vision_config,
         norm_eps: float = 1e-6,
-        quant_config: Optional[QuantizationConfig] = None,
+        quant_config=None,
         prefix: str = "",
     ) -> None:
         super().__init__()
@@ -578,17 +576,17 @@ class Glm4vVisionTransformer(nn.Module):
         self.post_layernorm = RMSNorm(vision_config.hidden_size,
                                       eps=vision_config.rms_norm_eps)
 
-        self.attn_backend: _Backend = get_vit_attn_backend(support_fa=True)
+        # self.attn_backend: _Backend = get_vit_attn_backend(support_fa=True)
 
         self.spatial_merge_unit = self.spatial_merge_size**2
 
-    @property
-    def dtype(self) -> torch.dtype:
-        return self.patch_embed.proj.weight.dtype
+    # @property
+    # def dtype(self) -> torch.dtype:
+    #     return self.patch_embed.proj.weight.dtype
 
-    @property
-    def device(self) -> torch.device:
-        return self.patch_embed.proj.weight.device
+    # @property
+    # def device(self) -> torch.device:
+    #     return self.patch_embed.proj.weight.device
 
     def rot_pos_emb(self, grid_thw: ms.Tensor) -> ms.Tensor:
         pos_ids = []
@@ -619,7 +617,7 @@ class Glm4vVisionTransformer(nn.Module):
 
     def compute_attn_mask_seqlen(
         self,
-        cu_seqlens: torch.Tensor,
+        cu_seqlens: Tensor,
     ) -> tuple[Optional[int], Optional[list[int]]]:
         max_seqlen, seqlens = None, None
         seqlens = (cu_seqlens[1:] - cu_seqlens[:-1]).tolist()
@@ -629,9 +627,9 @@ class Glm4vVisionTransformer(nn.Module):
 
     def forward(
         self,
-        x: torch.Tensor,
-        grid_thw: torch.Tensor,
-    ) -> torch.Tensor:
+        x: Tensor,
+        grid_thw: Tensor,
+    ) -> Tensor:
         # patchify
         x = x.to(device=self.device, dtype=self.dtype)
         x = self.patch_embed(x)
@@ -684,7 +682,7 @@ class Glm4vVisionTransformer(nn.Module):
         return x
 
     def load_weights(self, weights: Iterable[tuple[str,
-                                                   torch.Tensor]]) -> set[str]:
+                                                   Tensor]]) -> set[str]:
         stacked_params_mapping = [
             # (param_name, shard_name, shard_id)
             ("attn.qkv.", "attn.q.", "q"),
@@ -726,10 +724,10 @@ class Glm4vProcessingInfo(BaseProcessingInfo):
     def get_supported_mm_limits(self) -> Mapping[str, Optional[int]]:
         return {"image": None, "video": 1}
 
-    def get_image_processor(self, **kwargs: object) -> Glm4vImageProcessor:
+    def get_image_processor(self, **kwargs: object):
         return self.get_hf_processor(**kwargs).image_processor
 
-    def get_video_processor(self, **kwargs: object) -> Glm4vVideoProcessor:
+    def get_video_processor(self, **kwargs: object):
         return self.get_hf_processor(**kwargs).video_processor
 
     def _get_vision_info(
@@ -1041,8 +1039,8 @@ class Glm4vMultiModalProcessor(BaseMultiModalProcessor[Glm4vProcessingInfo]):
                 pixel_values_videos_lst.append(
                     video_outputs["pixel_values_videos"])
             video_outputs = dict(
-                pixel_values_videos=torch.cat(pixel_values_videos_lst),
-                video_grid_thw=torch.cat(video_grid_thw_lst),
+                pixel_values_videos=mint.cat(pixel_values_videos_lst),
+                video_grid_thw=mint.cat(video_grid_thw_lst),
             )
         else:
             video_outputs = dict()
@@ -1059,14 +1057,14 @@ class Glm4vMultiModalProcessor(BaseMultiModalProcessor[Glm4vProcessingInfo]):
         )
         return BatchFeature(combined_outputs)
 
-    def _get_mm_fields_config(
-        self,
-        hf_inputs: BatchFeature,
-        hf_processor_mm_kwargs: Mapping[str, object],
-    ) -> Mapping[str, MultiModalFieldConfig]:
-        return _create_qwen2vl_field_factory(
-            self.info.get_hf_config().vision_config.spatial_merge_size)(
-                hf_inputs)
+    # def _get_mm_fields_config(
+    #     self,
+    #     hf_inputs: BatchFeature,
+    #     hf_processor_mm_kwargs: Mapping[str, object],
+    # ) -> Mapping[str, MultiModalFieldConfig]:
+    #     return _create_qwen2vl_field_factory(
+    #         self.info.get_hf_config().vision_config.spatial_merge_size)(
+    #             hf_inputs)
 
     def _get_prompt_updates(
         self,
@@ -1091,7 +1089,7 @@ class Glm4vMultiModalProcessor(BaseMultiModalProcessor[Glm4vProcessingInfo]):
         def get_image_replacement_glm4v(item_idx: int):
             out_item = out_mm_kwargs["image"][item_idx]
             grid_thw = out_item["image_grid_thw"].data
-            assert isinstance(grid_thw, torch.Tensor)
+            assert isinstance(grid_thw, Tensor)
 
             num_tokens = int(grid_thw.prod()) // merge_length
             return [hf_processor.image_token_id] * num_tokens
@@ -1099,7 +1097,7 @@ class Glm4vMultiModalProcessor(BaseMultiModalProcessor[Glm4vProcessingInfo]):
         def get_video_replacement_glm4v(item_idx: int):
             out_item = out_mm_kwargs["video"][item_idx]
             grid_thw = out_item["video_grid_thw"].data
-            assert isinstance(grid_thw, torch.Tensor)
+            assert isinstance(grid_thw, Tensor)
 
             video, metadata = mm_items["video"][item_idx]
             timestamps = self.info._get_video_second_idx(metadata, len(video))
@@ -1141,8 +1139,8 @@ class Glm4vMultiModalProcessor(BaseMultiModalProcessor[Glm4vProcessingInfo]):
     info=Glm4vProcessingInfo,
     dummy_inputs=Glm4vDummyInputsBuilder,
 )
-class Glm4vForConditionalGeneration(nn.Module, SupportsMultiModal,
-                                    SupportsLoRA, SupportsPP):
+class Glm4vForConditionalGeneration(nn.Cell, SupportsMultiModal,
+                                    SupportsLoRA):
     packed_modules_mapping = {
         "qkv_proj": [
             "q_proj",
@@ -1192,30 +1190,32 @@ class Glm4vForConditionalGeneration(nn.Module, SupportsMultiModal,
         else:
             architectures = None
 
-        self.language_model = init_vllm_registered_model(
-            vllm_config=vllm_config,
-            hf_config=config.text_config,
-            prefix=maybe_prefix(prefix, "language_model"),
-            architectures=architectures)
+        # self.language_model = init_vllm_registered_model(
+        #     vllm_config=vllm_config,
+        #     hf_config=config.text_config,
+        #     prefix=maybe_prefix(prefix, "language_model"),
+        #     architectures=architectures)
+        self.model = Qwen2Model(vllm_config=vllm_config,
+                                prefix=maybe_prefix(prefix, "model"))
 
         self.make_empty_intermediate_tensors = (
             self.language_model.make_empty_intermediate_tensors)
 
     def _validate_and_reshape_mm_tensor(self, mm_input: object,
-                                        name: str) -> torch.Tensor:
-        if not isinstance(mm_input, (torch.Tensor, list)):
+                                        name: str) -> Tensor:
+        if not isinstance(mm_input, (Tensor, list)):
             raise ValueError(
                 f"Incorrect type of {name}. Got type: {type(mm_input)}")
-        if isinstance(mm_input, torch.Tensor):
+        if isinstance(mm_input, Tensor):
             if mm_input.ndim == 2:
                 return mm_input
             if mm_input.ndim != 3:
                 raise ValueError(f"{name} should be 2D or batched 3D tensor. "
                                  f"Got ndim: {mm_input.ndim} "
                                  f"(shape={mm_input.shape})")
-            return torch.concat(list(mm_input))
+            return mint.concat(list(mm_input))
         else:
-            return torch.concat(mm_input)
+            return mint.concat(mm_input)
 
     def _parse_and_validate_image_input(
             self, **kwargs: object) -> Optional[Glm4vImageInputs]:
@@ -1284,7 +1284,7 @@ class Glm4vForConditionalGeneration(nn.Module, SupportsMultiModal,
             )
 
     def _process_image_input(
-            self, image_input: Glm4vImageInputs) -> tuple[torch.Tensor, ...]:
+            self, image_input: Glm4vImageInputs) -> tuple[Tensor, ...]:
         grid_thw = image_input["image_grid_thw"]
         assert grid_thw.ndim == 2
 
@@ -1299,13 +1299,13 @@ class Glm4vForConditionalGeneration(nn.Module, SupportsMultiModal,
         return image_embeds.split(sizes.tolist())
 
     def _process_video_input(
-            self, video_input: Glm4vVideoInputs) -> tuple[torch.Tensor, ...]:
+            self, video_input: Glm4vVideoInputs) -> tuple[Tensor, ...]:
         grid_thw = video_input["video_grid_thw"]
         assert grid_thw.ndim == 2
 
         device = self.visual.device
-        flat_grid_thw = torch.cat([
-            torch.tensor([[1, h, w]] * t, device=device)
+        flat_grid_thw = mint.cat([
+            mint.tensor([[1, h, w]] * t, device=device)
             for t, h, w in grid_thw
         ])
         if video_input["type"] == "video_embeds":
@@ -1338,7 +1338,7 @@ class Glm4vForConditionalGeneration(nn.Module, SupportsMultiModal,
                     self._parse_and_validate_video_input(**kwargs))
         return mm_input_by_modality
 
-    def get_language_model(self) -> torch.nn.Module:
+    def get_language_model(self) -> nn.Cell:
         return self.language_model
 
     def get_multimodal_embeddings(
@@ -1350,7 +1350,7 @@ class Glm4vForConditionalGeneration(nn.Module, SupportsMultiModal,
 
         # The result multimodal_embeddings is tuple of tensors, with each
         # tensor correspoending to a multimodal data item (image or video).
-        multimodal_embeddings: tuple[torch.Tensor, ...] = ()
+        multimodal_embeddings: tuple[Tensor, ...] = ()
 
         # NOTE: It is important to iterate over the keys in this dictionary
         # to preserve the order of the modalities.
@@ -1366,9 +1366,9 @@ class Glm4vForConditionalGeneration(nn.Module, SupportsMultiModal,
 
     def get_input_embeddings(
         self,
-        input_ids: torch.Tensor,
+        input_ids: Tensor,
         multimodal_embeddings: Optional[MultiModalEmbeddings] = None,
-    ) -> torch.Tensor:
+    ) -> Tensor:
         inputs_embeds = self.language_model.get_input_embeddings(input_ids)
         if (multimodal_embeddings is not None
                 and len(multimodal_embeddings) != 0
@@ -1383,10 +1383,10 @@ class Glm4vForConditionalGeneration(nn.Module, SupportsMultiModal,
 
     def get_input_embeddings_v0(
         self,
-        input_ids: torch.Tensor,
+        input_ids: Tensor,
         image_input: Optional[Glm4vImageInputs] = None,
         video_input: Optional[Glm4vVideoInputs] = None,
-    ) -> torch.Tensor:
+    ) -> Tensor:
         inputs_embeds = self.get_input_embeddings(input_ids)
         if image_input is not None:
             image_embeds = self._process_image_input(image_input)
@@ -1409,12 +1409,12 @@ class Glm4vForConditionalGeneration(nn.Module, SupportsMultiModal,
 
     def forward(
         self,
-        input_ids: torch.Tensor,
-        positions: torch.Tensor,
+        input_ids: Tensor,
+        positions: Tensor,
         intermediate_tensors: Optional[IntermediateTensors] = None,
-        inputs_embeds: Optional[torch.Tensor] = None,
+        inputs_embeds: Optional[Tensor] = None,
         **kwargs: object,
-    ) -> Union[torch.Tensor, IntermediateTensors]:
+    ) -> Union[Tensor, IntermediateTensors]:
         """Run forward pass for GLM-4V.
 
         Args:
@@ -1470,16 +1470,17 @@ class Glm4vForConditionalGeneration(nn.Module, SupportsMultiModal,
 
     def compute_logits(
         self,
-        hidden_states: torch.Tensor,
+        hidden_states: Tensor,
         sampling_metadata: SamplingMetadata,
-    ) -> Optional[torch.Tensor]:
+    ) -> Optional[Tensor]:
         return self.language_model.compute_logits(hidden_states,
                                                   sampling_metadata)
 
     def load_weights(self, weights: Iterable[tuple[str,
-                                                   torch.Tensor]]) -> set[str]:
-        loader = AutoWeightsLoader(self)
-        return loader.load_weights(weights, mapper=self.hf_to_vllm_mapper)
+                                                   Tensor]]) -> set[str]:
+        ...
+        # loader = AutoWeightsLoader(self)
+        # return loader.load_weights(weights, mapper=self.hf_to_vllm_mapper)
 
     def get_mm_mapping(self) -> MultiModelKeys:
         """
