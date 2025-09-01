@@ -580,6 +580,8 @@ class Glm4vVisionTransformer(nn.Module):
 
         self.attn_backend: _Backend = get_vit_attn_backend(support_fa=True)
 
+        self.spatial_merge_unit = self.spatial_merge_size**2
+
     @property
     def dtype(self) -> torch.dtype:
         return self.patch_embed.proj.weight.dtype
@@ -637,6 +639,14 @@ class Glm4vVisionTransformer(nn.Module):
 
         # compute position embedding
         rotary_pos_emb, image_type_ids = self.rot_pos_emb(grid_thw)
+
+        seq_len, _ = x.shape
+        rotary_pos_emb = rotary_pos_emb.reshape(
+            seq_len // self.spatial_merge_unit, self.spatial_merge_unit, -1)
+        rotary_pos_emb = rotary_pos_emb.reshape(1, seq_len, 1, -1)
+        emb = mint.cat((rotary_pos_emb, rotary_pos_emb), dim=-1)
+        position_embeddings = (mint.cos(emb), mint.sin(emb))
+
         # compute cu_seqlens
         grid_thw_1 = grid_thw.index_select(1, ms.Tensor([1])).reshape(-1)
         grid_thw_2 = grid_thw.index_select(1, ms.Tensor([2])).reshape(-1)
@@ -659,7 +669,7 @@ class Glm4vVisionTransformer(nn.Module):
             x = blk(
                 x,
                 cu_seqlens=cu_seqlens,
-                rotary_pos_emb=rotary_pos_emb,
+                rotary_pos_emb=position_embeddings,
             )
 
         # adapter
