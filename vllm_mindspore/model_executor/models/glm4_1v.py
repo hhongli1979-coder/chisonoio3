@@ -33,9 +33,10 @@ from typing import Annotated, Any, Callable, Literal, Optional, Union
 
 import numpy as np
 # import torch
-import mindspore.mint.nn as nn
+from mindspore import nn, mint
 import mindspore.mint.nn.functional as F
 from mindspore import Tensor
+import mindspore as ms
 # from einops import rearrange
 # from transformers import BatchFeature
 # from transformers.models.glm4v.configuration_glm4v import Glm4vVisionConfig
@@ -73,7 +74,7 @@ from vllm_mindspore.model_executor.model_loader.weight_utils import default_weig
 # from vllm.transformers_utils.config import uses_mrope
 # from vllm.utils.tensor_schema import TensorSchema, TensorShape
 
-from ..layers.activation import SiluAndMul
+from vllm_mindspore.model_executor.layers.activation import SiluAndMul
 # from .interfaces import (MultiModalEmbeddings, SupportsLoRA,
 #                          SupportsMultiModal)
 # from .utils import (WeightsMapper,
@@ -338,7 +339,7 @@ class Glm4vVisionPatchEmbed(nn.Cell):
         self.hidden_size = hidden_size
         self.dtype = ms.bfloat16
 
-        self.proj = nn.Dense(temporal_patch_size * patch_size * patch_size *
+        self.proj = ms.nn.Dense(temporal_patch_size * patch_size * patch_size *
                              in_channels,
                              self.hidden_size,
                              has_bias=False,
@@ -367,7 +368,7 @@ class Glm4vPatchMerger(nn.Cell):
                                          gather_output=True,
                                          quant_config=quant_config,
                                          prefix=f"{prefix}.proj")
-        self.post_projection_norm = nn.LayerNorm(self.hidden_size)
+        self.post_projection_norm = mint.nn.LayerNorm(self.hidden_size)
         self.gate_up_proj = MergedColumnParallelLinear(
             input_size=self.hidden_size,
             output_sizes=[context_dim] * 2,
@@ -405,7 +406,7 @@ class Glm4vVisionEmbeddings(nn.Cell):
 
         self.num_patches = (self.image_size // self.patch_size)**2
         self.num_positions = self.num_patches
-        self.position_embedding = min.nn.Embedding(self.num_positions,
+        self.position_embedding = mint.nn.Embedding(self.num_positions,
                                                self.embed_dim)
         # self.register_buffer(
         #     "position_ids",
@@ -540,7 +541,7 @@ class Glm4vVisionTransformer(nn.Cell):
         norm_layer = partial(RMSNorm, eps=norm_eps)
         head_dim = self.hidden_size // self.num_heads
         self.rotary_pos_emb = Glm4vVisionRotaryEmbedding(head_dim // 2)
-        self.blocks = nn.ModuleList([
+        self.blocks = nn.CellList([
             Glm4vVisionBlock(
                 dim=self.hidden_size,
                 num_heads=self.num_heads,
@@ -561,7 +562,7 @@ class Glm4vVisionTransformer(nn.Cell):
 
         self.post_conv_layernorm = RMSNorm(vision_config.hidden_size,
                                            eps=vision_config.rms_norm_eps)
-        self.downsample = nn.Conv2d(
+        self.downsample = mint.nn.Conv2d(
             in_channels=vision_config.hidden_size,
             out_channels=vision_config.out_hidden_size,
             kernel_size=vision_config.spatial_merge_size,
