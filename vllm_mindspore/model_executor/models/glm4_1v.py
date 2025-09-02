@@ -344,15 +344,24 @@ class Glm4vVisionPatchEmbed(nn.Cell):
         self.temporal_patch_size = temporal_patch_size
         self.hidden_size = hidden_size
         self.dtype = ms.bfloat16
+        self.in_channels = in_channels
 
-        self.proj = ms.nn.Dense(temporal_patch_size * patch_size * patch_size *
-                             in_channels,
-                             self.hidden_size,
-                             has_bias=False,
-                             dtype=self.dtype)
+        # self.proj = ms.nn.Dense(temporal_patch_size * patch_size * patch_size *
+        #                      in_channels,
+        #                      self.hidden_size,
+        #                      has_bias=False,
+        #                      dtype=self.dtype)
+        self.proj = mint.nn.Conv3d(in_channels,
+                                   self.hidden_size,
+                                   kernel_size=(temporal_patch_size, patch_size, patch_size),
+                                   stride=(temporal_patch_size, patch_size, patch_size),
+                                   has_bias=False,
+                                   dtype=self.dtype)
 
     def construct(self, x: ms.Tensor) -> ms.Tensor:
-        x = self.proj(x)  # B Ph*Pw C_out
+        L, C = x.shape
+        x = x.view(-1, self.in_channels, self.temporal_patch_size, self.patch_size, self.patch_size)
+        x = self.proj(x).view(L, self.hidden_size)  # B Ph*Pw C_out
         return x
 
 
@@ -586,9 +595,9 @@ class Glm4vVisionTransformer(nn.Cell):
 
         self.spatial_merge_unit = self.spatial_merge_size**2
 
-    # @property
-    # def dtype(self) -> torch.dtype:
-    #     return self.patch_embed.proj.weight.dtype
+    @property
+    def dtype(self):
+        return self.patch_embed.proj.weight.dtype
 
     # @property
     # def device(self) -> torch.device:
@@ -637,7 +646,7 @@ class Glm4vVisionTransformer(nn.Cell):
         grid_thw: Tensor,
     ) -> Tensor:
         # patchify
-        x = x.to(device=self.device, dtype=self.dtype)
+        x = x.to(dtype=self.dtype)
         x = self.patch_embed(x)
         x = self.post_conv_layernorm(x)
 
@@ -752,7 +761,7 @@ vision_config = VisionConfig(
 )
 
 network = Glm4vVisionTransformer(vision_config)
-x = ms.Tensor(shape=[1, 3, 1920, 1080], dtype=ms.bfloat16) # B, C, H, W 720p
+x = ms.Tensor(shape=[(336 / 14) * (336 / 14), 2 * 3 * 14 * 14], dtype=ms.bfloat16) # B, C, H, W 336 * 336 
 grid_thw = ms.Tensor(shape=[1, 3], dtype=ms.bfloat16)
 grid_thw[0, 0] = 1
 grid_thw[0, 1] = 1920
