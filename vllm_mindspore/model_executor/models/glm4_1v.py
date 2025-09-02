@@ -706,7 +706,50 @@ class Glm4vVisionTransformer(nn.Cell):
             loaded_params.add(name)
         return loaded_params
 
+from dataclasses import dataclass
+@dataclass
+class VisionConfig:
+    patch_size: int
+    temporal_patch_size: int
+    in_channels: int
+    depth: int
+    hidden_size: int
+    num_heads: int
+    out_hidden_size: int
+    intermediate_size: int
+    rms_norm_eps: float
+    spatial_merge_size: int
+    attention_bias: bool
+    hidden_act: str
+    image_size: int
 
+vision_config = VisionConfig(
+    hidden_size=1536,
+    depth=24,
+    num_heads=12,
+    attention_bias=False,
+    intermediate_size=13696,
+    hidden_act="silu",
+    image_size=336,
+    patch_size=14,
+    out_hidden_size=4096,
+    rms_norm_eps=1e-5,
+    spatial_merge_size=2,
+    temporal_patch_size=2,
+    in_channels=3,
+)
+
+network = Glm4vVisionTransformer(vision_config)
+x = ms.Tensor(shape=[1, 3, 1920, 1080], dtype=ms.bfloat16) # B, C, H, W 720p
+grid_thw = ms.Tensor(shape=[1, 3], dtype=ms.bfloat16)
+grid_thw[0, 0] = 1
+grid_thw[0, 1] = 1920
+grid_thw[0, 2] = 1080
+
+output = network(x, grid_thw)
+print(output)
+
+'''
 class Glm4vProcessingInfo(BaseProcessingInfo):
 
     def get_hf_config(self):
@@ -1504,3 +1547,4 @@ class Glm4vMoeForConditionalGeneration(Glm4vForConditionalGeneration):
             "up_proj",
         ],
     }
+'''
