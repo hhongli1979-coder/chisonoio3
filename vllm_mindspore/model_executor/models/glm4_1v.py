@@ -211,8 +211,10 @@ class Glm4vVisionAttention(nn.Cell):
     ) -> None:
         super().__init__()
         # Per attention head and per partition values.
-        self.tp_size = get_tensor_model_parallel_world_size()
-        self.tp_rank = get_tensor_model_parallel_rank()
+        # self.tp_size = get_tensor_model_parallel_world_size()
+        # self.tp_rank = get_tensor_model_parallel_rank()
+        self.tp_size = 1
+        self.tp_rank = 0
         self.hidden_size_per_attention_head = dist_utils.divide(
             projection_size, num_heads)
         self.num_attention_heads_per_partition = dist_utils.divide(
@@ -538,7 +540,7 @@ class Glm4vVisionTransformer(nn.Cell):
             hidden_size=self.hidden_size,
         )
 
-        norm_layer = partial(RMSNorm, eps=norm_eps)
+        norm_layer = partial(RMSNorm, eps=norm_eps, params_dtype=ms.bfloat16)
         head_dim = self.hidden_size // self.num_heads
         self.rotary_pos_emb = Glm4vVisionRotaryEmbedding(head_dim // 2)
         self.blocks = nn.CellList([
