@@ -169,6 +169,7 @@ class CustomBuildExt(build_ext):
         env_script_path = _get_ascend_env_path()
         build_extension_dir = os.path.join(BUILD_OPS_DIR, "kernel_meta",
                                            ext_name)
+        os.system(f"source {env_script_path} && python -c 'import mindspore as ms; print(ms.__file__)'")
         # Combine all cmake commands into one string
         cmake_cmd = (
             f"source {env_script_path} && "
@@ -192,6 +193,7 @@ class CustomBuildExt(build_ext):
         if result.returncode != 0:
             logger.error("Command failed: '%s' exited with code %s", cmake_cmd,
                          result.returncode)
+            os.system(f"cat {build_log_file}")
             raise RuntimeError(
                 "Failed to build {}, check the build log for details: {}".
                 format(ext_name, build_log_file))
@@ -216,8 +218,8 @@ def _get_ext_modules():
     if os.path.exists(_get_ascend_home_path()):
         # sources are specified in CMakeLists.txt
         ext_modules.append(Extension("vllm_mindspore._C_ops", sources=[]))
-        ext_modules.append(
-            Extension("vllm_mindspore.ms_custom_ops", sources=[]))
+        # ext_modules.append(
+        #     Extension("vllm_mindspore.ms_custom_ops", sources=[]))
     return ext_modules
 
 
