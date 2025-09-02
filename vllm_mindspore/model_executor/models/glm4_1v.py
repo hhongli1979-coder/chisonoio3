@@ -355,7 +355,7 @@ class Glm4vVisionPatchEmbed(nn.Cell):
                                    self.hidden_size,
                                    kernel_size=(temporal_patch_size, patch_size, patch_size),
                                    stride=(temporal_patch_size, patch_size, patch_size),
-                                   has_bias=False,
+                                   bias=True,
                                    dtype=self.dtype)
 
     def construct(self, x: ms.Tensor) -> ms.Tensor:
@@ -425,7 +425,7 @@ class Glm4vVisionEmbeddings(nn.Cell):
         self.num_patches = (self.image_size // self.patch_size)**2
         self.num_positions = self.num_patches
         self.position_embedding = mint.nn.Embedding(self.num_positions,
-                                               self.embed_dim)
+                                               self.embed_dim)  # (576, 1536)
         # self.register_buffer(
         #     "position_ids",
         #     mint.arange(0, self.num_positions).expand((1, -1)),
@@ -454,15 +454,15 @@ class Glm4vVisionEmbeddings(nn.Cell):
 
             # Prepare 2D position embedding
             orig_size_sq = pos_embed_weight.shape[0]
-            orig_size = int(orig_size_sq**0.5)
+            orig_size = int(orig_size_sq**0.5)  # 24
             pos_embed_2d = (pos_embed_weight.view(
                 orig_size, orig_size,
                 hidden_size).permute(2, 0,
-                                     1).unsqueeze(0).astype(ms.float32))
+                                     1).unsqueeze(0).astype(ms.float32)) # (24, 24, 1536) -> (1, 1536, 24, 24)
 
             # Calculate target dimensions for each patch
             target_h = mint.cat([
-                image_shapes[i, 1].repeat(lengths[i])
+                image_shapes[i, 1].repeat(lengths[i])  # h 
                 for i in range(len(lengths))
             ]).to(dtype=ms.float32)
             target_w = mint.cat([
@@ -606,7 +606,7 @@ class Glm4vVisionTransformer(nn.Cell):
     def rot_pos_emb(self, grid_thw: ms.Tensor) -> ms.Tensor:
         pos_ids = []
         for t, h, w in grid_thw:
-            t, h, w = t.item(), h.item(), w.item()
+            t, h, w = int(t.item()), int(h.item()), int(w.item())
             hpos_ids = mint.arange(h).unsqueeze(1).expand((-1, w))
             wpos_ids = mint.arange(w).unsqueeze(0).expand((h, -1))
 
@@ -625,7 +625,7 @@ class Glm4vVisionTransformer(nn.Cell):
             pos_ids.append(
                 mint.tile(mint.stack([hpos_ids, wpos_ids], dim=-1), (t, 1)))
         pos_ids = mint.cat(pos_ids, dim=0)
-        max_grid_size = grid_thw[:, 1:].max().item()
+        max_grid_size = int(grid_thw[:, 1:].max().item())
         rotary_pos_emb_full = self.rotary_pos_emb(max_grid_size)
         rotary_pos_emb = rotary_pos_emb_full[pos_ids].flatten(1)
         return rotary_pos_emb, pos_ids
@@ -682,7 +682,7 @@ class Glm4vVisionTransformer(nn.Cell):
             x = blk(
                 x,
                 cu_seqlens=cu_seqlens,
-                rotary_pos_emb=position_embeddings,
+                position_embeddings=position_embeddings,
             )
 
         # adapter
@@ -761,11 +761,11 @@ vision_config = VisionConfig(
 )
 
 network = Glm4vVisionTransformer(vision_config)
-x = ms.Tensor(shape=[(336 / 14) * (336 / 14), 2 * 3 * 14 * 14], dtype=ms.bfloat16) # B, C, H, W 336 * 336 
-grid_thw = ms.Tensor(shape=[1, 3], dtype=ms.bfloat16)
+x = ms.Tensor(shape=[(336 / 14) * (336 / 14), 2 * 3 * 14 * 14], dtype=ms.bfloat16) # 336 * 336 
+grid_thw = ms.Tensor(shape=[2, 3], dtype=ms.int32)
 grid_thw[0, 0] = 1
-grid_thw[0, 1] = 1920
-grid_thw[0, 2] = 1080
+grid_thw[0, 1] = 24
+grid_thw[0, 2] = 24
 
 output = network(x, grid_thw)
 print(output)
