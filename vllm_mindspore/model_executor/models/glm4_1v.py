@@ -37,13 +37,13 @@ import mindspore.mint.nn as nn
 import mindspore.mint.nn.functional as F
 from mindspore import Tensor
 # from einops import rearrange
-from transformers import BatchFeature
-from transformers.models.glm4v.configuration_glm4v import Glm4vVisionConfig
-from transformers.models.glm4v.image_processing_glm4v import (
-    Glm4vImageProcessor, smart_resize)
-from transformers.models.glm4v.video_processing_glm4v import (
-    Glm4vVideoProcessor)
-from transformers.video_utils import VideoMetadata
+# from transformers import BatchFeature
+# from transformers.models.glm4v.configuration_glm4v import Glm4vVisionConfig
+# from transformers.models.glm4v.image_processing_glm4v import (
+#     Glm4vImageProcessor, smart_resize)
+# from transformers.models.glm4v.video_processing_glm4v import (
+#     Glm4vVideoProcessor)
+# from transformers.video_utils import VideoMetadata
 
 from vllm.config import VllmConfig
 from vllm.distributed import get_pp_group, \
