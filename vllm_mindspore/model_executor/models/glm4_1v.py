@@ -58,28 +58,28 @@ from vllm_mindspore.model_executor.layers.linear import (ColumnParallelLinear,
                                                RowParallelLinear)
 # from vllm.model_executor.layers.quantization import QuantizationConfig
 from vllm_mindspore.model_executor.model_loader.weight_utils import default_weight_loader
-from vllm.model_executor.models.module_mapping import MultiModelKeys
-from vllm.multimodal import MULTIMODAL_REGISTRY
-from vllm.multimodal.inputs import (MultiModalDataDict, MultiModalFieldConfig,
-                                    MultiModalKwargsItems, VideoItem)
-from vllm.multimodal.parse import (ImageSize, MultiModalDataItems,
-                                   MultiModalDataParser)
-from vllm.multimodal.processing import (BaseMultiModalProcessor,
-                                        BaseProcessingInfo, PromptReplacement,
-                                        PromptUpdate, PromptUpdateDetails)
-from vllm.multimodal.profiling import BaseDummyInputsBuilder
+# from vllm.model_executor.models.module_mapping import MultiModelKeys
+# from vllm.multimodal import MULTIMODAL_REGISTRY
+# from vllm.multimodal.inputs import (MultiModalDataDict, MultiModalFieldConfig,
+#                                     MultiModalKwargsItems, VideoItem)
+# from vllm.multimodal.parse import (ImageSize, MultiModalDataItems,
+#                                    MultiModalDataParser)
+# from vllm.multimodal.processing import (BaseMultiModalProcessor,
+#                                         BaseProcessingInfo, PromptReplacement,
+#                                         PromptUpdate, PromptUpdateDetails)
+# from vllm.multimodal.profiling import BaseDummyInputsBuilder
 # from vllm.platforms import _Backend
-from vllm.sequence import IntermediateTensors
-from vllm.transformers_utils.config import uses_mrope
+# from vllm.sequence import IntermediateTensors
+# from vllm.transformers_utils.config import uses_mrope
 from vllm.utils.tensor_schema import TensorSchema, TensorShape
 
 from ..layers.activation import SiluAndMul
-from .interfaces import (MultiModalEmbeddings, SupportsLoRA,
-                         SupportsMultiModal)
-from .utils import (WeightsMapper,
-                    maybe_prefix,
-                    merge_multimodal_embeddings)
-from .qwen2 import Qwen2Model
+# from .interfaces import (MultiModalEmbeddings, SupportsLoRA,
+#                          SupportsMultiModal)
+# from .utils import (WeightsMapper,
+#                     maybe_prefix,
+#                     merge_multimodal_embeddings)
+# from .qwen2 import Qwen2Model
 
 import mindspore as ms
 from mindspore import mint, ops
