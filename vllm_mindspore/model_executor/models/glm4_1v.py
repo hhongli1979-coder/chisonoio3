@@ -221,6 +221,7 @@ class Glm4vVisionAttention(nn.Cell):
             projection_size, num_heads)
         self.num_attention_heads_per_partition = dist_utils.divide(
             num_heads, self.tp_size)
+        self.head_dim = self.hidden_size_per_attention_head
 
         self.qkv = QKVParallelLinear(
             hidden_size=embed_dim,
@@ -266,14 +267,14 @@ class Glm4vVisionAttention(nn.Cell):
         q, k = apply_rotary_pos_emb_flashatt(mint.unsqueeze(q, 0),
                                              mint.unsqueeze(k, 0), cos, sin)
 
-        q = mint.squeeze(q, 0)
-        k = mint.squeeze(k, 0)
+        q = mint.squeeze(q, 0).contiguous()
+        k = mint.squeeze(k, 0).contiguous()
 
         context_layer = ops.flash_attention_score(
             q,
             k,
-            v,
-            self.num_heads // self.tp_size,
+            v.contiguous(),
+            self.num_attention_heads_per_partition,
             actual_seq_qlen=cu_seqlens,
             actual_seq_kvlen=cu_seqlens,
             scalar_value=1 / math.sqrt(q.shape[-1]),
@@ -425,7 +426,7 @@ class Glm4vVisionEmbeddings(nn.Cell):
         self.num_patches = (self.image_size // self.patch_size)**2
         self.num_positions = self.num_patches
         self.position_embedding = mint.nn.Embedding(self.num_positions,
-                                               self.embed_dim)  # (576, 1536)
+                                               self.embed_dim, dtype=ms.bfloat16)  # (576, 1536)
         # self.register_buffer(
         #     "position_ids",
         #     mint.arange(0, self.num_positions).expand((1, -1)),
@@ -677,7 +678,7 @@ class Glm4vVisionTransformer(nn.Cell):
                             image_type_ids[:, 1])
 
         # transformers
-        x = x.unsqueeze(1)
+        # x = x.unsqueeze(1)
         for blk in self.blocks:
             x = blk(
                 x,
@@ -761,8 +762,14 @@ vision_config = VisionConfig(
 )
 
 network = Glm4vVisionTransformer(vision_config)
-x = ms.Tensor(shape=[(336 / 14) * (336 / 14), 2 * 3 * 14 * 14], dtype=ms.bfloat16) # 336 * 336 
-grid_thw = ms.Tensor(shape=[2, 3], dtype=ms.int32)
+# x = ms.Tensor(shape=[(336 / 14) * (336 / 14), 2 * 3 * 14 * 14], dtype=ms.bfloat16) # 336 * 336 
+# grid_thw = ms.Tensor(shape=[1, 3], dtype=ms.int32)
+# grid_thw[0, 0] = 1
+# grid_thw[0, 1] = 24
+# grid_thw[0, 2] = 24
+
+x = ms.Tensor(shape=[(1932 / 14) * (1092 / 14), 2 * 3 * 14 * 14], dtype=ms.bfloat16) # 1932 * 1092 
+grid_thw = ms.Tensor(shape=[1, 3], dtype=ms.int32)
 grid_thw[0, 0] = 1
 grid_thw[0, 1] = 24
 grid_thw[0, 2] = 24
