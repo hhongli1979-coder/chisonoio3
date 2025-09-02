@@ -570,7 +570,8 @@ class Glm4vVisionTransformer(nn.Cell):
         self.embeddings = Glm4vVisionEmbeddings(vision_config)
 
         self.post_conv_layernorm = RMSNorm(vision_config.hidden_size,
-                                           eps=vision_config.rms_norm_eps)
+                                           eps=vision_config.rms_norm_eps,
+                                           params_dtype=ms.bfloat16)
         self.downsample = mint.nn.Conv2d(
             in_channels=vision_config.hidden_size,
             out_channels=vision_config.out_hidden_size,
@@ -578,7 +579,8 @@ class Glm4vVisionTransformer(nn.Cell):
             stride=vision_config.spatial_merge_size,
         )
         self.post_layernorm = RMSNorm(vision_config.hidden_size,
-                                      eps=vision_config.rms_norm_eps)
+                                      eps=vision_config.rms_norm_eps,
+                                      params_dtype=ms.bfloat16)
 
         # self.attn_backend: _Backend = get_vit_attn_backend(support_fa=True)
 
