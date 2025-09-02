@@ -71,7 +71,7 @@ from vllm_mindspore.model_executor.model_loader.weight_utils import default_weig
 # from vllm.platforms import _Backend
 # from vllm.sequence import IntermediateTensors
 # from vllm.transformers_utils.config import uses_mrope
-from vllm.utils.tensor_schema import TensorSchema, TensorShape
+# from vllm.utils.tensor_schema import TensorSchema, TensorShape
 
 from ..layers.activation import SiluAndMul
 # from .interfaces import (MultiModalEmbeddings, SupportsLoRA,
@@ -92,69 +92,69 @@ _MAX_FRAMES_PER_VIDEO = 600
 # === Vision Inputs === #
 
 
-class Glm4vImagePixelInputs(TensorSchema):
-    """
-    Dimensions:
-        - np: Number of patches
-        - cpp: Number of channels * patch_size * patch_size
-        - ni: Number of images
-        - g: Grid dimensions (3 for grid_t, grid_h, grid_w)
-    """
-    type: Literal["pixel_values"] = "pixel_values"
+# class Glm4vImagePixelInputs(TensorSchema):
+#     """
+#     Dimensions:
+#         - np: Number of patches
+#         - cpp: Number of channels * patch_size * patch_size
+#         - ni: Number of images
+#         - g: Grid dimensions (3 for grid_t, grid_h, grid_w)
+#     """
+#     type: Literal["pixel_values"] = "pixel_values"
 
-    pixel_values: Annotated[Tensor, TensorShape("np", "cpp")]
-    image_grid_thw: Annotated[Tensor, TensorShape("ni", 3)]
-
-
-class Glm4vImageEmbeddingInputs(TensorSchema):
-    """
-    Dimensions:
-        - f: Number of image features (varies based on image resolution)
-        - h: Hidden size (must match language model backbone)
-        - n: Number of images
-        - g: Grid dimensions (3 for grid_t, grid_h, grid_w)
-    """
-    type: Literal["image_embeds"] = "image_embeds"
-
-    image_embeds: Annotated[Tensor, TensorShape("f", "h")]
-    image_grid_thw: Annotated[Tensor, TensorShape("n", 3)]
+#     pixel_values: Annotated[Tensor, TensorShape("np", "cpp")]
+#     image_grid_thw: Annotated[Tensor, TensorShape("ni", 3)]
 
 
-Glm4vImageInputs = Union[Glm4vImagePixelInputs, Glm4vImageEmbeddingInputs]
+# class Glm4vImageEmbeddingInputs(TensorSchema):
+#     """
+#     Dimensions:
+#         - f: Number of image features (varies based on image resolution)
+#         - h: Hidden size (must match language model backbone)
+#         - n: Number of images
+#         - g: Grid dimensions (3 for grid_t, grid_h, grid_w)
+#     """
+#     type: Literal["image_embeds"] = "image_embeds"
+
+#     image_embeds: Annotated[Tensor, TensorShape("f", "h")]
+#     image_grid_thw: Annotated[Tensor, TensorShape("n", 3)]
 
 
-class Glm4vVideoPixelInputs(TensorSchema):
-    """
-    Dimensions:
-        - np: Number of patches
-        - ctpp: Number of channels * temporal_patch_size *
-            patch_size * patch_size
-        - f: Number of frames
-        - g: Grid dimensions (3 for grid_t which is usually 1 for processed
-          video, grid_h, grid_w)
-    """
-    type: Literal["pixel_values_videos"] = "pixel_values_videos"
-
-    pixel_values_videos: Annotated[Tensor, TensorShape("np", "ctpp")]
-    video_grid_thw: Annotated[Tensor, TensorShape("f", 3)]
+# Glm4vImageInputs = Union[Glm4vImagePixelInputs, Glm4vImageEmbeddingInputs]
 
 
-class Glm4vVideoEmbeddingInputs(TensorSchema):
-    """
-    Dimensions:
-        - p: Number of video patches across all frames
-        - h: Hidden size (must match language model backbone)
-        - f: Number of frames
-        - g: Grid dimensions (3 for grid_t which is usually 1 for processed
-          video, grid_h, grid_w)
-    """
-    type: Literal["video_embeds"] = "video_embeds"
+# class Glm4vVideoPixelInputs(TensorSchema):
+#     """
+#     Dimensions:
+#         - np: Number of patches
+#         - ctpp: Number of channels * temporal_patch_size *
+#             patch_size * patch_size
+#         - f: Number of frames
+#         - g: Grid dimensions (3 for grid_t which is usually 1 for processed
+#           video, grid_h, grid_w)
+#     """
+#     type: Literal["pixel_values_videos"] = "pixel_values_videos"
 
-    video_embeds: Annotated[Tensor, TensorShape("p", "h")]
-    video_grid_thw: Annotated[Tensor, TensorShape("f", 3)]
+#     pixel_values_videos: Annotated[Tensor, TensorShape("np", "ctpp")]
+#     video_grid_thw: Annotated[Tensor, TensorShape("f", 3)]
 
 
-Glm4vVideoInputs = Union[Glm4vVideoPixelInputs, Glm4vVideoEmbeddingInputs]
+# class Glm4vVideoEmbeddingInputs(TensorSchema):
+#     """
+#     Dimensions:
+#         - p: Number of video patches across all frames
+#         - h: Hidden size (must match language model backbone)
+#         - f: Number of frames
+#         - g: Grid dimensions (3 for grid_t which is usually 1 for processed
+#           video, grid_h, grid_w)
+#     """
+#     type: Literal["video_embeds"] = "video_embeds"
+
+#     video_embeds: Annotated[Tensor, TensorShape("p", "h")]
+#     video_grid_thw: Annotated[Tensor, TensorShape("f", 3)]
+
+
+# Glm4vVideoInputs = Union[Glm4vVideoPixelInputs, Glm4vVideoEmbeddingInputs]
 
 # === Vision Encoder === #
 
