@@ -33,7 +33,7 @@ from vllm.sequence import IntermediateTensors
 from vllm_mindspore.model_executor.models.attention_mask import (
     LowerTriangularMask)
 from vllm_mindspore.model_executor.models.utils import is_use_ringmla
-from vllm_mindspore.model_executor.utils import set_model_context
+from vllm_mindspore.model_executor.utils import set_model_context, get_model_context
 from vllm_mindspore.utils import FORMAT_TYPE, STR_DTYPE_TO_MS_DTYPE, is_310p, create_kv_cache
 
 from vllm_mindspore.v1.attention.backends.ms_attn import MsAttentionMetadata
@@ -418,7 +418,9 @@ class NativeModel(MsModelBase):
         #    vllm_config.model_config.enforce_eager = True
         self.is_eager_mode = vllm_config.model_config.enforce_eager
         self.prefill_graph = None
+        self.lora_prefill_graph = None
         self.decode_graph = None
+        self.lora_decode_graph = None
 
     @property
     def ready_model(self) -> nn.Cell:
@@ -561,23 +563,79 @@ class NativeModel(MsModelBase):
 
         # graph mode
         if is_prefill:
-            self.model.phase = "prefill"
-            if self.prefill_graph is None:
+            # self.model.phase = "prefill"
+            # if self.prefill_graph is None:
+            #     set_model_context("is_prefill", True)
+            #     self.model._set_jit_graph_name("prefill")
+            #     self.set_model_inputs(input_ids, positions,
+            #                           intermediate_tensors, inputs_embeds)
+            #     self.prefill_graph = ms.jit(function=self.model,
+            #                                 jit_level="O0")
+            # model_output = self.prefill_graph(**model_inputs)
+            if self.prefill_graph is None or self.lora_prefill_graph is None:
                 set_model_context("is_prefill", True)
+                if get_model_context("no_lora"):
+                    self.model.phase = "prefill"
+                    self.model._set_jit_graph_name("prefill")
+                    self.set_model_inputs(input_ids, positions,
+                                      intermediate_tensors, inputs_embeds)
+                    self.prefill_graph = ms.jit(function=self.model,
+                                                jit_level="O0")
+                else:
+                    self.model.phase = "prefill_lora"
+                    self.model._set_jit_graph_name("prefill_lora")
+                    self.set_model_inputs(input_ids, positions,
+                                      intermediate_tensors, inputs_embeds)
+                    self.lora_prefill_graph = ms.jit(function=self.model,
+                                                jit_level="O0")
+            if get_model_context("no_lora"):
+                self.model.phase = "prefill"
                 self.model._set_jit_graph_name("prefill")
                 self.set_model_inputs(input_ids, positions,
-                                      intermediate_tensors, inputs_embeds)
-                self.prefill_graph = ms.jit(function=self.model,
-                                            jit_level="O0")
-            model_output = self.prefill_graph(**model_inputs)
+                                    intermediate_tensors, inputs_embeds)
+                model_output = self.prefill_graph(**model_inputs)
+            else:
+                self.model.phase = "prefill_lora"
+                self.model._set_jit_graph_name("prefill_lora")
+                self.set_model_inputs(input_ids, positions,
+                                    intermediate_tensors, inputs_embeds)
+                model_output = self.lora_prefill_graph(**model_inputs)
         else:
-            self.model.phase = "increment"
-            if self.decode_graph is None:
+            # self.model.phase = "increment"
+            # if self.decode_graph is None:
+            #     set_model_context("is_prefill", False)
+            #     self.model._set_jit_graph_name("decode")
+            #     self.set_model_inputs(input_ids, positions,
+            #                           intermediate_tensors, inputs_embeds)
+            #     self.decode_graph = ms.jit(function=self.model, jit_level="O0")
+            # model_output = self.decode_graph(**model_inputs)
+            if self.decode_graph is None or self.lora_decode_graph is None:
                 set_model_context("is_prefill", False)
+                if get_model_context("no_lora"):
+                    self.model.phase = "increment"
+                    self.model._set_jit_graph_name("decode")
+                    self.set_model_inputs(input_ids, positions,
+                                          intermediate_tensors, inputs_embeds)
+                    self.decode_graph = ms.jit(function=self.model, jit_level="O0")
+                else:
+                    self.model.phase = "increment_lora"
+                    self.model._set_jit_graph_name("decode_lora")
+                    self.set_model_inputs(input_ids, positions,
+                                      intermediate_tensors, inputs_embeds)
+                    self.lora_decode_graph = ms.jit(function=self.model,
+                                                jit_level="O0")
+            if get_model_context("no_lora"):
+                self.model.phase = "increment"
                 self.model._set_jit_graph_name("decode")
                 self.set_model_inputs(input_ids, positions,
-                                      intermediate_tensors, inputs_embeds)
-                self.decode_graph = ms.jit(function=self.model, jit_level="O0")
-            model_output = self.decode_graph(**model_inputs)
+                                        intermediate_tensors, inputs_embeds)
+                model_output = self.decode_graph(**model_inputs)
+            else:
+                self.model.phase = "increment_lora"
+                self.model._set_jit_graph_name("decode_lora")
+                self.set_model_inputs(input_ids, positions,
+                                    intermediate_tensors, inputs_embeds)
+                model_output = self.lora_decode_graph(**model_inputs)
+
 
         return model_output

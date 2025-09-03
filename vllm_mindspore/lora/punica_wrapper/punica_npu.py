@@ -30,7 +30,7 @@ import vllm.envs as envs
 from vllm_mindspore.lora.ops.torch_ops.lora_ops import (
     bgmv_expand, bgmv_expand_slice, bgmv_shrink, sgmv_expand,
     sgmv_expand_slice, sgmv_shrink, einsum_ms)
-from vllm_mindspore.model_executor.utils import get_model_context
+from vllm_mindspore.model_executor.utils import get_model_context, set_model_context
 
 
 # The platforms that are compatible with the PyTorch-native implementation can
@@ -52,11 +52,11 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
         self.lora_indices = Parameter(initializer("ones", self.max_loras, dtype.int64), name="lora_indices")
 
     def sgmv_shrink(self,
-                        inputs,
-                        lora_a_weights,
-                        group_list,
-                        scaling,
-                        ):
+                    inputs,
+                    lora_a_weights,
+                    group_list,
+                    scaling,
+                    ):
         outputs = grouped_matmul_v4([inputs], [lora_a_weights],
                                     group_list=group_list,
                                     split_item=3,
@@ -117,6 +117,7 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
         new_tensor = ops.zeros(self.max_loras, dtype=self.group_list.dtype)
         new_tensor[lora_indices] = seq_len
         self.group_list.set_data(new_tensor.astype(dtype.int64))
+        set_model_context("no_lora", self.no_lora)
 
     def add_lora_embedding(self,
                            y,
@@ -196,7 +197,7 @@ class PunicaWrapperNPU(PunicaWrapperBase, nn.Cell):
                   lora_bias_stacked,
                   scale,
                   **kwargs):
-        if self.no_lora:
+        if get_model_context("no_lora"):
             return y
         x = x.reshape(-1, x.shape[-1])
         orign_shape = y.shape
