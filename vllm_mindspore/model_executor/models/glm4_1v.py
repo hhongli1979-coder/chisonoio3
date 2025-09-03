@@ -771,8 +771,8 @@ network = Glm4vVisionTransformer(vision_config)
 x = ms.Tensor(shape=[(1932 / 14) * (1092 / 14), 2 * 3 * 14 * 14], dtype=ms.bfloat16) # 1932 * 1092 
 grid_thw = ms.Tensor(shape=[1, 3], dtype=ms.int32)
 grid_thw[0, 0] = 1
-grid_thw[0, 1] = 24
-grid_thw[0, 2] = 24
+grid_thw[0, 1] = 138
+grid_thw[0, 2] = 78
 
 output = network(x, grid_thw)
 print(output)
