@@ -775,7 +775,7 @@ grid_thw[0, 1] = 138
 grid_thw[0, 2] = 78
 
 output = network(x, grid_thw)
-print(output)
+print(output.shape)
 
 '''
 class Glm4vProcessingInfo(BaseProcessingInfo):
