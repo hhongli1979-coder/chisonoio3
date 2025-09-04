@@ -559,7 +559,7 @@ class Glm4vVisionTransformer(nn.Cell):
 
         norm_layer = partial(RMSNorm, eps=norm_eps, params_dtype=ms.bfloat16)
         head_dim = self.hidden_size // self.num_heads
-        self.rotary_pos_emb = Glm4vVisionRotaryEmbedding(head_dim // 2)
+        # self.rotary_pos_emb = Glm4vVisionRotaryEmbedding(head_dim // 2)
         self.blocks = nn.CellList([
             Glm4vVisionBlock(
                 dim=self.hidden_size,
@@ -604,33 +604,6 @@ class Glm4vVisionTransformer(nn.Cell):
     # def device(self) -> torch.device:
     #     return self.patch_embed.proj.weight.device
 
-    def rot_pos_emb(self, grid_thw: ms.Tensor) -> ms.Tensor:
-        pos_ids = []
-        for t, h, w in grid_thw:
-            t, h, w = int(t.item()), int(h.item()), int(w.item())
-            hpos_ids = mint.arange(h).unsqueeze(1).expand((-1, w))
-            wpos_ids = mint.arange(w).unsqueeze(0).expand((h, -1))
-
-            hpos_ids = hpos_ids.reshape(
-                h // self.spatial_merge_size,
-                self.spatial_merge_size,
-                w // self.spatial_merge_size,
-                self.spatial_merge_size,
-            ).permute(0, 2, 1, 3).flatten()
-            wpos_ids = wpos_ids.reshape(
-                h // self.spatial_merge_size,
-                self.spatial_merge_size,
-                w // self.spatial_merge_size,
-                self.spatial_merge_size,
-            ).permute(0, 2, 1, 3).flatten()
-            pos_ids.append(
-                mint.tile(mint.stack([hpos_ids, wpos_ids], dim=-1), (t, 1)))
-        pos_ids = mint.cat(pos_ids, dim=0)
-        max_grid_size = int(grid_thw[:, 1:].max().item())
-        rotary_pos_emb_full = self.rotary_pos_emb(max_grid_size)
-        rotary_pos_emb = rotary_pos_emb_full[pos_ids].flatten(1)
-        return rotary_pos_emb, pos_ids
-
     def compute_attn_mask_seqlen(
         self,
         cu_seqlens: Tensor,
@@ -645,6 +618,8 @@ class Glm4vVisionTransformer(nn.Cell):
         self,
         x: Tensor,
         grid_thw: Tensor,
+        rotary_pos_emb,
+        image_type_ids,
     ) -> Tensor:
         # patchify
         x = x.to(dtype=self.dtype)
@@ -652,7 +627,7 @@ class Glm4vVisionTransformer(nn.Cell):
         x = self.post_conv_layernorm(x)
 
         # compute position embedding
-        rotary_pos_emb, image_type_ids = self.rot_pos_emb(grid_thw)
+        # rotary_pos_emb, image_type_ids = self.rot_pos_emb(grid_thw)
 
         seq_len, _ = x.shape
         # rotary_pos_emb = rotary_pos_emb.reshape(
@@ -774,7 +749,49 @@ grid_thw[0, 0] = 1
 grid_thw[0, 1] = 138
 grid_thw[0, 2] = 78
 
-output = network(x, grid_thw)
+head_dim = vision_config.hidden_size // vision_config.num_heads
+rotary_pos_emb_total = Glm4vVisionRotaryEmbedding(head_dim // 2)
+
+def rot_pos_emb(grid_thw: ms.Tensor) -> ms.Tensor:
+    spatial_merge_size = vision_config.spatial_merge_size
+    pos_ids = []
+    for t, h, w in grid_thw:
+        t, h, w = int(t.item()), int(h.item()), int(w.item())
+        hpos_ids = mint.arange(h).unsqueeze(1).expand((-1, w))
+        wpos_ids = mint.arange(w).unsqueeze(0).expand((h, -1))
+
+        hpos_ids = hpos_ids.reshape(
+            h // spatial_merge_size,
+            spatial_merge_size,
+            w // spatial_merge_size,
+            spatial_merge_size,
+        ).permute(0, 2, 1, 3).flatten()
+        wpos_ids = wpos_ids.reshape(
+            h // spatial_merge_size,
+            spatial_merge_size,
+            w // spatial_merge_size,
+            spatial_merge_size,
+        ).permute(0, 2, 1, 3).flatten()
+        pos_ids.append(
+            mint.tile(mint.stack([hpos_ids, wpos_ids], dim=-1), (t, 1)))
+    pos_ids = mint.cat(pos_ids, dim=0)
+    max_grid_size = int(grid_thw[:, 1:].max().item())
+    rotary_pos_emb_full = rotary_pos_emb_total(max_grid_size)
+    rotary_pos_emb = rotary_pos_emb_full[pos_ids].flatten(1)
+    return rotary_pos_emb, pos_ids
+
+
+dyn_x = ms.Tensor(shape=[None, None], dtype=ms.bfloat16) # 1932 * 1092
+dyn_grid_thw = ms.Tensor(shape=[None, None], dtype=ms.int64)
+dyn_rotary_pos_emb = ms.Tensor(shape=[None, None], dtype=ms.bfloat16)
+dyn_pos_ids = ms.Tensor(shape=[None, None], dtype=ms.int64)
+
+network = ms.jit(network, jit_level='O0')
+network.set_inputs(dyn_x, dyn_grid_thw, dyn_rotary_pos_emb, dyn_pos_ids)
+
+rotary_pos_emb, image_type_ids = rot_pos_emb(grid_thw)
+output = network(x, grid_thw, rotary_pos_emb, image_type_ids)
+
 print(output.shape)
 
 '''
