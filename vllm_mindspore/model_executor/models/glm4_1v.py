@@ -655,8 +655,8 @@ class Glm4vVisionTransformer(nn.Cell):
         rotary_pos_emb, image_type_ids = self.rot_pos_emb(grid_thw)
 
         seq_len, _ = x.shape
-        rotary_pos_emb = rotary_pos_emb.reshape(
-            seq_len // self.spatial_merge_unit, self.spatial_merge_unit, -1)
+        # rotary_pos_emb = rotary_pos_emb.reshape(
+        #     seq_len // self.spatial_merge_unit, self.spatial_merge_unit, -1)
         rotary_pos_emb = rotary_pos_emb.reshape(1, seq_len, 1, -1)
         emb = mint.cat((rotary_pos_emb, rotary_pos_emb), dim=-1)
         position_embeddings = (mint.cos(emb), mint.sin(emb))
