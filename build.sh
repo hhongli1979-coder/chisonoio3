@@ -17,6 +17,7 @@ usage()
   echo "    -i Enable increment building, default off"
   echo "    -D Debug version, default release version"
   echo "    -a Enable pytorch aten kernel, default off"
+  echo "    -o Enable optimizer, default off"
 }
 
 process_options()
@@ -41,6 +42,7 @@ process_options()
                 export ENABLE_KERNEL_ATEN="-DENABLE_KERNEL_ATEN=on"
                 export TEST_TORCH=1
                 ;;
+            o) export BUILD_OPT=1;;
             h)
                 usage
                 exit 0
@@ -92,13 +94,50 @@ else
     export CCACHE_CMAKE_ARGS=""
 fi
 
+# Update submodules
+git submodule update --init --progress --depth 1
+
+##################################################
+# Build llvm-project (with mlir) as external library
+##################################################
+LLVM_SRC_DIR=$INFERRT_PATH/third_party/llvm-project/llvm
+LLVM_BUILD_DIR=$BUILD_DIR/third_party/llvm-project/build
+LLVM_INSTALL_DIR=$BUILD_DIR/third_party/llvm-project/install
+
+make_sure_build_dir $LLVM_BUILD_DIR
+make_sure_build_dir $LLVM_INSTALL_DIR
+
+cd $LLVM_BUILD_DIR
+
+if [[ $INC_BUILD != 1 ]]; then
+    echo "Configuring and building llvm+mlir..."
+    cmake -G Ninja $LLVM_SRC_DIR \
+        -DLLVM_ENABLE_PROJECTS="mlir" \
+        -DLLVM_TARGETS_TO_BUILD="host" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DMLIR_ENABLE_BINDINGS_PYTHON=ON \
+        -DLLVM_ENABLE_ASSERTIONS=ON \
+        -DLLVM_INCLUDE_TESTS=OFF \
+        -DLLVM_INCLUDE_EXAMPLES=OFF \
+        -DLLVM_BUILD_TOOLS=OFF \
+        -DLLVM_BUILD_UTILS=OFF \
+        -DMLIR_INCLUDE_TESTS=OFF \
+        -DMLIR_INCLUDE_EXAMPLES=OFF \
+        -DCMAKE_INSTALL_PREFIX=$LLVM_INSTALL_DIR \
+        $CCACHE_CMAKE_ARGS
+    ninja install
+fi
+
+cd $CURRENT_PATH
+
 ##################################################
 # Make da & dapy execution and shared library
 ##################################################
 cd $BUILD_DIR
 if [[ $INC_BUILD != 1 ]]; then
-    rm $BUILD_DIR/* -rf
-    cmake $INFERRT_PATH $CCACHE_CMAKE_ARGS $INFERRT_CMAKE_ARGS $DAPY_CMAKE_ARGS
+    cmake $INFERRT_PATH $CCACHE_CMAKE_ARGS $INFERRT_CMAKE_ARGS $DAPY_CMAKE_ARGS \
+        -DLLVM_DIR=$LLVM_INSTALL_DIR/lib/cmake/llvm \
+        -DMLIR_DIR=$LLVM_INSTALL_DIR/lib/cmake/mlir
 fi
 make
 
