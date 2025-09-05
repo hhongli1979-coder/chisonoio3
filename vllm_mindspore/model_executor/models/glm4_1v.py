@@ -84,6 +84,8 @@ from vllm_mindspore.model_executor.layers.activation import SiluAndMul
 
 import mindspore as ms
 from mindspore import mint, ops
+from mindspore.common.api import _pynative_executor
+_pynative_executor.set_enable_grad(False)
 
 logger = init_logger(__name__)
 
@@ -242,6 +244,7 @@ class Glm4vVisionAttention(nn.Cell):
             bias=False,
             params_dtype=ms.bfloat16,
         )
+        # self.rotary_embedding_op = ops.ApplyRotaryPosEmb(2)
 
     def construct(
             self,
@@ -403,7 +406,9 @@ class Glm4vPatchMerger(nn.Cell):
             params_dtype=ms.bfloat16
         )
         self.act_fn = SiluAndMul()
-        self.extra_activation_func = mint.nn.GELU()
+        # self.extra_activation_func = mint.nn.GELU()
+        # self.extra_activation_func = mint.nn.functional.gelu
+        self.extra_activation_func = ms.ops.gelu
 
     def construct(self, x: Tensor):
         x, _ = self.proj(x)
@@ -462,14 +467,11 @@ class Glm4vVisionEmbeddings(nn.Cell):
                                      1).unsqueeze(0).astype(ms.float32)) # (24, 24, 1536) -> (1, 1536, 24, 24)
 
             # Calculate target dimensions for each patch
-            target_h = mint.cat([
-                image_shapes[i, 1].repeat(lengths[i])  # h 
-                for i in range(len(lengths))
-            ]).to(dtype=ms.float32)
-            target_w = mint.cat([
-                image_shapes[i, 2].repeat(lengths[i])
-                for i in range(len(lengths))
-            ]).to(dtype=ms.float32)
+            h_values = image_shapes[:, 1]
+            target_h = mint.repeat_interleave(h_values, lengths).to(dtype=ms.float32)
+
+            w_values = image_shapes[:, 2]
+            target_w = mint.repeat_interleave(w_values, lengths).to(dtype=ms.float32)
 
             # Normalize coordinates to [-1, 1] range for grid_sample
             h_coords = h_coords.to(dtype=ms.float32)
@@ -609,7 +611,7 @@ class Glm4vVisionTransformer(nn.Cell):
         cu_seqlens: Tensor,
     ) -> tuple[Optional[int], Optional[list[int]]]:
         max_seqlen, seqlens = None, None
-        seqlens = (cu_seqlens[1:] - cu_seqlens[:-1]).tolist()
+        seqlens = (cu_seqlens[1:] - cu_seqlens[:-1])  # .tolist()
         # if self.attn_backend == _Backend.FLASH_ATTN:
         #     max_seqlen = (cu_seqlens[1:] - cu_seqlens[:-1]).max().item()
         return max_seqlen, seqlens
@@ -738,13 +740,13 @@ vision_config = VisionConfig(
 
 network = Glm4vVisionTransformer(vision_config)
 # x = ms.Tensor(shape=[(336 / 14) * (336 / 14), 2 * 3 * 14 * 14], dtype=ms.bfloat16) # 336 * 336 
-# grid_thw = ms.Tensor(shape=[1, 3], dtype=ms.int32)
+# grid_thw = ms.Tensor(shape=[1, 3], dtype=ms.int64)
 # grid_thw[0, 0] = 1
 # grid_thw[0, 1] = 24
 # grid_thw[0, 2] = 24
 
 x = ms.Tensor(shape=[(1932 / 14) * (1092 / 14), 2 * 3 * 14 * 14], dtype=ms.bfloat16) # 1932 * 1092 
-grid_thw = ms.Tensor(shape=[1, 3], dtype=ms.int32)
+grid_thw = ms.Tensor(shape=[1, 3], dtype=ms.int64)
 grid_thw[0, 0] = 1
 grid_thw[0, 1] = 138
 grid_thw[0, 2] = 78
@@ -780,14 +782,17 @@ def rot_pos_emb(grid_thw: ms.Tensor) -> ms.Tensor:
     rotary_pos_emb = rotary_pos_emb_full[pos_ids].flatten(1)
     return rotary_pos_emb, pos_ids
 
+import os
+
+os.environ["MS_DISABLE_INTERNAL_KERNELS_LIST"] = "FlashAttentionScore"
 
 dyn_x = ms.Tensor(shape=[None, None], dtype=ms.bfloat16) # 1932 * 1092
 dyn_grid_thw = ms.Tensor(shape=[None, None], dtype=ms.int64)
-dyn_rotary_pos_emb = ms.Tensor(shape=[None, None], dtype=ms.bfloat16)
+dyn_rotary_pos_emb = ms.Tensor(shape=[None, None], dtype=ms.float32)
 dyn_pos_ids = ms.Tensor(shape=[None, None], dtype=ms.int64)
 
-network = ms.jit(network, jit_level='O0')
 network.set_inputs(dyn_x, dyn_grid_thw, dyn_rotary_pos_emb, dyn_pos_ids)
+network = ms.jit(network, jit_level='O0')
 
 rotary_pos_emb, image_type_ids = rot_pos_emb(grid_thw)
 output = network(x, grid_thw, rotary_pos_emb, image_type_ids)
