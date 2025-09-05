@@ -248,6 +248,7 @@ def test_cases_parallel_level4_mcore2():
 
 
 @pytest.mark.level0
+@pytest.mark.platform_ascend310p
 @pytest.mark.env_single
 def test_cases_parallel_310p_part0():
     """
