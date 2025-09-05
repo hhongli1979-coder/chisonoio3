@@ -15,7 +15,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-set -euo pipefail
+set -exuo pipefail
 
 readonly IMAGE_TAG="vllm_ms_$(date +%Y%m%d)"
 ARCH=$([ "$(uname -m)" = "x86_64" ] && echo "x86_64" || echo "aarch64")
