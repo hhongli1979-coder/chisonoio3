@@ -752,8 +752,8 @@ class Glm4vVisionTransformer(nn.Cell):
 # grid_thw[0, 1] = 138
 # grid_thw[0, 2] = 78
 
-head_dim = vision_config.hidden_size // vision_config.num_heads
-rotary_pos_emb_total = Glm4vVisionRotaryEmbedding(head_dim // 2)
+# head_dim = vision_config.hidden_size // vision_config.num_heads
+# rotary_pos_emb_total = Glm4vVisionRotaryEmbedding(head_dim // 2)
 
 # def rot_pos_emb(grid_thw: ms.Tensor) -> ms.Tensor:
 #     spatial_merge_size = vision_config.spatial_merge_size
