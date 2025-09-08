@@ -72,6 +72,7 @@ from vllm.multimodal.profiling import BaseDummyInputsBuilder
 # from vllm.platforms import _Backend
 from vllm.sequence import IntermediateTensors
 from vllm.transformers_utils.config import uses_mrope
+from vllm.model_executor.models.utils import init_vllm_registered_model
 
 from vllm_mindspore.model_executor.layers.activation import SiluAndMul
 from vllm_mindspore.model_executor.models.interfaces import (
@@ -81,6 +82,10 @@ from vllm_mindspore.model_executor.models.utils import (WeightsMapper,
 from vllm_mindspore.model_executor.models.mf_models.mindformers import (
     MindFormersForCausalLM
 )
+from vllm_mindspore.model_executor.models.model_base import NativeModel, \
+    AttentionWrapper
+from vllm_mindspore.model_executor.models.attention_mask import \
+    MultiModalLowerTriangularMask
 
 import mindspore as ms
 from mindspore import mint, ops
@@ -1226,8 +1231,7 @@ class Glm4vMultiModalProcessor(BaseMultiModalProcessor[Glm4vProcessingInfo]):
     info=Glm4vProcessingInfo,
     dummy_inputs=Glm4vDummyInputsBuilder,
 )
-class Glm4vForConditionalGeneration(nn.Cell, SupportsMultiModal,
-                                    SupportsLoRA):
+class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
     packed_modules_mapping = {
         "qkv_proj": [
             "q_proj",
@@ -1271,26 +1275,46 @@ class Glm4vForConditionalGeneration(nn.Cell, SupportsMultiModal,
         )
         self.vision_config = config.vision_config
 
-        # if config.model_type == "glm4v":
-        #     architectures = ["Glm4ForCausalLM"]
-        # elif config.model_type == "glm4v_moe":
-        #     architectures = ["Glm4MoeForCausalLM"]
-        # else:
-        #     architectures = None
+        if config.model_type == "glm4v":
+            architectures = ["Glm4ForCausalLM"]
+        elif config.model_type == "glm4v_moe":
+            architectures = ["Glm4MoeForCausalLM"]
+        else:
+            architectures = None
 
-        # self.language_model = init_vllm_registered_model(
-        #     vllm_config=vllm_config,
-        #     hf_config=config.text_config,
-        #     prefix=maybe_prefix(prefix, "language_model"),
-        #     architectures=architectures)
-        self.language_model = MindFormersForCausalLM(vllm_config=vllm_config,
-                prefix=maybe_prefix(prefix, "language_model"))
+        self.language_model = init_vllm_registered_model(
+            vllm_config=vllm_config,
+            hf_config=config.text_config,
+            prefix=maybe_prefix(prefix, "language_model"),
+            architectures=architectures)
+        # self.language_model = MindFormersForCausalLM(vllm_config=vllm_config,
+        #         prefix=maybe_prefix(prefix, "language_model"))
 
         self.make_empty_intermediate_tensors = (
             self.language_model.make_empty_intermediate_tensors)
 
         head_dim = config.vision_config.hidden_size // config.vision_config.num_heads
         self.rotary_pos_emb_total = Glm4vVisionRotaryEmbedding(head_dim // 2)
+
+    def common_preprocess(self, vllm_config, prefix=""):
+        self.set_modules({
+            "visual": self.visual,
+            "model": self.model,
+            "lm_head": self.lm_head
+        })
+        self.casual_mask = MultiModalLowerTriangularMask(
+            dtype=self.model_config.dtype,
+            max_model_len=self.model_config.max_model_len)
+        self.kv_caches = [
+            AttentionWrapper() for i in range(self.config.num_hidden_layers)
+        ]
+
+        compilation_config = vllm_config.compilation_config
+        if prefix in compilation_config.static_forward_context:
+            raise ValueError(f"Duplicate layer name: {prefix}")
+        for i in range(self.config.num_hidden_layers):
+            compilation_config.static_forward_context[str(
+                i)] = self.kv_caches[i]
 
     def _validate_and_reshape_mm_tensor(self, mm_input: object,
                                         name: str) -> Tensor:
