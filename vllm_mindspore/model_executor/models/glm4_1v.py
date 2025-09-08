@@ -38,13 +38,13 @@ import mindspore.mint.nn.functional as F
 from mindspore import Tensor
 import mindspore as ms
 # from einops import rearrange
-# from transformers import BatchFeature
+from transformers import BatchFeature
 # from transformers.models.glm4v.configuration_glm4v import Glm4vVisionConfig
-# from transformers.models.glm4v.image_processing_glm4v import (
-#     Glm4vImageProcessor, smart_resize)
+from transformers.models.glm4v.image_processing_glm4v import (
+    Glm4vImageProcessor, smart_resize)
 # from transformers.models.glm4v.video_processing_glm4v import (
 #     Glm4vVideoProcessor)
-# from transformers.video_utils import VideoMetadata
+from transformers.video_utils import VideoMetadata
 
 from vllm.config import VllmConfig
 from vllm.distributed import get_pp_group, \
@@ -59,28 +59,29 @@ from vllm_mindspore.model_executor.layers.linear import (ColumnParallelLinear,
                                                RowParallelLinear)
 # from vllm.model_executor.layers.quantization import QuantizationConfig
 from vllm_mindspore.model_executor.model_loader.weight_utils import default_weight_loader
-# from vllm.model_executor.models.module_mapping import MultiModelKeys
-# from vllm.multimodal import MULTIMODAL_REGISTRY
-# from vllm.multimodal.inputs import (MultiModalDataDict, MultiModalFieldConfig,
-#                                     MultiModalKwargsItems, VideoItem)
-# from vllm.multimodal.parse import (ImageSize, MultiModalDataItems,
-#                                    MultiModalDataParser)
-# from vllm.multimodal.processing import (BaseMultiModalProcessor,
-#                                         BaseProcessingInfo, PromptReplacement,
-#                                         PromptUpdate, PromptUpdateDetails)
-# from vllm.multimodal.profiling import BaseDummyInputsBuilder
+from vllm.model_executor.models.module_mapping import MultiModelKeys
+from vllm.multimodal import MULTIMODAL_REGISTRY
+from vllm.multimodal.inputs import (MultiModalDataDict, MultiModalFieldConfig,
+                                    MultiModalKwargsItems, VideoItem)
+from vllm.multimodal.parse import (ImageSize, MultiModalDataItems,
+                                   MultiModalDataParser)
+from vllm.multimodal.processing import (BaseMultiModalProcessor,
+                                        BaseProcessingInfo, PromptReplacement,
+                                        PromptUpdate, PromptUpdateDetails)
+from vllm.multimodal.profiling import BaseDummyInputsBuilder
 # from vllm.platforms import _Backend
-# from vllm.sequence import IntermediateTensors
-# from vllm.transformers_utils.config import uses_mrope
-# from vllm.utils.tensor_schema import TensorSchema, TensorShape
+from vllm.sequence import IntermediateTensors
+from vllm.transformers_utils.config import uses_mrope
+from vllm.utils.tensor_schema import TensorSchema, TensorShape
 
 from vllm_mindspore.model_executor.layers.activation import SiluAndMul
-# from .interfaces import (MultiModalEmbeddings, SupportsLoRA,
-#                          SupportsMultiModal)
-# from .utils import (WeightsMapper,
-#                     maybe_prefix,
-#                     merge_multimodal_embeddings)
-# from .qwen2 import Qwen2Model
+from vllm_mindspore.model_executor.models.interfaces import (
+    MultiModalEmbeddings, SupportsLoRA, SupportsMultiModal)
+from vllm_mindspore.model_executor.models.utils import (WeightsMapper,
+    maybe_prefix, merge_multimodal_embeddings)
+from vllm_mindspore.model_executor.models.mf_models.mindformers import (
+    MindFormersForCausalLM
+)
 
 import mindspore as ms
 from mindspore import mint, ops
@@ -95,69 +96,69 @@ _MAX_FRAMES_PER_VIDEO = 600
 # === Vision Inputs === #
 
 
-# class Glm4vImagePixelInputs(TensorSchema):
-#     """
-#     Dimensions:
-#         - np: Number of patches
-#         - cpp: Number of channels * patch_size * patch_size
-#         - ni: Number of images
-#         - g: Grid dimensions (3 for grid_t, grid_h, grid_w)
-#     """
-#     type: Literal["pixel_values"] = "pixel_values"
+class Glm4vImagePixelInputs(TensorSchema):
+    """
+    Dimensions:
+        - np: Number of patches
+        - cpp: Number of channels * patch_size * patch_size
+        - ni: Number of images
+        - g: Grid dimensions (3 for grid_t, grid_h, grid_w)
+    """
+    type: Literal["pixel_values"] = "pixel_values"
 
-#     pixel_values: Annotated[Tensor, TensorShape("np", "cpp")]
-#     image_grid_thw: Annotated[Tensor, TensorShape("ni", 3)]
-
-
-# class Glm4vImageEmbeddingInputs(TensorSchema):
-#     """
-#     Dimensions:
-#         - f: Number of image features (varies based on image resolution)
-#         - h: Hidden size (must match language model backbone)
-#         - n: Number of images
-#         - g: Grid dimensions (3 for grid_t, grid_h, grid_w)
-#     """
-#     type: Literal["image_embeds"] = "image_embeds"
-
-#     image_embeds: Annotated[Tensor, TensorShape("f", "h")]
-#     image_grid_thw: Annotated[Tensor, TensorShape("n", 3)]
+    pixel_values: Annotated[Tensor, TensorShape("np", "cpp")]
+    image_grid_thw: Annotated[Tensor, TensorShape("ni", 3)]
 
 
-# Glm4vImageInputs = Union[Glm4vImagePixelInputs, Glm4vImageEmbeddingInputs]
+class Glm4vImageEmbeddingInputs(TensorSchema):
+    """
+    Dimensions:
+        - f: Number of image features (varies based on image resolution)
+        - h: Hidden size (must match language model backbone)
+        - n: Number of images
+        - g: Grid dimensions (3 for grid_t, grid_h, grid_w)
+    """
+    type: Literal["image_embeds"] = "image_embeds"
+
+    image_embeds: Annotated[Tensor, TensorShape("f", "h")]
+    image_grid_thw: Annotated[Tensor, TensorShape("n", 3)]
 
 
-# class Glm4vVideoPixelInputs(TensorSchema):
-#     """
-#     Dimensions:
-#         - np: Number of patches
-#         - ctpp: Number of channels * temporal_patch_size *
-#             patch_size * patch_size
-#         - f: Number of frames
-#         - g: Grid dimensions (3 for grid_t which is usually 1 for processed
-#           video, grid_h, grid_w)
-#     """
-#     type: Literal["pixel_values_videos"] = "pixel_values_videos"
-
-#     pixel_values_videos: Annotated[Tensor, TensorShape("np", "ctpp")]
-#     video_grid_thw: Annotated[Tensor, TensorShape("f", 3)]
+Glm4vImageInputs = Union[Glm4vImagePixelInputs, Glm4vImageEmbeddingInputs]
 
 
-# class Glm4vVideoEmbeddingInputs(TensorSchema):
-#     """
-#     Dimensions:
-#         - p: Number of video patches across all frames
-#         - h: Hidden size (must match language model backbone)
-#         - f: Number of frames
-#         - g: Grid dimensions (3 for grid_t which is usually 1 for processed
-#           video, grid_h, grid_w)
-#     """
-#     type: Literal["video_embeds"] = "video_embeds"
+class Glm4vVideoPixelInputs(TensorSchema):
+    """
+    Dimensions:
+        - np: Number of patches
+        - ctpp: Number of channels * temporal_patch_size *
+            patch_size * patch_size
+        - f: Number of frames
+        - g: Grid dimensions (3 for grid_t which is usually 1 for processed
+          video, grid_h, grid_w)
+    """
+    type: Literal["pixel_values_videos"] = "pixel_values_videos"
 
-#     video_embeds: Annotated[Tensor, TensorShape("p", "h")]
-#     video_grid_thw: Annotated[Tensor, TensorShape("f", 3)]
+    pixel_values_videos: Annotated[Tensor, TensorShape("np", "ctpp")]
+    video_grid_thw: Annotated[Tensor, TensorShape("f", 3)]
 
 
-# Glm4vVideoInputs = Union[Glm4vVideoPixelInputs, Glm4vVideoEmbeddingInputs]
+class Glm4vVideoEmbeddingInputs(TensorSchema):
+    """
+    Dimensions:
+        - p: Number of video patches across all frames
+        - h: Hidden size (must match language model backbone)
+        - f: Number of frames
+        - g: Grid dimensions (3 for grid_t which is usually 1 for processed
+          video, grid_h, grid_w)
+    """
+    type: Literal["video_embeds"] = "video_embeds"
+
+    video_embeds: Annotated[Tensor, TensorShape("p", "h")]
+    video_grid_thw: Annotated[Tensor, TensorShape("f", 3)]
+
+
+Glm4vVideoInputs = Union[Glm4vVideoPixelInputs, Glm4vVideoEmbeddingInputs]
 
 # === Vision Encoder === #
 
@@ -705,101 +706,101 @@ class Glm4vVisionTransformer(nn.Cell):
             loaded_params.add(name)
         return loaded_params
 
-from dataclasses import dataclass
-@dataclass
-class VisionConfig:
-    patch_size: int
-    temporal_patch_size: int
-    in_channels: int
-    depth: int
-    hidden_size: int
-    num_heads: int
-    out_hidden_size: int
-    intermediate_size: int
-    rms_norm_eps: float
-    spatial_merge_size: int
-    attention_bias: bool
-    hidden_act: str
-    image_size: int
+# from dataclasses import dataclass
+# @dataclass
+# class VisionConfig:
+#     patch_size: int
+#     temporal_patch_size: int
+#     in_channels: int
+#     depth: int
+#     hidden_size: int
+#     num_heads: int
+#     out_hidden_size: int
+#     intermediate_size: int
+#     rms_norm_eps: float
+#     spatial_merge_size: int
+#     attention_bias: bool
+#     hidden_act: str
+#     image_size: int
 
-vision_config = VisionConfig(
-    hidden_size=1536,
-    depth=24,
-    num_heads=12,
-    attention_bias=False,
-    intermediate_size=13696,
-    hidden_act="silu",
-    image_size=336,
-    patch_size=14,
-    out_hidden_size=4096,
-    rms_norm_eps=1e-5,
-    spatial_merge_size=2,
-    temporal_patch_size=2,
-    in_channels=3,
-)
+# vision_config = VisionConfig(
+#     hidden_size=1536,
+#     depth=24,
+#     num_heads=12,
+#     attention_bias=False,
+#     intermediate_size=13696,
+#     hidden_act="silu",
+#     image_size=336,
+#     patch_size=14,
+#     out_hidden_size=4096,
+#     rms_norm_eps=1e-5,
+#     spatial_merge_size=2,
+#     temporal_patch_size=2,
+#     in_channels=3,
+# )
 
-network = Glm4vVisionTransformer(vision_config)
-# x = ms.Tensor(shape=[(336 / 14) * (336 / 14), 2 * 3 * 14 * 14], dtype=ms.bfloat16) # 336 * 336 
+# network = Glm4vVisionTransformer(vision_config)
+# # x = ms.Tensor(shape=[(336 / 14) * (336 / 14), 2 * 3 * 14 * 14], dtype=ms.bfloat16) # 336 * 336 
+# # grid_thw = ms.Tensor(shape=[1, 3], dtype=ms.int64)
+# # grid_thw[0, 0] = 1
+# # grid_thw[0, 1] = 24
+# # grid_thw[0, 2] = 24
+
+# x = ms.Tensor(shape=[(1932 / 14) * (1092 / 14), 2 * 3 * 14 * 14], dtype=ms.bfloat16) # 1932 * 1092 
 # grid_thw = ms.Tensor(shape=[1, 3], dtype=ms.int64)
 # grid_thw[0, 0] = 1
-# grid_thw[0, 1] = 24
-# grid_thw[0, 2] = 24
-
-x = ms.Tensor(shape=[(1932 / 14) * (1092 / 14), 2 * 3 * 14 * 14], dtype=ms.bfloat16) # 1932 * 1092 
-grid_thw = ms.Tensor(shape=[1, 3], dtype=ms.int64)
-grid_thw[0, 0] = 1
-grid_thw[0, 1] = 138
-grid_thw[0, 2] = 78
+# grid_thw[0, 1] = 138
+# grid_thw[0, 2] = 78
 
 head_dim = vision_config.hidden_size // vision_config.num_heads
 rotary_pos_emb_total = Glm4vVisionRotaryEmbedding(head_dim // 2)
 
-def rot_pos_emb(grid_thw: ms.Tensor) -> ms.Tensor:
-    spatial_merge_size = vision_config.spatial_merge_size
-    pos_ids = []
-    for t, h, w in grid_thw:
-        t, h, w = int(t.item()), int(h.item()), int(w.item())
-        hpos_ids = mint.arange(h).unsqueeze(1).expand((-1, w))
-        wpos_ids = mint.arange(w).unsqueeze(0).expand((h, -1))
+# def rot_pos_emb(grid_thw: ms.Tensor) -> ms.Tensor:
+#     spatial_merge_size = vision_config.spatial_merge_size
+#     pos_ids = []
+#     for t, h, w in grid_thw:
+#         t, h, w = int(t.item()), int(h.item()), int(w.item())
+#         hpos_ids = mint.arange(h).unsqueeze(1).expand((-1, w))
+#         wpos_ids = mint.arange(w).unsqueeze(0).expand((h, -1))
 
-        hpos_ids = hpos_ids.reshape(
-            h // spatial_merge_size,
-            spatial_merge_size,
-            w // spatial_merge_size,
-            spatial_merge_size,
-        ).permute(0, 2, 1, 3).flatten()
-        wpos_ids = wpos_ids.reshape(
-            h // spatial_merge_size,
-            spatial_merge_size,
-            w // spatial_merge_size,
-            spatial_merge_size,
-        ).permute(0, 2, 1, 3).flatten()
-        pos_ids.append(
-            mint.tile(mint.stack([hpos_ids, wpos_ids], dim=-1), (t, 1)))
-    pos_ids = mint.cat(pos_ids, dim=0)
-    max_grid_size = int(grid_thw[:, 1:].max().item())
-    rotary_pos_emb_full = rotary_pos_emb_total(max_grid_size)
-    rotary_pos_emb = rotary_pos_emb_full[pos_ids].flatten(1)
-    return rotary_pos_emb, pos_ids
+#         hpos_ids = hpos_ids.reshape(
+#             h // spatial_merge_size,
+#             spatial_merge_size,
+#             w // spatial_merge_size,
+#             spatial_merge_size,
+#         ).permute(0, 2, 1, 3).flatten()
+#         wpos_ids = wpos_ids.reshape(
+#             h // spatial_merge_size,
+#             spatial_merge_size,
+#             w // spatial_merge_size,
+#             spatial_merge_size,
+#         ).permute(0, 2, 1, 3).flatten()
+#         pos_ids.append(
+#             mint.tile(mint.stack([hpos_ids, wpos_ids], dim=-1), (t, 1)))
+#     pos_ids = mint.cat(pos_ids, dim=0)
+#     max_grid_size = int(grid_thw[:, 1:].max().item())
+#     rotary_pos_emb_full = rotary_pos_emb_total(max_grid_size)
+#     rotary_pos_emb = rotary_pos_emb_full[pos_ids].flatten(1)
+#     return rotary_pos_emb, pos_ids
 
-import os
+# import os
 
-os.environ["MS_DISABLE_INTERNAL_KERNELS_LIST"] = "FlashAttentionScore"
+# os.environ["MS_DISABLE_INTERNAL_KERNELS_LIST"] = "FlashAttentionScore"
 
-dyn_x = ms.Tensor(shape=[None, None], dtype=ms.bfloat16) # 1932 * 1092
-dyn_grid_thw = ms.Tensor(shape=[None, None], dtype=ms.int64)
-dyn_rotary_pos_emb = ms.Tensor(shape=[None, None], dtype=ms.float32)
-dyn_pos_ids = ms.Tensor(shape=[None, None], dtype=ms.int64)
+# dyn_x = ms.Tensor(shape=[None, None], dtype=ms.bfloat16) # 1932 * 1092
+# dyn_grid_thw = ms.Tensor(shape=[None, None], dtype=ms.int64)
+# dyn_rotary_pos_emb = ms.Tensor(shape=[None, None], dtype=ms.float32)
+# dyn_pos_ids = ms.Tensor(shape=[None, None], dtype=ms.int64)
 
-network.set_inputs(dyn_x, dyn_grid_thw, dyn_rotary_pos_emb, dyn_pos_ids)
-network = ms.jit(network, jit_level='O0')
+# network.set_inputs(dyn_x, dyn_grid_thw, dyn_rotary_pos_emb, dyn_pos_ids)
+# network = ms.jit(network, jit_level='O0')
 
-rotary_pos_emb, image_type_ids = rot_pos_emb(grid_thw)
-output = network(x, grid_thw, rotary_pos_emb, image_type_ids)
+# rotary_pos_emb, image_type_ids = rot_pos_emb(grid_thw)
+# output = network(x, grid_thw, rotary_pos_emb, image_type_ids)
 
-print(output.shape)
+# print(output.shape)
 
-'''
+
 class Glm4vProcessingInfo(BaseProcessingInfo):
 
     def get_hf_config(self):
@@ -1269,24 +1270,28 @@ class Glm4vForConditionalGeneration(nn.Cell, SupportsMultiModal,
             quant_config=quant_config,
             prefix=maybe_prefix(prefix, "visual"),
         )
+        self.vision_config = config.vision_config
 
-        if config.model_type == "glm4v":
-            architectures = ["Glm4ForCausalLM"]
-        elif config.model_type == "glm4v_moe":
-            architectures = ["Glm4MoeForCausalLM"]
-        else:
-            architectures = None
+        # if config.model_type == "glm4v":
+        #     architectures = ["Glm4ForCausalLM"]
+        # elif config.model_type == "glm4v_moe":
+        #     architectures = ["Glm4MoeForCausalLM"]
+        # else:
+        #     architectures = None
 
         # self.language_model = init_vllm_registered_model(
         #     vllm_config=vllm_config,
         #     hf_config=config.text_config,
         #     prefix=maybe_prefix(prefix, "language_model"),
         #     architectures=architectures)
-        self.model = Qwen2Model(vllm_config=vllm_config,
-                                prefix=maybe_prefix(prefix, "model"))
+        self.language_model = MindFormersForCausalLM(vllm_config=vllm_config,
+                prefix=maybe_prefix(prefix, "language_model"))
 
         self.make_empty_intermediate_tensors = (
             self.language_model.make_empty_intermediate_tensors)
+
+        head_dim = config.vision_config.hidden_size // config.vision_config.num_heads
+        self.rotary_pos_emb_total = Glm4vVisionRotaryEmbedding(head_dim // 2)
 
     def _validate_and_reshape_mm_tensor(self, mm_input: object,
                                         name: str) -> Tensor:
@@ -1400,8 +1405,12 @@ class Glm4vForConditionalGeneration(nn.Cell, SupportsMultiModal,
         else:
             pixel_values_videos = video_input["pixel_values_videos"].type(
                 self.visual.dtype)
+                # output = network(x, grid_thw, rotary_pos_emb, image_type_ids)
+            rotary_pos_emb, image_type_ids = self.rotary_pos_emb(grid_thw)
             video_embeds = self.visual(pixel_values_videos,
-                                       grid_thw=flat_grid_thw)
+                                       grid_thw=flat_grid_thw,
+                                       rotary_pos_emb=rotary_pos_emb,
+                                       image_type_ids=image_type_ids)
 
         # Split concatenated embeddings for each video item.
         merge_size = self.visual.spatial_merge_size
@@ -1579,6 +1588,34 @@ class Glm4vForConditionalGeneration(nn.Cell, SupportsMultiModal,
             tower_model="visual.",
         )
 
+    def rot_pos_emb(self, grid_thw: ms.Tensor) -> ms.Tensor:
+        spatial_merge_size = self.vision_config.spatial_merge_size
+        pos_ids = []
+        for t, h, w in grid_thw:
+            t, h, w = int(t.item()), int(h.item()), int(w.item())
+            hpos_ids = mint.arange(h).unsqueeze(1).expand((-1, w))
+            wpos_ids = mint.arange(w).unsqueeze(0).expand((h, -1))
+
+            hpos_ids = hpos_ids.reshape(
+                h // spatial_merge_size,
+                spatial_merge_size,
+                w // spatial_merge_size,
+                spatial_merge_size,
+            ).permute(0, 2, 1, 3).flatten()
+            wpos_ids = wpos_ids.reshape(
+                h // spatial_merge_size,
+                spatial_merge_size,
+                w // spatial_merge_size,
+                spatial_merge_size,
+            ).permute(0, 2, 1, 3).flatten()
+            pos_ids.append(
+                mint.tile(mint.stack([hpos_ids, wpos_ids], dim=-1), (t, 1)))
+        pos_ids = mint.cat(pos_ids, dim=0)
+        max_grid_size = int(grid_thw[:, 1:].max().item())
+        rotary_pos_emb_full = self.rotary_pos_emb_total(max_grid_size)
+        rotary_pos_emb = rotary_pos_emb_full[pos_ids].flatten(1)
+        return rotary_pos_emb, pos_ids
+
 
 @MULTIMODAL_REGISTRY.register_processor(
     Glm4vMultiModalProcessor,
@@ -1597,4 +1634,3 @@ class Glm4vMoeForConditionalGeneration(Glm4vForConditionalGeneration):
             "up_proj",
         ],
     }
-'''
