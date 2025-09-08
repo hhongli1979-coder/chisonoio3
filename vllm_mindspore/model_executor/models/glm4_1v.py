@@ -29,7 +29,7 @@
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from functools import partial
-from typing import Annotated, Any, Callable, Literal, Optional, Union
+from typing import TypedDict, Any, Callable, Literal, Optional, Union
 
 import numpy as np
 # import torch
@@ -62,7 +62,7 @@ from vllm_mindspore.model_executor.model_loader.weight_utils import default_weig
 from vllm.model_executor.models.module_mapping import MultiModelKeys
 from vllm.multimodal import MULTIMODAL_REGISTRY
 from vllm.multimodal.inputs import (MultiModalDataDict, MultiModalFieldConfig,
-                                    MultiModalKwargsItems, VideoItem)
+                                    MultiModalKwargs, VideoItem)
 from vllm.multimodal.parse import (ImageSize, MultiModalDataItems,
                                    MultiModalDataParser)
 from vllm.multimodal.processing import (BaseMultiModalProcessor,
@@ -72,7 +72,6 @@ from vllm.multimodal.profiling import BaseDummyInputsBuilder
 # from vllm.platforms import _Backend
 from vllm.sequence import IntermediateTensors
 from vllm.transformers_utils.config import uses_mrope
-from vllm.utils.tensor_schema import TensorSchema, TensorShape
 
 from vllm_mindspore.model_executor.layers.activation import SiluAndMul
 from vllm_mindspore.model_executor.models.interfaces import (
@@ -96,7 +95,7 @@ _MAX_FRAMES_PER_VIDEO = 600
 # === Vision Inputs === #
 
 
-class Glm4vImagePixelInputs(TensorSchema):
+class Glm4vImagePixelInputs(TypedDict):
     """
     Dimensions:
         - np: Number of patches
@@ -106,11 +105,11 @@ class Glm4vImagePixelInputs(TensorSchema):
     """
     type: Literal["pixel_values"] = "pixel_values"
 
-    pixel_values: Annotated[Tensor, TensorShape("np", "cpp")]
-    image_grid_thw: Annotated[Tensor, TensorShape("ni", 3)]
+    pixel_values: ms.Tensor
+    image_grid_thw: ms.Tensor
 
 
-class Glm4vImageEmbeddingInputs(TensorSchema):
+class Glm4vImageEmbeddingInputs(TypedDict):
     """
     Dimensions:
         - f: Number of image features (varies based on image resolution)
@@ -120,14 +119,14 @@ class Glm4vImageEmbeddingInputs(TensorSchema):
     """
     type: Literal["image_embeds"] = "image_embeds"
 
-    image_embeds: Annotated[Tensor, TensorShape("f", "h")]
-    image_grid_thw: Annotated[Tensor, TensorShape("n", 3)]
+    image_embeds: ms.Tensor
+    image_grid_thw: ms.Tensor
 
 
 Glm4vImageInputs = Union[Glm4vImagePixelInputs, Glm4vImageEmbeddingInputs]
 
 
-class Glm4vVideoPixelInputs(TensorSchema):
+class Glm4vVideoPixelInputs(TypedDict):
     """
     Dimensions:
         - np: Number of patches
@@ -139,11 +138,11 @@ class Glm4vVideoPixelInputs(TensorSchema):
     """
     type: Literal["pixel_values_videos"] = "pixel_values_videos"
 
-    pixel_values_videos: Annotated[Tensor, TensorShape("np", "ctpp")]
-    video_grid_thw: Annotated[Tensor, TensorShape("f", 3)]
+    pixel_values_videos: ms.Tensor
+    video_grid_thw: ms.Tensor
 
 
-class Glm4vVideoEmbeddingInputs(TensorSchema):
+class Glm4vVideoEmbeddingInputs(TypedDict):
     """
     Dimensions:
         - p: Number of video patches across all frames
@@ -154,8 +153,8 @@ class Glm4vVideoEmbeddingInputs(TensorSchema):
     """
     type: Literal["video_embeds"] = "video_embeds"
 
-    video_embeds: Annotated[Tensor, TensorShape("p", "h")]
-    video_grid_thw: Annotated[Tensor, TensorShape("f", 3)]
+    video_embeds: ms.Tensor
+    video_grid_thw: ms.Tensor
 
 
 Glm4vVideoInputs = Union[Glm4vVideoPixelInputs, Glm4vVideoEmbeddingInputs]
@@ -1158,7 +1157,7 @@ class Glm4vMultiModalProcessor(BaseMultiModalProcessor[Glm4vProcessingInfo]):
         self,
         mm_items: MultiModalDataItems,
         hf_processor_mm_kwargs: Mapping[str, Any],
-        out_mm_kwargs: MultiModalKwargsItems,
+        out_mm_kwargs: MultiModalKwargs,
     ) -> Sequence[PromptUpdate]:
         hf_processor = self.info.get_hf_processor(**hf_processor_mm_kwargs)
         image_processor = self.info.get_image_processor(
