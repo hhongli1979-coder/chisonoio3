@@ -86,6 +86,7 @@ from vllm_mindspore.model_executor.models.model_base import NativeModel, \
     AttentionWrapper
 from vllm_mindspore.model_executor.models.attention_mask import \
     MultiModalLowerTriangularMask
+from vllm_mindspore.model_executor.models.qwen2_5_vl import _qwen2vl_field_config
 
 import mindspore as ms
 from mindspore import mint, ops
@@ -1149,14 +1150,12 @@ class Glm4vMultiModalProcessor(BaseMultiModalProcessor[Glm4vProcessingInfo]):
         )
         return BatchFeature(combined_outputs)
 
-    # def _get_mm_fields_config(
-    #     self,
-    #     hf_inputs: BatchFeature,
-    #     hf_processor_mm_kwargs: Mapping[str, object],
-    # ) -> Mapping[str, MultiModalFieldConfig]:
-    #     return _create_qwen2vl_field_factory(
-    #         self.info.get_hf_config().vision_config.spatial_merge_size)(
-    #             hf_inputs)
+    def _get_mm_fields_config(
+        self,
+        hf_inputs: BatchFeature,
+        hf_processor_mm_kwargs: Mapping[str, object],
+    ) -> Mapping[str, MultiModalFieldConfig]:
+        return _qwen2vl_field_config(hf_inputs)
 
     def _get_prompt_updates(
         self,
