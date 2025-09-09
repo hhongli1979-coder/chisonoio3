@@ -42,8 +42,8 @@ from transformers import BatchFeature
 # from transformers.models.glm4v.configuration_glm4v import Glm4vVisionConfig
 from transformers.models.glm4v.image_processing_glm4v import (
     Glm4vImageProcessor, smart_resize)
-# from transformers.models.glm4v.video_processing_glm4v import (
-#     Glm4vVideoProcessor)
+from transformers.models.glm4v.video_processing_glm4v import (
+    Glm4vVideoProcessor)
 from transformers.video_utils import VideoMetadata
 
 from vllm.config import VllmConfig
@@ -711,6 +711,18 @@ class Glm4vVisionTransformer(nn.Cell):
             loaded_params.add(name)
         return loaded_params
 
+    def set_model_inputs(self):
+        dyn_x = ms.Tensor(shape=[None, None], dtype=ms.bfloat16) # 1932 * 1092
+        dyn_grid_thw = ms.Tensor(shape=[None, None], dtype=ms.int64)
+        dyn_rotary_pos_emb = ms.Tensor(shape=[None, None], dtype=ms.float32)
+        dyn_pos_ids = ms.Tensor(shape=[None, None], dtype=ms.int64)
+        self.set_inputs(
+            dyn_x,
+            dyn_grid_thw,
+            dyn_rotary_pos_emb,
+            dyn_pos_ids
+        )
+
 # from dataclasses import dataclass
 # @dataclass
 # class VisionConfig:
@@ -1272,6 +1284,12 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
             quant_config=quant_config,
             prefix=maybe_prefix(prefix, "visual"),
         )
+
+        self.visual.construct = ms.jit(function=self.visual, jit_level='O0')
+        self.visual.set_model_inputs()
+        logger.info(
+            "PyNative is not available for vit, vit is always graph mode.")
+
         self.vision_config = config.vision_config
 
         if config.model_type == "glm4v":
@@ -1281,7 +1299,7 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
         else:
             architectures = None
 
-        self.language_model = init_vllm_registered_model(
+        self.model = init_vllm_registered_model(
             vllm_config=vllm_config,
             hf_config=config.text_config,
             prefix=maybe_prefix(prefix, "language_model"),
@@ -1578,7 +1596,7 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
                     video_input=video_input)
                 input_ids = None
 
-        hidden_states = self.language_model.model(
+        hidden_states = self.exec_model(
             input_ids=input_ids,
             positions=positions,
             intermediate_tensors=intermediate_tensors,
@@ -1596,7 +1614,15 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
 
     def load_weights(self, weights: Iterable[tuple[str,
                                                    Tensor]]) -> set[str]:
-        ...
+        params_dict = self.get_params_dict()
+        for name, weight in weights:
+            if "visual." in name:
+                self.visual.load_weights([(name, weight)], params_dict)
+            else:
+                self.model.load_weights([(name, weight)], params_dict)
+
+        return None
+
         # loader = AutoWeightsLoader(self)
         # return loader.load_weights(weights, mapper=self.hf_to_vllm_mapper)
 
