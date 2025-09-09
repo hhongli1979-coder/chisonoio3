@@ -14,13 +14,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """test case for custom op adv_step_flash"""
-import time
 
+# isort: skip_file
+
+import time
 import mindspore as ms
 import numpy as np
 import pytest
 
-from vllm_mindspore import npu_ops
+from vllm_mindspore import _custom_ops as custom_ops
 import torch
 
 from .utils import cleanup_subprocesses
@@ -103,15 +105,15 @@ def test_advstepflash():
     sampled_token_ids2, input_tokens2, input_positions2, seq_lens_tensor2, \
         block_tables2, slot_mapping2 = \
         gendata(seed, num_seqs, block_size, block_num, ms.Tensor)
-    npu_ops.adv_step_flash(num_seqs=num_seqs,
-                           num_queries=num_queries,
-                           block_size=block_size,
-                           input_tokens=input_tokens2,
-                           sampled_token_ids=sampled_token_ids2,
-                           input_positions=input_positions2,
-                           seq_lens=seq_lens_tensor2,
-                           slot_mapping=slot_mapping2,
-                           block_tables=block_tables2)
+    custom_ops.advance_step_flashattn(num_seqs=num_seqs,
+                                      num_queries=num_queries,
+                                      block_size=block_size,
+                                      input_tokens=input_tokens2,
+                                      sampled_token_ids=sampled_token_ids2,
+                                      input_positions=input_positions2,
+                                      seq_lens=seq_lens_tensor2,
+                                      slot_mapping=slot_mapping2,
+                                      block_tables=block_tables2)
 
     assert np.allclose(sampled_token_ids1, sampled_token_ids2.asnumpy())
     assert np.allclose(input_tokens1, input_tokens2.asnumpy())

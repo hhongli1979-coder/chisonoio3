@@ -13,8 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifndef VLLM_MINDSPORE_OPS_MODULE_MODULE_H
-#define VLLM_MINDSPORE_OPS_MODULE_MODULE_H
+#ifndef VLLM_MINDSPORE_CSRC_MODULE_MODULE_H
+#define VLLM_MINDSPORE_CSRC_MODULE_MODULE_H
 
 #include <functional>
 #include <pybind11/pybind11.h>
@@ -57,17 +57,21 @@ private:
   std::vector<ModuleRegisterFunction> functions_;
 };
 
-// Define a macro to register module functions
-#define MS_EXTENSION_MODULE(func)                                              \
-  static void func##_register(pybind11::module_ &);                            \
+#define CONCATENATE_DETAIL(x, y) x##y
+#define CONCATENATE(x, y) CONCATENATE_DETAIL(x, y)
+
+#define VLLM_MS_EXTENSION_MODULE(m)                                            \
+  static void CONCATENATE(func_register_, __LINE__)(pybind11::module_ &);      \
   namespace {                                                                  \
-  struct func##_registrar {                                                    \
-    func##_registrar() {                                                       \
-      ModuleRegistry::Instance().Register(func##_register);                    \
+  struct CONCATENATE(func_registrar_, __LINE__) {                              \
+    CONCATENATE(func_registrar_, __LINE__)() {                                 \
+      ModuleRegistry::Instance().Register(                                     \
+          CONCATENATE(func_register_, __LINE__));                              \
     }                                                                          \
   };                                                                           \
-  static func##_registrar registrar_instance;                                  \
+  static CONCATENATE(func_registrar_, __LINE__)                                \
+      CONCATENATE(registrar_instance_, __LINE__);                              \
   }                                                                            \
-  static void func##_register(pybind11::module_ &m)
+  static void CONCATENATE(func_register_, __LINE__)(pybind11::module_ & m)
 
-#endif // VLLM_MINDSPORE_OPS_MODULE_MODULE_H
+#endif // VLLM_MINDSPORE_CSRC_MODULE_MODULE_H

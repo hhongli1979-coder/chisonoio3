@@ -13,8 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifndef VLLM_MINDSPORE_OPS_ASCENDC_ADV_STEP_FLASH_H
-#define VLLM_MINDSPORE_OPS_ASCENDC_ADV_STEP_FLASH_H
+#ifndef VLLM_MINDSPORE_CSRC_ASCENDC_ADV_STEP_FLASH_H
+#define VLLM_MINDSPORE_CSRC_ASCENDC_ADV_STEP_FLASH_H
 
 extern void AdvStepFlashKernelEntry(
     uint32_t blockDims, void *l2ctrl, void *aclStream, uint8_t *sampledTokenIds,
@@ -22,4 +22,4 @@ extern void AdvStepFlashKernelEntry(
     uint8_t *inputPositions, uint8_t *seqLensOut, uint8_t *slotMapping,
     int32_t num_seqs, int32_t block_size, int32_t block_tables_stride);
 
-#endif // VLLM_MINDSPORE_OPS_ASCENDC_ADV_STEP_FLASH_H
+#endif // VLLM_MINDSPORE_CSRC_ASCENDC_ADV_STEP_FLASH_H
