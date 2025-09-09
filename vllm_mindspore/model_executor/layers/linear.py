@@ -319,9 +319,9 @@ class MergedColumnParallelLinear(ColumnParallelLinear):
                  prefix: str = "",
                  *,
                  return_bias: Optional[bool] = True):
-        # self.output_sizes = output_sizes
+        self.output_sizes = output_sizes
         tp_size = get_tensor_model_parallel_world_size()
-        tp_size = 1
+        # tp_size = 1
         assert all(output_size % tp_size == 0 for output_size in output_sizes)
         super().__init__(input_size=input_size,
                          output_size=sum(output_sizes),
