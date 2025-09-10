@@ -1320,7 +1320,7 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
         self.set_modules({
             "visual": self.visual,
             "model": self.model,
-            "lm_head": self.lm_head
+            # "lm_head": self.lm_head
         })
         self.casual_mask = MultiModalLowerTriangularMask(
             dtype=self.model_config.dtype,
@@ -1478,7 +1478,8 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
         return mm_input_by_modality
 
     def get_language_model(self) -> nn.Cell:
-        return self.language_model
+        # return self.language_model
+        return self.model
 
     def get_multimodal_embeddings(
             self, **kwargs: object) -> Optional[MultiModalEmbeddings]:
@@ -1508,7 +1509,7 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
         input_ids: Tensor,
         multimodal_embeddings: Optional[MultiModalEmbeddings] = None,
     ) -> Tensor:
-        inputs_embeds = self.language_model.get_input_embeddings(input_ids)
+        inputs_embeds = self.model.get_input_embeddings(input_ids)
         if (multimodal_embeddings is not None
                 and len(multimodal_embeddings) != 0
                 and all(embed.numel() > 0 for embed in multimodal_embeddings)):
@@ -1612,8 +1613,8 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
         hidden_states: Tensor,
         sampling_metadata: SamplingMetadata,
     ) -> Optional[Tensor]:
-        return self.language_model.compute_logits(hidden_states,
-                                                  sampling_metadata)
+        return self.model.compute_logits(hidden_states,
+                                         sampling_metadata)
 
     def load_weights(self, weights: Iterable[tuple[str,
                                                    Tensor]]) -> set[str]:
