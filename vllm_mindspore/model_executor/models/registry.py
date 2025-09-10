@@ -55,6 +55,7 @@ _NATIVE_MODELS = {
     ("qwen2_5_vl", "Qwen2_5_VLForConditionalGeneration"),
     "Glm4vForConditionalGeneration":
     ("glm4_1v", "Glm4vForConditionalGeneration"),
+    "Glm4ForCausalLM": ("glm4", "Glm4ForCausalLM"),
 }
 
 _MINDFORMERS_MODELS = {
