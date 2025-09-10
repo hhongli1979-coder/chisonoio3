@@ -26,6 +26,7 @@
 # limitations under the License.
 """Inference-only GLM-4V model compatible with HuggingFace weights."""
 
+import os
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from functools import partial
@@ -1425,12 +1426,17 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
         grid_thw = image_input["image_grid_thw"]
         assert grid_thw.ndim == 2
 
+        rotary_pos_emb, pos_ids = self.rot_pos_emb(grid_thw)
+
         if image_input["type"] == "image_embeds":
             image_embeds = image_input["image_embeds"].type(self.visual.dtype)
         else:
             pixel_values = image_input["pixel_values"].type(self.visual.dtype)
-            image_embeds = self.visual(pixel_values, grid_thw=grid_thw)
-
+            os.environ[
+                "MS_DISABLE_INTERNAL_KERNELS_LIST"] = "FlashAttentionScore"
+            image_embeds = self.visual(pixel_values, grid_thw,
+                                       rotary_pos_emb, pos_ids)
+            os.environ["MS_DISABLE_INTERNAL_KERNELS_LIST"] = ""
         merge_size = self.visual.spatial_merge_size
         sizes = grid_thw.prod(-1) // merge_size // merge_size
         return image_embeds.split(sizes.tolist())
