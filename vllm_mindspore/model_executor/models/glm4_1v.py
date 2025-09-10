@@ -1304,13 +1304,14 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
         else:
             architectures = None
 
-        self.model = init_vllm_registered_model(
+        self.wrap_model = init_vllm_registered_model(
             vllm_config=vllm_config,
             hf_config=config.text_config,
             prefix=maybe_prefix(prefix, "language_model"),
             architectures=architectures)
         # self.language_model = MindFormersForCausalLM(vllm_config=vllm_config,
         #         prefix=maybe_prefix(prefix, "language_model"))
+        self.model = self.wrap_model.model
         self.common_preprocess(vllm_config, prefix)
 
         self.make_empty_intermediate_tensors = (
@@ -1322,8 +1323,8 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
     def common_preprocess(self, vllm_config, prefix=""):
         self.set_modules({
             "model.visual": self.visual,
-            "model.language_model": self.model.model,
-            "lm_head": self.model.lm_head
+            "model.language_model": self.wrap_model.model,
+            "lm_head": self.wrap_model.lm_head
         })
         self.casual_mask = MultiModalLowerTriangularMask(
             dtype=self.model_config.dtype,
@@ -1487,7 +1488,7 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
 
     def get_language_model(self) -> nn.Cell:
         # return self.language_model
-        return self.model
+        return self.wrap_model
 
     def get_multimodal_embeddings(
             self, **kwargs: object) -> Optional[MultiModalEmbeddings]:
@@ -1555,7 +1556,7 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
             )
         return inputs_embeds
 
-    def construct(
+    def forward(
         self,
         input_ids: Tensor,
         positions: Tensor,
@@ -1621,7 +1622,7 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
         hidden_states: Tensor,
         sampling_metadata: SamplingMetadata,
     ) -> Optional[Tensor]:
-        return self.model.compute_logits(hidden_states,
+        return self.wrap_model.compute_logits(hidden_states,
                                          sampling_metadata)
 
     def load_weights(self, weights: Iterable[tuple[str,
@@ -1631,7 +1632,7 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
             if "visual." in name:
                 self.visual.load_weights([(name, weight)], params_dict)
             else:
-                self.model.model.load_weights([(name, weight)], params_dict)
+                self.model.load_weights([(name, weight)], params_dict)
 
         return None
 
