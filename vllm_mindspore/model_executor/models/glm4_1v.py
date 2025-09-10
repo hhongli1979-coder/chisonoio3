@@ -1669,20 +1669,20 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
         return rotary_pos_emb, pos_ids
 
 
-@MULTIMODAL_REGISTRY.register_processor(
-    Glm4vMultiModalProcessor,
-    info=Glm4vProcessingInfo,
-    dummy_inputs=Glm4vDummyInputsBuilder,
-)
-class Glm4vMoeForConditionalGeneration(Glm4vForConditionalGeneration):
-    packed_modules_mapping = {
-        "qkv_proj": [
-            "q_proj",
-            "k_proj",
-            "v_proj",
-        ],
-        "gate_up_proj": [
-            "gate_proj",
-            "up_proj",
-        ],
-    }
+# @MULTIMODAL_REGISTRY.register_processor(
+#     Glm4vMultiModalProcessor,
+#     info=Glm4vProcessingInfo,
+#     dummy_inputs=Glm4vDummyInputsBuilder,
+# )
+# class Glm4vMoeForConditionalGeneration(Glm4vForConditionalGeneration):
+#     packed_modules_mapping = {
+#         "qkv_proj": [
+#             "q_proj",
+#             "k_proj",
+#             "v_proj",
+#         ],
+#         "gate_up_proj": [
+#             "gate_proj",
+#             "up_proj",
+#         ],
+#     }
