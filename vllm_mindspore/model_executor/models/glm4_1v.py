@@ -1191,16 +1191,18 @@ class Glm4vMultiModalProcessor(BaseMultiModalProcessor[Glm4vProcessingInfo]):
         merge_length = image_processor.merge_size**2
 
         def get_image_replacement_glm4v(item_idx: int):
-            out_item = out_mm_kwargs["image"][item_idx]
-            grid_thw = out_item["image_grid_thw"].data
+            # out_item = out_mm_kwargs["image"][item_idx]
+            # grid_thw = out_item["image_grid_thw"].data
+            grid_thw = out_mm_kwargs["image_grid_thw"][item_idx]
             assert isinstance(grid_thw, Tensor)
 
             num_tokens = int(grid_thw.prod()) // merge_length
             return [hf_processor.image_token_id] * num_tokens
 
         def get_video_replacement_glm4v(item_idx: int):
-            out_item = out_mm_kwargs["video"][item_idx]
-            grid_thw = out_item["video_grid_thw"].data
+            # out_item = out_mm_kwargs["video"][item_idx]
+            # grid_thw = out_item["video_grid_thw"].data
+            grid_thw = out_mm_kwargs["video_grid_thw"][item_idx]
             assert isinstance(grid_thw, Tensor)
 
             video, metadata = mm_items["video"][item_idx]
