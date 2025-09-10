@@ -33,9 +33,8 @@ from typing import TypedDict, Any, Callable, Literal, Optional, Union
 
 import numpy as np
 # import torch
-from mindspore import nn, mint
+from mindspore import Parameter, Tensor, mint, nn
 import mindspore.mint.nn.functional as F
-from mindspore import Tensor
 import mindspore as ms
 # from einops import rearrange
 from transformers import BatchFeature
@@ -680,8 +679,9 @@ class Glm4vVisionTransformer(nn.Cell):
 
         return x
 
-    def load_weights(self, weights: Iterable[tuple[str,
-                                                   Tensor]]) -> set[str]:
+    def load_weights(self, weights: Iterable[tuple[str, Tensor]],
+                     params_dict: dict[str, Parameter]) -> set[str]:
+        loaded_params: set[str] = set()
         stacked_params_mapping = [
             # (param_name, shard_name, shard_id)
             ("attn.qkv.", "attn.q.", "q"),
@@ -690,25 +690,26 @@ class Glm4vVisionTransformer(nn.Cell):
             ("gate_up_proj", "gate_proj", 0),
             ("gate_up_proj", "up_proj", 1),
         ]
-        params_dict = dict(self.named_parameters(remove_duplicate=False))
-        loaded_params: set[str] = set()
 
         for name, loaded_weight in weights:
             for param_name, weight_name, shard_id in stacked_params_mapping:
                 if weight_name not in name:
                     continue
                 name = name.replace(weight_name, param_name)
-
-                param = params_dict[name]
-                weight_loader = param.weight_loader
-                weight_loader(param, loaded_weight, shard_id)
-                break
+                if name in params_dict:
+                    param = params_dict[name]
+                    weight_loader = param.weight_loader
+                    weight_loader(param, loaded_weight, shard_id)
+                    loaded_params.add(name)
+                    break
             else:
-                param = params_dict[name]
-                weight_loader = getattr(param, "weight_loader",
-                                        default_weight_loader)
-                weight_loader(param, loaded_weight)
-            loaded_params.add(name)
+                if name in params_dict:
+                    param = params_dict[name]
+                    weight_loader = getattr(param, "weight_loader",
+                                            default_weight_loader)
+                    weight_loader(param, loaded_weight)
+                    loaded_params.add(name)
+
         return loaded_params
 
     def set_model_inputs(self):
@@ -1309,18 +1310,19 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
             architectures=architectures)
         # self.language_model = MindFormersForCausalLM(vllm_config=vllm_config,
         #         prefix=maybe_prefix(prefix, "language_model"))
+        self.common_preprocess(vllm_config, prefix)
 
         self.make_empty_intermediate_tensors = (
-            self.language_model.make_empty_intermediate_tensors)
+            self.model.make_empty_intermediate_tensors)
 
         head_dim = config.vision_config.hidden_size // config.vision_config.num_heads
         self.rotary_pos_emb_total = Glm4vVisionRotaryEmbedding(head_dim // 2)
 
     def common_preprocess(self, vllm_config, prefix=""):
         self.set_modules({
-            "visual": self.visual,
-            "model": self.model,
-            # "lm_head": self.lm_head
+            "model.visual": self.visual,
+            "model.language_model": self.model.model,
+            "lm_head": self.model.lm_head
         })
         self.casual_mask = MultiModalLowerTriangularMask(
             dtype=self.model_config.dtype,
@@ -1623,7 +1625,7 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
             if "visual." in name:
                 self.visual.load_weights([(name, weight)], params_dict)
             else:
-                self.model.load_weights([(name, weight)], params_dict)
+                self.model.model.load_weights([(name, weight)], params_dict)
 
         return None
 
