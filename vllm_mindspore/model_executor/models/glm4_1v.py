@@ -354,22 +354,23 @@ class Glm4vVisionPatchEmbed(nn.Cell):
         self.dtype = ms.bfloat16
         self.in_channels = in_channels
 
-        # self.proj = ms.nn.Dense(temporal_patch_size * patch_size * patch_size *
-        #                      in_channels,
-        #                      self.hidden_size,
-        #                      has_bias=False,
-        #                      dtype=self.dtype)
-        self.proj = mint.nn.Conv3d(in_channels,
-                                   self.hidden_size,
-                                   kernel_size=(temporal_patch_size, patch_size, patch_size),
-                                   stride=(temporal_patch_size, patch_size, patch_size),
-                                   bias=True,
-                                   dtype=self.dtype)
+        self.proj = ms.nn.Dense(temporal_patch_size * patch_size * patch_size *
+                                in_channels,
+                                self.hidden_size,
+                                has_bias=True,
+                                dtype=self.dtype)
+        # self.proj = mint.nn.Conv3d(in_channels,
+        #                            self.hidden_size,
+        #                            kernel_size=(temporal_patch_size, patch_size, patch_size),
+        #                            stride=(temporal_patch_size, patch_size, patch_size),
+        #                            bias=True,
+        #                            dtype=self.dtype)
 
     def construct(self, x: ms.Tensor) -> ms.Tensor:
-        L, C = x.shape
-        x = x.view(-1, self.in_channels, self.temporal_patch_size, self.patch_size, self.patch_size)
-        x = self.proj(x).view(L, self.hidden_size)  # B Ph*Pw C_out
+        # L, C = x.shape
+        # x = x.view(-1, self.in_channels, self.temporal_patch_size, self.patch_size, self.patch_size)
+        # x = self.proj(x).view(L, self.hidden_size)  # B Ph*Pw C_out
+        x = self.proj(x)
         return x
 
 
@@ -588,12 +589,16 @@ class Glm4vVisionTransformer(nn.Cell):
         self.post_conv_layernorm = RMSNorm(vision_config.hidden_size,
                                            eps=vision_config.rms_norm_eps,
                                            params_dtype=ms.bfloat16)
-        self.downsample = mint.nn.Conv2d(
-            in_channels=vision_config.hidden_size,
-            out_channels=vision_config.out_hidden_size,
-            kernel_size=vision_config.spatial_merge_size,
-            stride=vision_config.spatial_merge_size,
-        )
+        # self.downsample = mint.nn.Conv2d(
+        #     in_channels=vision_config.hidden_size,
+        #     out_channels=vision_config.out_hidden_size,
+        #     kernel_size=vision_config.spatial_merge_size,
+        #     stride=vision_config.spatial_merge_size,
+        # )
+        self.downsample = ms.nn.Dense(vision_config.spatial_merge_size ** 2 * vision_config.hidden_size,
+                                vision_config.out_hidden_size,
+                                has_bias=True,
+                                dtype=self.dtype)
         self.post_layernorm = RMSNorm(vision_config.hidden_size,
                                       eps=vision_config.rms_norm_eps,
                                       params_dtype=ms.bfloat16)
@@ -670,10 +675,14 @@ class Glm4vVisionTransformer(nn.Cell):
         # adapter
         x = self.post_layernorm(x)
 
+        hidden_size = x.shape[-1]
         x = x.view(-1, self.spatial_merge_size, self.spatial_merge_size,
                    x.shape[-1])
         x = x.permute(0, 3, 1, 2)
-        x = self.downsample(x).view(-1, self.out_hidden_size)
+
+        # x = self.downsample(x).view(-1, self.out_hidden_size)
+        x = x.view(-1, self.spatial_merge_size * self.spatial_merge_size * hidden_size)
+        x = self.downsample(x)
         x = self.merger(x)
 
         return x
@@ -704,9 +713,20 @@ class Glm4vVisionTransformer(nn.Cell):
             else:
                 if name in params_dict:
                     param = params_dict[name]
-                    weight_loader = getattr(param, "weight_loader",
-                                            default_weight_loader)
-                    weight_loader(param, loaded_weight)
+                    if "patch_embed.proj.weight" in name:
+                        loaded_weight = loaded_weight[:]
+                        loaded_weight = loaded_weight.reshape(loaded_weight.shape[0],
+                                                              -1)
+                        param.set_data(ms.Tensor(loaded_weight, dtype=param.dtype))
+                    elif "downsample.weight" in name:
+                        loaded_weight = loaded_weight[:]
+                        loaded_weight = loaded_weight.reshape(loaded_weight.shape[0],
+                                                              -1)
+                        param.set_data(ms.Tensor(loaded_weight, dtype=param.dtype))
+                    else:
+                        weight_loader = getattr(param, "weight_loader",
+                                                default_weight_loader)
+                        weight_loader(param, loaded_weight)
                     loaded_params.add(name)
 
         return loaded_params
