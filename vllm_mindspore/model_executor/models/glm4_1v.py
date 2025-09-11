@@ -221,10 +221,8 @@ class Glm4vVisionAttention(nn.Cell):
     ) -> None:
         super().__init__()
         # Per attention head and per partition values.
-        # self.tp_size = get_tensor_model_parallel_world_size()
-        # self.tp_rank = get_tensor_model_parallel_rank()
-        self.tp_size = 1
-        self.tp_rank = 0
+        self.tp_size = get_tensor_model_parallel_world_size()
+        self.tp_rank = get_tensor_model_parallel_rank()
         self.hidden_size_per_attention_head = dist_utils.divide(
             projection_size, num_heads)
         self.num_attention_heads_per_partition = dist_utils.divide(
