@@ -211,8 +211,7 @@ class ColumnParallelLinear(LinearBase):
         self.gather_output = gather_output
 
         # Divide the weight matrix along the last dimension.
-        # tp_size = get_tensor_model_parallel_world_size()
-        tp_size = 1
+        tp_size = get_tensor_model_parallel_world_size()
         assert self.quant_method is not None
         self.output_size_per_partition = divide(self.output_size, tp_size)
         self.output_partition_sizes = [self.output_size_per_partition]
@@ -262,7 +261,6 @@ class ColumnParallelLinear(LinearBase):
             output = tensor_model_parallel_all_gather(output_parallel)
         else:
             output = output_parallel
-        output = output_parallel
         output_bias = self.bias if self.skip_bias_add else None
         if not self.return_bias:
             return output
@@ -321,7 +319,6 @@ class MergedColumnParallelLinear(ColumnParallelLinear):
                  return_bias: Optional[bool] = True):
         self.output_sizes = output_sizes
         tp_size = get_tensor_model_parallel_world_size()
-        # tp_size = 1
         assert all(output_size % tp_size == 0 for output_size in output_sizes)
         super().__init__(input_size=input_size,
                          output_size=sum(output_sizes),
@@ -417,7 +414,6 @@ class QKVParallelLinear(ColumnParallelLinear):
         self.total_num_kv_heads = total_num_kv_heads
         # Divide the weight matrix along the last dimension.
         tp_size = get_tensor_model_parallel_world_size()
-        # tp_size = 1
         self.num_heads = divide(self.total_num_heads, tp_size)
         if tp_size >= self.total_num_kv_heads:
             self.num_kv_heads = 1
@@ -557,8 +553,6 @@ class RowParallelLinear(LinearBase):
         # Divide the weight matrix along the last dimension.
         self.tp_rank = get_tensor_model_parallel_rank()
         self.tp_size = get_tensor_model_parallel_world_size()
-        # self.tp_rank = 0
-        # self.tp_size = 1
         self.input_size_per_partition = divide(input_size, self.tp_size)
         self.output_size_per_partition = output_size
         self.output_partition_sizes = [output_size]
