@@ -49,42 +49,43 @@ from vllm_mindspore.model_executor.models.model_base import NativeModel
 from vllm_mindspore.model_executor.models.utils import (
     PPMissingLayer, make_empty_intermediate_tensors_factory, make_layers,
     maybe_prefix)
+from vllm_mindspore.model_executor.models.llama import LlamaModel
+from vllm_mindspore.model_executor.models.llama import LlamaMLP as Glm4MLP
 
+# class Glm4MLP(nn.Cell):
 
-class Glm4MLP(nn.Cell):
+#     def __init__(
+#         self,
+#         hidden_size: int,
+#         intermediate_size: int,
+#         hidden_act: str,
+#         quant_config=None,
+#         bias: bool = False,
+#         prefix: str = "",
+#     ) -> None:
+#         super().__init__()
+#         self.gate_up_proj = MergedColumnParallelLinear(
+#             input_size=hidden_size,
+#             output_sizes=[intermediate_size] * 2,
+#             bias=bias,
+#             quant_config=quant_config,
+#             prefix=f"{prefix}.gate_up_proj")
+#         self.down_proj = RowParallelLinear(input_size=intermediate_size,
+#                                            output_size=hidden_size,
+#                                            bias=bias,
+#                                            quant_config=quant_config,
+#                                            prefix=f"{prefix}.down_proj")
+#         if hidden_act != "silu":
+#             raise ValueError(f"Unsupported activation: {hidden_act}. "
+#                              "Only silu is supported for now.")
+#         from vllm_mindspore.model_executor.layers.activation import SiluAndMul
+#         self.act_fn = SiluAndMul()
 
-    def __init__(
-        self,
-        hidden_size: int,
-        intermediate_size: int,
-        hidden_act: str,
-        quant_config=None,
-        bias: bool = False,
-        prefix: str = "",
-    ) -> None:
-        super().__init__()
-        self.gate_up_proj = MergedColumnParallelLinear(
-            input_size=hidden_size,
-            output_sizes=[intermediate_size] * 2,
-            bias=bias,
-            quant_config=quant_config,
-            prefix=f"{prefix}.gate_up_proj")
-        self.down_proj = RowParallelLinear(input_size=intermediate_size,
-                                           output_size=hidden_size,
-                                           bias=bias,
-                                           quant_config=quant_config,
-                                           prefix=f"{prefix}.down_proj")
-        if hidden_act != "silu":
-            raise ValueError(f"Unsupported activation: {hidden_act}. "
-                             "Only silu is supported for now.")
-        from vllm_mindspore.model_executor.layers.activation import SiluAndMul
-        self.act_fn = SiluAndMul()
-
-    def construct(self, x):
-        x, _ = self.gate_up_proj(x)
-        x = self.act_fn(x)
-        x, _ = self.down_proj(x)
-        return x
+#     def construct(self, x):
+#         x, _ = self.gate_up_proj(x)
+#         x = self.act_fn(x)
+#         x, _ = self.down_proj(x)
+#         return x
 
 
 class Glm4Attention(nn.Cell):
@@ -270,169 +271,175 @@ class Glm4DecoderLayer(nn.Cell):
         return hidden_states, residual
 
 
-class Glm4Model(nn.Cell):
+class Glm4Model(LlamaModel):
+    def __init__(self, *, vllm_config: VllmConfig, prefix: str=""):
+        super().__init__(vllm_config=vllm_config,
+                         prefix=prefix,
+                         layer_type=Glm4DecoderLayer)
 
-    def __init__(self,
-                 *,
-                 vllm_config: VllmConfig,
-                 prefix: str = "",
-                 decoder_layer_type: type[nn.Cell] = Glm4DecoderLayer):
-        super().__init__()
+# class Glm4Model(nn.Cell):
 
-        config = vllm_config.model_config.hf_config
-        cache_config = vllm_config.cache_config
-        quant_config = vllm_config.quant_config
+#     def __init__(self,
+#                  *,
+#                  vllm_config: VllmConfig,
+#                  prefix: str = "",
+#                  decoder_layer_type: type[nn.Cell] = Glm4DecoderLayer):
+#         super().__init__()
 
-        self.config = config
-        self.quant_config = quant_config
-        self.vocab_size = config.vocab_size
+#         config = vllm_config.model_config.hf_config
+#         cache_config = vllm_config.cache_config
+#         quant_config = vllm_config.quant_config
 
-        if get_pp_group().is_first_rank or (config.tie_word_embeddings
-                                            and get_pp_group().is_last_rank):
-            self.embed_tokens = VocabParallelEmbedding(
-                self.vocab_size,
-                config.hidden_size,
-                quant_config=quant_config,
-                prefix=f"{prefix}.embed_tokens",
-            )
-        else:
-            self.embed_tokens = PPMissingLayer()
+#         self.config = config
+#         self.quant_config = quant_config
+#         self.vocab_size = config.vocab_size
 
-        self.start_layer, self.end_layer, self.layers = make_layers(
-            config.num_hidden_layers,
-            lambda prefix: decoder_layer_type(config=config,
-                                              cache_config=cache_config,
-                                              quant_config=quant_config,
-                                              prefix=prefix),
-            prefix=f"{prefix}.layers",
-        )
+#         if get_pp_group().is_first_rank or (config.tie_word_embeddings
+#                                             and get_pp_group().is_last_rank):
+#             self.embed_tokens = VocabParallelEmbedding(
+#                 self.vocab_size,
+#                 config.hidden_size,
+#                 quant_config=quant_config,
+#                 prefix=f"{prefix}.embed_tokens",
+#             )
+#         else:
+#             self.embed_tokens = PPMissingLayer()
 
-        self.make_empty_intermediate_tensors = (
-            make_empty_intermediate_tensors_factory(
-                ["hidden_states", "residual"], config.hidden_size))
-        if get_pp_group().is_last_rank:
-            self.norm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps)
-        else:
-            self.norm = PPMissingLayer()
+#         self.start_layer, self.end_layer, self.layers = make_layers(
+#             config.num_hidden_layers,
+#             lambda prefix: decoder_layer_type(config=config,
+#                                               cache_config=cache_config,
+#                                               quant_config=quant_config,
+#                                               prefix=prefix),
+#             prefix=f"{prefix}.layers",
+#         )
 
-    def get_input_embeddings(self, input_ids: Tensor) -> Tensor:
-        return self.embed_tokens(input_ids)
+#         self.make_empty_intermediate_tensors = (
+#             make_empty_intermediate_tensors_factory(
+#                 ["hidden_states", "residual"], config.hidden_size))
+#         if get_pp_group().is_last_rank:
+#             self.norm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps)
+#         else:
+#             self.norm = PPMissingLayer()
 
-    def construct(
-        self,
-        input_ids: Optional[Tensor],
-        positions: Tensor,
-        key_caches: list[Tensor],
-        value_caches: list[Tensor],
-        slot_mapping: Tensor,
-        attn_mask: Tensor,
-        batch_valid_length: Tensor,
-        q_seq_lens: Tensor,
-        block_tables: Tensor,
-        intermediate_tensors: Optional[IntermediateTensors] = None,
-        inputs_embeds: Optional[Tensor] = None,
-    ) -> Union[Tensor, IntermediateTensors]:
+#     def get_input_embeddings(self, input_ids: Tensor) -> Tensor:
+#         return self.embed_tokens(input_ids)
 
-        if get_pp_group().is_first_rank:
-            if inputs_embeds is not None:
-                hidden_states = inputs_embeds
-            else:
-                hidden_states = self.get_input_embeddings(input_ids)
-            residual = None
-        else:
-            hidden_states = intermediate_tensors["hidden_states"]
-            residual = intermediate_tensors["residual"]
+#     def construct(
+#         self,
+#         input_ids: Optional[Tensor],
+#         positions: Tensor,
+#         key_caches: list[Tensor],
+#         value_caches: list[Tensor],
+#         slot_mapping: Tensor,
+#         attn_mask: Tensor,
+#         batch_valid_length: Tensor,
+#         q_seq_lens: Tensor,
+#         block_tables: Tensor,
+#         intermediate_tensors: Optional[IntermediateTensors] = None,
+#         inputs_embeds: Optional[Tensor] = None,
+#     ) -> Union[Tensor, IntermediateTensors]:
 
-        for i in range(self.start_layer, self.end_layer):
-            layer = self.layers[i]
-            hidden_states, residual = layer(positions, hidden_states,
-                                            key_caches[i - self.start_layer],
-                                            value_caches[i - self.start_layer],
-                                            slot_mapping, attn_mask,
-                                            batch_valid_length, q_seq_lens,
-                                            block_tables, residual)
-        if not get_pp_group().is_last_rank:
-            return IntermediateTensors({
-                "hidden_states": hidden_states,
-                "residual": residual
-            })
-        hidden_states, _ = self.norm(hidden_states, residual)
-        return hidden_states
+#         if get_pp_group().is_first_rank:
+#             if inputs_embeds is not None:
+#                 hidden_states = inputs_embeds
+#             else:
+#                 hidden_states = self.get_input_embeddings(input_ids)
+#             residual = None
+#         else:
+#             hidden_states = intermediate_tensors["hidden_states"]
+#             residual = intermediate_tensors["residual"]
 
-    def load_weights(self, weights: Iterable[tuple[str, Tensor]],
-                     params_dict: dict[str, Parameter]):
-        loaded_params: set[str] = set()
-        stacked_params_mapping = [
-            # (param_name, shard_name, shard_id) # noqa: ERA001
-            (".qkv_proj", ".q_proj", "q"),
-            (".qkv_proj", ".k_proj", "k"),
-            (".qkv_proj", ".v_proj", "v"),
-            (".gate_up_proj", ".gate_proj", 0),
-            (".gate_up_proj", ".up_proj", 1),
-        ]
+#         for i in range(self.start_layer, self.end_layer):
+#             layer = self.layers[i]
+#             hidden_states, residual = layer(positions, hidden_states,
+#                                             key_caches[i - self.start_layer],
+#                                             value_caches[i - self.start_layer],
+#                                             slot_mapping, attn_mask,
+#                                             batch_valid_length, q_seq_lens,
+#                                             block_tables, residual)
+#         if not get_pp_group().is_last_rank:
+#             return IntermediateTensors({
+#                 "hidden_states": hidden_states,
+#                 "residual": residual
+#             })
+#         hidden_states, _ = self.norm(hidden_states, residual)
+#         return hidden_states
 
-        for name, loaded_weight in weights:
-            if "rotary_emb.inv_freq" in name:
-                continue
-            if ("rotary_emb.cos_cached" in name
-                    or "rotary_emb.sin_cached" in name):
-                # Models trained using ColossalAI may include these tensors in
-                # the checkpoint. Skip them.
-                continue
-            if (self.quant_config is not None and
-                (scale_name := self.quant_config.get_cache_scale(name))):
-                # Loading kv cache quantization scales
-                param = params_dict[scale_name]
-                weight_loader = getattr(param, "weight_loader",
-                                        default_weight_loader)
-                loaded_weight = (loaded_weight if loaded_weight.dim() == 0 else
-                                 loaded_weight[0])
-                weight_loader(param, loaded_weight)
-                loaded_params.add(scale_name)
-                continue
-            for param_name, weight_name, shard_id in stacked_params_mapping:
-                if weight_name not in name:
-                    continue
-                name = name.replace(weight_name, param_name)
-                if name in params_dict:
-                    param = params_dict[name]
-                    weight_loader = param.weight_loader
-                    weight_loader(param, loaded_weight, shard_id)
-                    loaded_params.add(name)
-                    break
-            else:
-                if name in params_dict:
-                    param = params_dict[name]
-                    weight_loader = getattr(param, "weight_loader",
-                                            default_weight_loader)
-                    weight_loader(param, loaded_weight)
-                    loaded_params.add(name)
+#     def load_weights(self, weights: Iterable[tuple[str, Tensor]],
+#                      params_dict: dict[str, Parameter]):
+#         loaded_params: set[str] = set()
+#         stacked_params_mapping = [
+#             # (param_name, shard_name, shard_id) # noqa: ERA001
+#             (".qkv_proj", ".q_proj", "q"),
+#             (".qkv_proj", ".k_proj", "k"),
+#             (".qkv_proj", ".v_proj", "v"),
+#             # (".gate_up_proj", ".gate_proj", 0),
+#             # (".gate_up_proj", ".up_proj", 1),
+#         ]
 
-        return loaded_params
+#         for name, loaded_weight in weights:
+#             if "rotary_emb.inv_freq" in name:
+#                 continue
+#             if ("rotary_emb.cos_cached" in name
+#                     or "rotary_emb.sin_cached" in name):
+#                 # Models trained using ColossalAI may include these tensors in
+#                 # the checkpoint. Skip them.
+#                 continue
+#             if (self.quant_config is not None and
+#                 (scale_name := self.quant_config.get_cache_scale(name))):
+#                 # Loading kv cache quantization scales
+#                 param = params_dict[scale_name]
+#                 weight_loader = getattr(param, "weight_loader",
+#                                         default_weight_loader)
+#                 loaded_weight = (loaded_weight if loaded_weight.dim() == 0 else
+#                                  loaded_weight[0])
+#                 weight_loader(param, loaded_weight)
+#                 loaded_params.add(scale_name)
+#                 continue
+#             for param_name, weight_name, shard_id in stacked_params_mapping:
+#                 if weight_name not in name:
+#                     continue
+#                 name = name.replace(weight_name, param_name)
+#                 if name in params_dict:
+#                     param = params_dict[name]
+#                     weight_loader = param.weight_loader
+#                     weight_loader(param, loaded_weight, shard_id)
+#                     loaded_params.add(name)
+#                     break
+#             else:
+#                 if name in params_dict:
+#                     param = params_dict[name]
+#                     weight_loader = getattr(param, "weight_loader",
+#                                             default_weight_loader)
+#                     weight_loader(param, loaded_weight)
+#                     loaded_params.add(name)
+
+#         return loaded_params
 
 
 class Glm4ForCausalLM(NativeModel):
-    packed_modules_mapping = {
-        "qkv_proj": [
-            "q_proj",
-            "k_proj",
-            "v_proj",
-        ],
-        "gate_up_proj": [
-            "gate_proj",
-            "up_proj",
-        ],
-    }
+    # packed_modules_mapping = {
+    #     "qkv_proj": [
+    #         "q_proj",
+    #         "k_proj",
+    #         "v_proj",
+    #     ],
+    #     "gate_up_proj": [
+    #         "gate_proj",
+    #         "up_proj",
+    #     ],
+    # }
 
-    # LoRA specific attributes
-    supported_lora_modules = [
-        "qkv_proj",
-        "o_proj",
-        "gate_up_proj",
-        "down_proj",
-    ]
-    embedding_modules = {}
-    embedding_padding_modules = []
+    # # LoRA specific attributes
+    # supported_lora_modules = [
+    #     "qkv_proj",
+    #     "o_proj",
+    #     "gate_up_proj",
+    #     "down_proj",
+    # ]
+    # embedding_modules = {}
+    # embedding_padding_modules = []
 
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
         super().__init__(vllm_config=vllm_config, prefix=prefix)
@@ -488,4 +495,4 @@ class Glm4ForCausalLM(NativeModel):
 
     def load_weights(self, weights: Iterable[tuple[str, Tensor]]) -> set[str]:
         params_dict = self.get_params_dict()
-        self.model.load_weights(weights, params_dict)
+        return self.model.load_weights(weights, params_dict)

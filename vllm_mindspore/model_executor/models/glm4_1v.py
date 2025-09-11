@@ -1312,6 +1312,7 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
         # self.language_model = MindFormersForCausalLM(vllm_config=vllm_config,
         #         prefix=maybe_prefix(prefix, "language_model"))
         self.model = self.wrap_model.model
+        self.lm_head = self.wrap_model.lm_head
         self.common_preprocess(vllm_config, prefix)
 
         self.make_empty_intermediate_tensors = (
