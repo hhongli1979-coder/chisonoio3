@@ -184,14 +184,12 @@ class Glm4vVisionMLP(nn.Cell):
             output_sizes=[hidden_features] * 2,
             bias=bias,
             quant_config=quant_config,
-            prefix=f"{prefix}.gate_up_proj",
-            params_dtype=ms.bfloat16)
+            prefix=f"{prefix}.gate_up_proj")
         self.down_proj = RowParallelLinear(hidden_features,
                                            in_features,
                                            bias=bias,
                                            quant_config=quant_config,
-                                           prefix=f"{prefix}.down_proj",
-                                           params_dtype=ms.bfloat16)
+                                           prefix=f"{prefix}.down_proj")
         self.act_fn = SiluAndMul()
 
     def construct(self, x: Tensor):
@@ -237,16 +235,14 @@ class Glm4vVisionAttention(nn.Cell):
             bias=False,
             quant_config=quant_config,
             # Change qkv prefix to align with GLM-4.5V-FP8 quantization config
-            prefix=f"{prefix}.qkv_proj" if quant_config else f"{prefix}.qkv",
-            params_dtype=ms.bfloat16,
+            prefix=f"{prefix}.qkv_proj" if quant_config else f"{prefix}.qkv"
         )
         self.proj = RowParallelLinear(
             input_size=projection_size,
             output_size=embed_dim,
             quant_config=quant_config,
             prefix=f"{prefix}.proj",
-            bias=False,
-            params_dtype=ms.bfloat16,
+            bias=False
         )
         # self.rotary_embedding_op = ops.ApplyRotaryPosEmb(2)
 
