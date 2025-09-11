@@ -391,24 +391,21 @@ class Glm4vPatchMerger(nn.Cell):
                                          bias=bias,
                                          gather_output=True,
                                          quant_config=quant_config,
-                                         prefix=f"{prefix}.proj",
-                                         params_dtype=ms.bfloat16)
+                                         prefix=f"{prefix}.proj")
         self.post_projection_norm = mint.nn.LayerNorm(self.hidden_size)
         self.gate_up_proj = MergedColumnParallelLinear(
             input_size=self.hidden_size,
             output_sizes=[context_dim] * 2,
             bias=bias,
             quant_config=quant_config,
-            prefix=f"{prefix}.gate_up_proj",
-            params_dtype=ms.bfloat16
+            prefix=f"{prefix}.gate_up_proj"
         )
         self.down_proj = RowParallelLinear(
             context_dim,
             self.hidden_size,
             bias=bias,
             quant_config=quant_config,
-            prefix=f"{prefix}.down_proj",
-            params_dtype=ms.bfloat16
+            prefix=f"{prefix}.down_proj"
         )
         self.act_fn = SiluAndMul()
         # self.extra_activation_func = mint.nn.GELU()
@@ -564,7 +561,7 @@ class Glm4vVisionTransformer(nn.Cell):
             hidden_size=self.hidden_size,
         )
 
-        norm_layer = partial(RMSNorm, eps=norm_eps, params_dtype=ms.bfloat16)
+        norm_layer = partial(RMSNorm, eps=norm_eps)
         head_dim = self.hidden_size // self.num_heads
         # self.rotary_pos_emb = Glm4vVisionRotaryEmbedding(head_dim // 2)
         self.blocks = nn.CellList([
@@ -587,8 +584,7 @@ class Glm4vVisionTransformer(nn.Cell):
         self.embeddings = Glm4vVisionEmbeddings(vision_config)
 
         self.post_conv_layernorm = RMSNorm(vision_config.hidden_size,
-                                           eps=vision_config.rms_norm_eps,
-                                           params_dtype=ms.bfloat16)
+                                           eps=vision_config.rms_norm_eps)
         # self.downsample = mint.nn.Conv2d(
         #     in_channels=vision_config.hidden_size,
         #     out_channels=vision_config.out_hidden_size,
@@ -600,8 +596,7 @@ class Glm4vVisionTransformer(nn.Cell):
                                 has_bias=True,
                                 dtype=self.dtype)
         self.post_layernorm = RMSNorm(vision_config.hidden_size,
-                                      eps=vision_config.rms_norm_eps,
-                                      params_dtype=ms.bfloat16)
+                                      eps=vision_config.rms_norm_eps)
 
         # self.attn_backend: _Backend = get_vit_attn_backend(support_fa=True)
 
