@@ -168,7 +168,7 @@ class MultiModalLowerTriangularMask(LowerTriangularMask):
                 mm_position_ids_list = []
                 for i in range(len(seq_lens_np)):
                     mm_position_ids_list.append(
-                        np.arange(seq_lens_np[i] - query_lens_np,
+                        np.arange(seq_lens_np[i] - query_lens_np[i],
                                   seq_lens_np[i]))
                 mm_position_ids = np.concatenate(mm_position_ids_list)
                 mm_position_ids = Tensor(mm_position_ids,
