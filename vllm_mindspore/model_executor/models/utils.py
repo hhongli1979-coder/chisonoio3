@@ -25,6 +25,7 @@ from typing import Optional, Union
 import mindspore as ms
 from mindspore import Tensor, mint, ops
 from vllm import envs
+from vllm.config import CompilationLevel
 from vllm.sequence import IntermediateTensors
 
 from vllm_mindspore.multimodal.inputs import NestedTensors
@@ -288,6 +289,14 @@ def is_use_ringmla(vllm_config, mf_config=None):
     """
     Determine whether MLA model uses RingMLA
     """
+    enable_aclgraph = \
+        vllm_config.compilation_config.level == CompilationLevel.PIECEWISE
+
+    if enable_aclgraph:
+        # current mla use shape which is cpu kernels
+        # not support in aclgraph
+        return False
+
     try:
         import ms_custom_ops  # noqa: F401
     except ModuleNotFoundError:
