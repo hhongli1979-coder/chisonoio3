@@ -104,19 +104,9 @@ version = (Path("vllm_mindspore") / "version.txt").read_text()
 
 
 def _get_ascend_home_path():
-    return os.environ.get("ASCEND_HOME_PATH",
-                          "/usr/local/Ascend/ascend-toolkit/latest")
-
-
-def _get_ascend_env_path():
-    env_script_path = os.path.realpath(
-        os.path.join(_get_ascend_home_path(), "..", "set_env.sh"))
-    if not os.path.exists(env_script_path):
-        raise ValueError(
-            "The file '{}' is not found, please make sure environment "
-            "variable 'ASCEND_HOME_PATH' is set correctly.".format(
-                env_script_path))
-    return env_script_path
+    if "ASCEND_HOME_PATH" not in os.environ:
+        os.environ["ASCEND_HOME_PATH"] = "/usr/local/Ascend/ascend-toolkit/latest"
+    return os.environ.get("ASCEND_HOME_PATH")
 
 
 class CustomBuildExt(build_ext):
@@ -166,12 +156,10 @@ class CustomBuildExt(build_ext):
         os.makedirs(BUILD_OPS_DIR, exist_ok=True)
 
         ascend_home_path = _get_ascend_home_path()
-        env_script_path = _get_ascend_env_path()
         build_extension_dir = os.path.join(BUILD_OPS_DIR, "kernel_meta",
                                            ext_name)
         # Combine all cmake commands into one string
         cmake_cmd = (
-            f"source {env_script_path} && "
             f"cmake -S {OPS_DIR} -B {BUILD_OPS_DIR}"
             f"  -DCMAKE_BUILD_TYPE=Release"
             f"  -DCMAKE_INSTALL_PREFIX={os.path.join(BUILD_OPS_DIR, 'install')}"
