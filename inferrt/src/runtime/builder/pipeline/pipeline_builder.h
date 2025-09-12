@@ -23,7 +23,8 @@ namespace mrt {
 namespace runtime {
 class DA_API PipelineBuilder : public Builder {
  public:
-  PipelineBuilder() = default;
+  PipelineBuilder() = delete;
+  PipelineBuilder(const ir::GraphPtr &graph);
   ~PipelineBuilder() override = default;
 
   std::unique_ptr<Executor> BuildExecutor() override;
