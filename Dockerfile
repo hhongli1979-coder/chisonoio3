@@ -78,7 +78,7 @@ RUN set -ex && \
 WORKDIR /root
 
 RUN set -ex && \
-    wget https://mirrors.tuna.tsinghua.edu.cn/anaconda/miniconda/Miniconda3-py311_25.1.1-2-Linux-${ARCH}.sh && \
+    wget --timeout=30 --tries=3 https://mirrors.tuna.tsinghua.edu.cn/anaconda/miniconda/Miniconda3-py311_25.1.1-2-Linux-${ARCH}.sh && \
     bash /root/Miniconda3-py311_25.1.1-2-Linux-${ARCH}.sh -b && \
     rm /root/Miniconda3-py311_25.1.1-2-Linux-${ARCH}.sh
 
@@ -101,9 +101,9 @@ RUN set -ex && \
     echo "Driver_Install_Status=complete" >> /etc/ascend_install.info
 
 RUN set -ex && \
-    curl -s -k "https://ascend-repo.obs.cn-east-2.myhuaweicloud.com/CANN/CANN%208.1.RC1/Ascend-cann-toolkit_8.1.RC1_linux-${ARCH}.run" -o Ascend-cann-toolkit.run && \
-    curl -s -k "https://ascend-repo.obs.cn-east-2.myhuaweicloud.com/CANN/CANN%208.1.RC1/Ascend-cann-kernels-910b_8.1.RC1_linux-${ARCH}.run" -o Ascend-cann-kernels-910b.run && \
-    curl -s -k "https://ascend-repo.obs.cn-east-2.myhuaweicloud.com/CANN/CANN%208.1.RC1/Ascend-cann-nnrt_8.1.RC1_linux-${ARCH}.run" -o Ascend-cann-nnrt.run && \
+    wget --no-check-certificate --quiet --timeout=30 --tries=3 "https://ascend-repo.obs.cn-east-2.myhuaweicloud.com/CANN/CANN%208.1.RC1/Ascend-cann-toolkit_8.1.RC1_linux-${ARCH}.run" -O Ascend-cann-toolkit.run && \
+    wget --no-check-certificate --quiet --timeout=30 --tries=3 "https://ascend-repo.obs.cn-east-2.myhuaweicloud.com/CANN/CANN%208.1.RC1/Ascend-cann-kernels-910b_8.1.RC1_linux-${ARCH}.run" -O Ascend-cann-kernels-910b.run && \
+    wget --no-check-certificate --quiet --timeout=30 --tries=3 "https://ascend-repo.obs.cn-east-2.myhuaweicloud.com/CANN/CANN%208.1.RC1/Ascend-cann-nnrt_8.1.RC1_linux-${ARCH}.run" -O Ascend-cann-nnrt.run && \
     chmod a+x *.run && \
     bash /root/Ascend-cann-toolkit.run --install -q && \
     bash /root/Ascend-cann-kernels-910b.run --install -q && \

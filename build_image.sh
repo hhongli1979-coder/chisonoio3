@@ -28,7 +28,7 @@ main() {
     log "Starting Docker image build process"
     
     log "Step 1: Building base environment for $ARCH"
-    docker image inspect base_env >/dev/null 2>&1 || docker build --build-arg TARGETARCH=$ARCH -t base_env -f Dockerfile .
+    docker image inspect base_env >/dev/null 2>&1 || docker build --build-arg ARCH=$ARCH -t base_env -f Dockerfile .
     
     log "Step 2: Building final image with install script"
     
