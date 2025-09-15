@@ -27,15 +27,21 @@
 #include "ir/common/intrusive_ptr.h"
 
 namespace mrt {
+namespace device {
+class DeviceResManager;
+}
 class Allocator {
  public:
-  Allocator() = default;
-  Allocator(hardware::Device device) {}
+  Allocator() = delete;
+  Allocator(hardware::Device device);
 
   // TODO: use device context or device res manager api instead of malloc/free.
-  void *Allocate(size_t sizeBytes) const { return malloc(sizeBytes); }
+  void *Allocate(size_t sizeBytes) const;
 
-  void Free(void *ptr) const { free(ptr); }
+  void Free(void *ptr) const;
+
+ private:
+  device::DeviceResManager *deviceResManager_{nullptr};
 };
 
 namespace ir {

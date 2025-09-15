@@ -41,14 +41,14 @@ add_subdirectory(optimize)
 add_subdirectory(pybind)
 add_subdirectory(runtime)
 
-set(OBJECTS hardware_abstract_obj lexer_obj parser_obj ir_obj compiler_obj vm_obj runtime_obj ops_obj pass_obj mrt_ir_obj)
+set(OBJECTS hardware_abstract lexer_obj parser_obj ir_obj compiler_obj vm_obj runtime_obj ops_obj pass_obj mrt_ir_obj)
 
 if(ENABLE_ASCEND)
-  set(OBJECTS ${OBJECTS} hardware_ascend_obj)
+  set(OBJECTS ${OBJECTS} hardware_ascend)
 endif()
 
 if(ENABLE_CPU)
-  set(OBJECTS ${OBJECTS} hardware_cpu_obj)
+  set(OBJECTS ${OBJECTS} hardware_cpu)
 endif()
 
 # Create da execution file
