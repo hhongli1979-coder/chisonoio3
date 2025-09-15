@@ -28,53 +28,21 @@
 #include "ir/common/intrusive_ptr.h"
 
 namespace mrt {
+namespace device {
+class DeviceResManager;
+}
 class Allocator {
  public:
-  Allocator() {
-    LOG_OUT << "Default create AscendDeviceContext for allocator";
-
-    // Create device context and init
-    mrt::device::DeviceContextKey deviceContextKey{"Ascend", 0};
-    deviceContext_ = device::DeviceContextManager::GetInstance().GetOrCreateDeviceContext(deviceContextKey);
-    if (deviceContext_ == nullptr) {
-      LOG_ERROR << "Get device context failed.";
-    }
-    if (deviceContext_->deviceResManager_ == nullptr) {
-      LOG_ERROR << "Get device res manager failed.";
-    }
-    deviceContext_->Initialize();
-  }
-
-  Allocator(hardware::Device device) {
-    CHECK_IF_FAIL(device.type == hardware::DeviceType::NPU);
-
-    // Create ascend device context and init
-    mrt::device::DeviceContextKey deviceContextKey{"Ascend", 0};
-    deviceContext_ = device::DeviceContextManager::GetInstance().GetOrCreateDeviceContext(deviceContextKey);
-    if (deviceContext_ == nullptr) {
-      LOG_ERROR << "Get device context failed.";
-    }
-    if (deviceContext_->deviceResManager_ == nullptr) {
-      LOG_ERROR << "Get device res manager failed.";
-    }
-    deviceContext_->Initialize();
-  }
+  Allocator() = delete;
+  Allocator(hardware::Device device);
 
   // TODO: use device context or device res manager api instead of malloc/free.
-  void *Allocate(size_t sizeBytes) const {
-    CHECK_IF_NULL(deviceContext_);
-    return deviceContext_->deviceResManager_->AllocateMemory(sizeBytes);
-    // return malloc(sizeBytes);
-  }
+  void *Allocate(size_t sizeBytes) const;
 
-  void Free(void *ptr) const {
-    CHECK_IF_NULL(deviceContext_);
-    deviceContext_->deviceResManager_->FreeMemory(ptr);
-    // free(ptr);
-  }
+  void Free(void *ptr) const;
 
- protected:
-  device::DeviceContext *deviceContext_{nullptr};
+ private:
+  device::DeviceResManager *deviceResManager_{nullptr};
 };
 
 namespace ir {

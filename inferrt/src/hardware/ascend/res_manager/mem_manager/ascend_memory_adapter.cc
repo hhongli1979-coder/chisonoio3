@@ -101,7 +101,6 @@ bool AscendMemAdapter::Initialize() {
 
   // get user define max backend memory
   // auto userDefineMsSize = GetDeviceMemSizeFromContext();
-  // currently using userDefineMsSize = 0 for debug, may use GetDeviceMemSizeFromContext() in the future.
   size_t userDefineMsSize = 0;
   auto recommendMemSizeForOthers = LongToSize(DoubleToLong(deviceHbmFreeSize_ * kReservedMemoryRatio));
   size_t reservedMemSizeForOthers;

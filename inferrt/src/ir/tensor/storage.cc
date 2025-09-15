@@ -18,10 +18,20 @@
 #include <stdexcept>
 
 #include "ir/tensor/storage.h"
+#include "hardware/hardware_abstract/device_context_manager.h"
 
 namespace mrt {
-namespace ir {
+Allocator::Allocator(hardware::Device device) {
+  device::DeviceContextKey deviceContextKey = device::DeviceToDeviceContextKey(device);
+  auto deviceContext = device::DeviceContextManager::GetInstance().GetOrCreateDeviceContext(deviceContextKey);
+  deviceResManager_ = deviceContext->deviceResManager_.get();
+}
 
+void *Allocator::Allocate(size_t sizeBytes) const { return deviceResManager_->AllocateMemory(sizeBytes); }
+
+void Allocator::Free(void *ptr) const { deviceResManager_->FreeMemory(ptr); }
+
+namespace ir {
 Storage::Storage(size_t sizeBytes, hardware::Device device)
     : sizeBytes_(sizeBytes), alloc_(device), device_(device), ownsData_(true) {
   Resize(sizeBytes_);
