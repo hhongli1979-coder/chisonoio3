@@ -107,8 +107,10 @@ ir::TensorPtr FromTorchTensor(const at::Tensor &tensor, bool isFake = false) {
   ir::DataType type = FromTorchDType(tensor.scalar_type());
   std::vector<int64_t> shape(tensor.sizes().begin(), tensor.sizes().end());
   auto device = FromTorchDevice(tensor.device());
-  void *data = isFake ? nullptr : tensor.data_ptr();
-  return ir::MakeIntrusive<ir::Tensor>(data, shape, type, device);
+  if (isFake) {
+    return ir::MakeIntrusive<ir::Tensor>(shape, type, device);
+  }
+  return ir::MakeIntrusive<ir::Tensor>(tensor.data_ptr(), shape, type, device);
 }
 
 // Create a new torch Tensor by moving ownership of data from mrt Tensor

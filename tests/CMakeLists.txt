@@ -26,7 +26,7 @@ else()
 endif()
 
 
-if(ENABLE_CPU)
+if(ENABLE_CPU AND BUILD_TESTS)
   message(STATUS "Backend CPU enabled")
   include_directories(${PROJECT_SOURCE_DIR}/inferrt/src)
   add_executable(run_hardware_cpu_test ./hardware/hardware_cpu_test.cc)

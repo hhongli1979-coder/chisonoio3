@@ -57,9 +57,8 @@ bool PluginLoader::LoadDynamicLib(const std::string &pluginFile, std::map<std::s
                                   std::stringstream *errMsg) {
   CHECK_IF_NULL(allHandles);
   CHECK_IF_NULL(errMsg);
-  void *handle = nullptr;
   auto soName = GetDynamicLibName(pluginFile);
-  handle = dlopen(pluginFile.c_str(), RTLD_LAZY | RTLD_LOCAL);
+  void *handle = dlopen(pluginFile.c_str(), RTLD_LAZY | RTLD_LOCAL);
   if (handle == nullptr) {
     std::string errMsgStr = GetDlErrorMsg();
     LOG_OUT << "Load dynamic library: " << soName << " failed. " << errMsgStr;
@@ -78,29 +77,30 @@ void PluginLoader::CloseDynamicLib(const std::string &dlName, void *handle) {
 
 bool PluginLoader::GetPluginPath(std::string *filePath) {
   CHECK_IF_NULL(filePath);
-  std::string curSoPath;
   Dl_info dlInfo;
   if (dladdr(reinterpret_cast<void *>(PluginLoader::GetPluginPath), &dlInfo) == 0) {
-    LOG_OUT << "Get dladdr error";
+    LOG_ERROR << "Get file path by dladdr failed";
     return false;
   }
-  curSoPath = dlInfo.dli_fname;
+  std::string curSoPath = dlInfo.dli_fname;
   LOG_OUT << "Current so path : " << curSoPath;
 
-  auto pos = curSoPath.find_last_of("/");
-  if (curSoPath.empty() || pos == std::string::npos) {
-    LOG_OUT << "Current so path empty or the path [" << curSoPath << "] is invalid.";
+  auto lastSlashPos = curSoPath.find_last_of("/");
+  if (curSoPath.empty() || lastSlashPos == std::string::npos) {
+    LOG_ERROR << "Current so path empty or the path [" << curSoPath << "] is invalid.";
     return false;
   }
-  auto pluginSoPath = curSoPath.substr(0, pos);
+  // During project build, place the current shared library (libhardware_abstract.so) and various hardware plugins in
+  // the same directory.
+  auto pluginSoPath = curSoPath.substr(0, lastSlashPos);
   LOG_OUT << "Current plugin so dir path : " << pluginSoPath;
   if (pluginSoPath.size() >= PATH_MAX) {
-    LOG_OUT << "Current path [" << pluginSoPath << "] is invalid.";
+    LOG_ERROR << "Current path [" << pluginSoPath << "] is invalid.";
     return false;
   }
   char realPathMem[PATH_MAX] = {0};
   if (realpath(pluginSoPath.c_str(), realPathMem) == nullptr) {
-    LOG_OUT << "Plugin path is invalid: [" << pluginSoPath << "], skip!";
+    LOG_ERROR << "Plugin path is invalid: [" << pluginSoPath << "], skip!";
     return false;
   }
   *filePath = std::string(realPathMem);
@@ -252,8 +252,7 @@ void DeviceContextManager::LoadPlugin() {
   }
   loadInit_ = true;
   if (pluginPath_.empty() && !PluginLoader::GetPluginPath(&pluginPath_)) {
-    LOG_OUT << "Plugin path is invalid, skip!";
-    loadInit_ = true;
+    LOG_ERROR << "Plugin path is invalid, skip!";
     dlopenErrorMsg_ << "Plugin path is invalid, skip!" << std::endl;
     return;
   }
@@ -261,7 +260,6 @@ void DeviceContextManager::LoadPlugin() {
   DIR *dir = opendir(pluginPath_.c_str());
   if (dir == nullptr) {
     LOG_ERROR << "Open plugin dir failed, plugin path:" << pluginPath_;
-    loadInit_ = true;
     dlopenErrorMsg_ << "Open plugin dir failed, plugin path:" << pluginPath_ << std::endl;
     return;
   }
@@ -289,9 +287,9 @@ void DeviceContextManager::LoadPlugin() {
       const auto &fileName = *iter;
       auto ret = PluginLoader::LoadDynamicLib(fileName, &pluginMaps_, &dlopenErrorMsg_);
       if (ret) {
-        if (iter != fileNames.rend()) {
-          LOG_OUT << "Load " << pluginName << " plugin file " << fileName << " success.";
-        }
+        LOG_OUT << "Load " << pluginName << " plugin file " << fileName << " successfully.";
+      } else {
+        LOG_ERROR << "Load " << pluginName << " plugin file " << fileName << " failed.";
       }
     }
   }
@@ -299,9 +297,9 @@ void DeviceContextManager::LoadPlugin() {
 }
 
 void DeviceContextManager::UnloadPlugin() {
+  ClearDeviceContexts();
+
   deviceContextCreators_.clear();
-  deviceContexts_.clear();
-  backendToDeviceContext_.clear();
   multiStreamControllers_.clear();
 
   if (pluginMaps_.empty()) {

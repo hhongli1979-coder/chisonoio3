@@ -38,7 +38,7 @@ Storage::Storage(size_t sizeBytes, hardware::Device device)
 }
 
 Storage::Storage(void *data, size_t sizeBytes, hardware::Device device)
-    : data_(data), sizeBytes_(sizeBytes), alloc_(device), device_(device), ownsData_(data == nullptr) {}
+    : data_(data), sizeBytes_(sizeBytes), alloc_(device), device_(device), ownsData_(false) {}
 
 Storage::~Storage() {
   if (ownsData_ && data_ != nullptr) {
@@ -57,32 +57,40 @@ void Storage::Resize(size_t sizeBytes) {
 }
 
 void Storage::AllocateMemory() {
-  if (data_ != nullptr && ownsData_) {
+  if (!ownsData_) {
+    LOG_EXCEPTION << "Can not allocate memory for a storage which can not own data, this Storage may be used to "
+                     "reference memory passed in from external sources. The device type: "
+                  << GetDeviceNameByType(device_.type) << ", data: " << data_;
+  }
+
+  if (data_ != nullptr) {
     LOG_EXCEPTION << "Device memory has already been allocated, or a device memory leak has occurred, device type: "
                   << GetDeviceNameByType(device_.type) << ", data: " << data_;
   }
 
   data_ = alloc_.Allocate(sizeBytes_);
   CHECK_IF_NULL(data_);
-  ownsData_ = true;
 }
 
 void Storage::FreeMemory() {
   if (!ownsData_) {
-    LOG_EXCEPTION << "Can not free memory for a storage which doesn't own data, this Storage may be used to "
+    LOG_EXCEPTION << "Can not free memory for a storage which can not own data, this Storage may be used to "
                      "reference memory passed in from external sources.";
   }
 
   CHECK_IF_NULL(data_);
   alloc_.Free(data_);
   data_ = nullptr;
-  ownsData_ = false;
 }
 
 void *Storage::Release() {
+  if (!ownsData_) {
+    LOG_EXCEPTION
+      << "Can not release memory to other for a storage which can not own data, this Storage may be used to "
+         "reference memory passed in from external sources.";
+  }
   void *p = data_;
   data_ = nullptr;
-  ownsData_ = false;
   return p;
 }
 }  // namespace ir
