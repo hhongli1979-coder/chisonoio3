@@ -1323,7 +1323,7 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
         self.model = self.wrap_model.model
         self.model.embed_tokens.construct = ms.jit(
             function=self.model.embed_tokens, jit_level='O0')
-        dyn_input_ids = ms.Tensor([None], dtype=ms.int32)
+        dyn_input_ids = ms.Tensor(shape=[None], dtype=ms.int32)
         self.model.embed_tokens.set_inputs(dyn_input_ids)
         self.lm_head = self.wrap_model.lm_head
         self.common_preprocess(vllm_config, prefix)
