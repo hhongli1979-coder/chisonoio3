@@ -43,7 +43,7 @@ void CPUResManager::FreeMemory(void *ptr) const {
 
 void CPUResManager::FreePartMemorys(const std::vector<void *> &freeAddrs, const std::vector<void *> &keepAddrs,
                                     const std::vector<size_t> &keepAddrSizes) const {
-  LOG_OUT << "Unimplemented interface.";
+  LOG_OUT << "Unimplemented interface";
   return;
 }
 
