@@ -360,6 +360,8 @@ class MRotaryEmbedding(RotaryEmbedding):
             else:
                 cos = mint.cat((cos, cos), dim=-1)
                 sin = mint.cat((sin, sin), dim=-1)
+            cos = cos.unsqueeze(0)
+            sin = sin.unsqueeze(0)
             query_rot, key_rot = _apply_rotary_emb_custom_op(
                query_rot, key_rot, cos, sin, self.is_neox_style
             )
