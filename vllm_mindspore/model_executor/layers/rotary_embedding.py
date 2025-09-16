@@ -38,6 +38,11 @@ from vllm.config import get_current_vllm_config
 
 from vllm_mindspore.model_executor.utils import get_model_context
 
+try:
+    import ms_custom_ops
+    ms_custom_ops_avail = True
+except ImportError:
+    ms_custom_ops_avail = False
 
 def _apply_rotary_emb(
     x: Tensor,
@@ -66,6 +71,27 @@ def _apply_rotary_emb(
         return mint.cat((o1, o2), dim=-1)
     else:
         return mint.stack((o1, o2), dim=-1).flatten(-2)
+
+
+def _apply_rotary_emb_custom_op(
+    query: Tensor,
+    key: Tensor,
+    cos: Tensor,
+    sin: Tensor,
+    is_neox_style: bool,
+) -> Tensor:
+    if is_neox_style:
+        rope_mode = "half"
+    else:
+        rope_mode = "interleave"
+    cos = cos.unsqueeze(-2).to(query.dtype)
+    sin = sin.unsqueeze(-2).to(key.dtype)
+    query = query.unsqueeze(0)
+    key = key.unsqueeze(0)
+    query, key = ms_custom_ops.apply_rotary_pos_emb_ext(
+        query, key, cos, sin, "BSND", rope_mode
+    )
+    return query.squeeze(0), key.squeeze(0)
 
 
 class RotaryEmbedding(nn.Cell):
@@ -318,15 +344,29 @@ class MRotaryEmbedding(RotaryEmbedding):
         query = query.view(num_tokens, -1, self.head_size)
         query_rot = query[..., :self.rotary_dim]
         query_pass = query[..., self.rotary_dim:]
-        query_rot = _apply_rotary_emb(query_rot, cos, sin, self.is_neox_style)
-        query = mint.cat((query_rot, query_pass), dim=-1).view(query_shape)
 
         key_shape = key.shape
         key = key.view(num_tokens, -1, self.head_size)
         key_rot = key[..., :self.rotary_dim]
         key_pass = key[..., self.rotary_dim:]
-        key_rot = _apply_rotary_emb(key_rot, cos, sin, self.is_neox_style)
+
+        if not ms_custom_ops_avail:
+            query_rot = _apply_rotary_emb(query_rot, cos, sin, self.is_neox_style)
+            key_rot = _apply_rotary_emb(key_rot, cos, sin, self.is_neox_style)
+        else:
+            if self.is_neox_style:
+                cos = mint.repeat_interleave(cos, 2, dim=-1)
+                sin = mint.repeat_interleave(sin, 2, dim=-1)
+            else:
+                cos = mint.cat((cos, cos), dim=-1)
+                sin = mint.cat((sin, sin), dim=-1)
+            query_rot, key_rot = _apply_rotary_emb_custom_op(
+               query_rot, key_rot, cos, sin, self.is_neox_style
+            )
+
+        query = mint.cat((query_rot, query_pass), dim=-1).view(query_shape)
         key = mint.cat((key_rot, key_pass), dim=-1).view(key_shape)
+
         return query, key
 
     @staticmethod
