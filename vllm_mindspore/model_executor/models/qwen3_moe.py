@@ -29,7 +29,7 @@
 from collections.abc import Iterable
 from typing import Any, Optional, Union
 
-from mindspore import Parameter, Tensor, nn
+from mindspore import Parameter, Tensor, mint, nn
 from transformers import PretrainedConfig
 from vllm.config import CacheConfig, VllmConfig
 from vllm.distributed import get_pp_group, get_tensor_model_parallel_world_size
@@ -89,8 +89,8 @@ class Qwen3MoeMLP(nn.Cell):
                              "Only silu is supported for now.")
         self.act_fn = SiluAndMul()
 
-    def construct(self, x, dp_pad_index, dp_unpad_index,
-                  dp_unpad_index_total_with_offset):
+    def construct(self, x, dp_pad_index=None,dp_unpad_index=None,
+                  dp_pad_index_with_offset=None, dp_unpad_index_total_with_offset=None):
         gate_up, _ = self.gate_up_proj(x)
         x = self.act_fn(gate_up)
         x, _ = self.down_proj(x)
@@ -133,6 +133,22 @@ class Qwen3MoeSparseMoeBlock(nn.Cell):
             expert_start_index=self.experts.expert_start_index,
             expert_end_index=self.experts.expert_end_index,
         )
+        if config.shared_expert_intermediate_size > 0:
+            self.shared_expert = Qwen3MoeMLP(
+                hidden_size=config.hidden_size,
+                intermediate_size=config.shared_expert_intermediate_size,
+                hidden_act=config.hidden_act,
+                quant_config=quant_config,
+                reduce_results=self.experts.must_reduce_shared_expert_outputs(
+                ),
+                prefix=f"{prefix}.shared_expert",
+            )
+            self.shared_expert_gate = ReplicatedLinear(config.hidden_size,
+                                                       1,
+                                                       bias=False,
+                                                       prefix=f"{prefix}.shared_expert_gate")
+        else:
+            self.shared_expert = None
 
     def construct(self, hidden_states: Tensor, dp_pad_index, dp_unpad_index,
                   dp_pad_index_with_offset,
@@ -142,6 +158,11 @@ class Qwen3MoeSparseMoeBlock(nn.Cell):
         hidden_dim = hidden_states.shape[-1]
         hidden_states = hidden_states.view(-1, hidden_dim)
 
+        if self.shared_expert is not None:
+            shared_output = self.shared_expert(hidden_states)
+            logits, _ = self.shared_expert_gate(hidden_states)
+            shared_output = mint.sigmoid(logits) * shared_output
+
         router_logits, _ = self.gate(hidden_states)
         final_hidden_states = self.experts(
             hidden_states=hidden_states,
@@ -150,6 +171,10 @@ class Qwen3MoeSparseMoeBlock(nn.Cell):
             dp_unpad_index=dp_unpad_index,
             dp_pad_index_with_offset=dp_pad_index_with_offset,
             dp_unpad_index_total_with_offset=dp_unpad_index_total_with_offset)
+
+        if self.shared_expert is not None:
+            final_hidden_states = final_hidden_states + shared_output
+
         if self.tp_size > 1:
             final_hidden_states = \
                 self.experts.maybe_all_reduce_tensor_model_parallel(
@@ -162,26 +187,20 @@ class Qwen3MoeAttention(nn.Cell):
 
     def __init__(
         self,
-        hidden_size: int,
-        num_heads: int,
-        num_kv_heads: int,
-        rope_theta: float = 10000,
-        rope_scaling: Optional[dict[str, Any]] = None,
-        max_position_embeddings: int = 8192,
-        head_dim: Optional[int] = None,
-        rms_norm_eps: float = 1e-06,
-        qkv_bias: bool = False,
+        config: PretrainedConfig,
         cache_config: Optional[CacheConfig] = None,
         quant_config: Optional[QuantizationConfig] = None,
         prefix: str = "",
     ) -> None:
         super().__init__()
-        self.hidden_size = hidden_size
+        self.hidden_size = config.hidden_size
+        self.total_num_heads=config.num_attention_heads
+        self.total_num_kv_heads=config.num_key_value_heads
+
         tp_size = get_tensor_model_parallel_world_size()
-        self.total_num_heads = num_heads
         assert self.total_num_heads % tp_size == 0
         self.num_heads = self.total_num_heads // tp_size
-        self.total_num_kv_heads = num_kv_heads
+
         if self.total_num_kv_heads >= tp_size:
             # Number of KV heads is greater than TP size, so we partition
             # the KV heads across multiple tensor parallel GPUs.
@@ -190,24 +209,32 @@ class Qwen3MoeAttention(nn.Cell):
             # Number of KV heads is less than TP size, so we replicate
             # the KV heads across multiple tensor parallel GPUs.
             assert tp_size % self.total_num_kv_heads == 0
+
         self.num_kv_heads = max(1, self.total_num_kv_heads // tp_size)
-        self.head_dim = head_dim or (hidden_size // self.total_num_heads)
+        self.head_dim = getattr(config, 'head_dim', None) or \
+                        (self.hidden_size // self.total_num_heads)
         self.q_size = self.num_heads * self.head_dim
         self.kv_size = self.num_kv_heads * self.head_dim
-        self.scaling = self.head_dim**-0.5
-        self.rope_theta = rope_theta
-        self.max_position_embeddings = max_position_embeddings
 
-        self.qkv_proj = QKVParallelLinear(hidden_size,
+        self.scaling = self.head_dim ** -0.5
+        self.rope_theta = getattr(config, "rope_theta", 10000)
+        self.rope_scaling = getattr(config, "rope_scaling", None)
+        self.partial_rotary_factor = (
+            getattr(config, "partial_rotary_factor", 1.0))
+        self.max_position_embeddings = (
+            getattr(config, "max_position_embeddings", 8192))
+        self.qkv_bias=getattr(config, 'attention_bias', False)
+
+        self.qkv_proj = QKVParallelLinear(self.hidden_size,
                                           self.head_dim,
                                           self.total_num_heads,
                                           self.total_num_kv_heads,
-                                          bias=qkv_bias,
+                                          bias=self.qkv_bias,
                                           quant_config=quant_config,
                                           prefix=f"{prefix}.qkv_proj")
 
         self.o_proj = RowParallelLinear(self.total_num_heads * self.head_dim,
-                                        hidden_size,
+                                        self.hidden_size,
                                         bias=False,
                                         quant_config=quant_config,
                                         prefix=f"{prefix}.o_proj")
@@ -215,9 +242,10 @@ class Qwen3MoeAttention(nn.Cell):
         self.rotary_emb = get_rope(
             self.head_dim,
             rotary_dim=self.head_dim,
-            max_position=max_position_embeddings,
-            base=rope_theta,
-            rope_scaling=rope_scaling,
+            max_position=self.max_position_embeddings,
+            base=self.rope_theta,
+            rope_scaling=self.rope_scaling,
+            partial_rotary_factor=self.partial_rotary_factor,
         )
         self.attn = Attention(self.num_heads,
                               self.head_dim,
@@ -227,8 +255,8 @@ class Qwen3MoeAttention(nn.Cell):
                               quant_config=quant_config,
                               prefix=f"{prefix}.attn")
 
-        self.q_norm = RMSNorm(self.head_dim, eps=rms_norm_eps)
-        self.k_norm = RMSNorm(self.head_dim, eps=rms_norm_eps)
+        self.q_norm = RMSNorm(self.head_dim, eps=config.rms_norm_eps)
+        self.k_norm = RMSNorm(self.head_dim, eps=config.rms_norm_eps)
 
     def construct(
         self,
@@ -272,21 +300,8 @@ class Qwen3MoeDecoderLayer(nn.Cell):
         prefix: str = "",
     ) -> None:
         super().__init__()
-        self.hidden_size = config.hidden_size
-        rope_theta = getattr(config, "rope_theta", 10000)
-        rope_scaling = getattr(config, "rope_scaling", None)
-        max_position_embeddings = getattr(config, "max_position_embeddings",
-                                          8192)
         self.self_attn = Qwen3MoeAttention(
-            hidden_size=self.hidden_size,
-            num_heads=config.num_attention_heads,
-            num_kv_heads=config.num_key_value_heads,
-            rope_theta=rope_theta,
-            rope_scaling=rope_scaling,
-            max_position_embeddings=max_position_embeddings,
-            rms_norm_eps=config.rms_norm_eps,
-            qkv_bias=getattr(config, 'attention_bias', False),
-            head_dim=getattr(config, 'head_dim', None),
+            config=config,
             cache_config=cache_config,
             quant_config=quant_config,
             prefix=f"{prefix}.self_attn",
@@ -428,6 +443,7 @@ class Qwen3MoeModel(nn.Cell):
 
     def load_weights(self, weights: Iterable[tuple[str, Tensor]],
                      params_dict: dict[str, Parameter]):
+        # return
         stacked_params_mapping = [
             # the format is (param_name, shard_name, shard_id)
             ("qkv_proj", "q_proj", "q"),
@@ -436,7 +452,6 @@ class Qwen3MoeModel(nn.Cell):
             ("gate_up_proj", "gate_proj", 0),
             ("gate_up_proj", "up_proj", 1),
         ]
-
         # Params for weights, fp8 weight scales, fp8 activation scales
         # the format is (param_name, weight_name, expert_id, shard_id)
         expert_params_mapping = FusedMoE.make_expert_params_mapping(
@@ -447,6 +462,9 @@ class Qwen3MoeModel(nn.Cell):
 
         loaded_params: set[str] = set()
         for name, loaded_weight in weights:
+            # Skip layers on other devices.
+            if is_pp_missing_parameter(name, self):
+                continue
             for (param_name, weight_name, shard_id) in stacked_params_mapping:
                 # Skip non-stacked layers and experts (experts handled below).
                 if weight_name not in name:
@@ -480,12 +498,10 @@ class Qwen3MoeModel(nn.Cell):
                     if weight_name not in name:
                         continue
                     name = name.replace(weight_name, param_name)
-                    # Skip layers on other devices.
-                    if is_pp_missing_parameter(name, self):
-                        continue
+
                     # Skip loading extra bias for GPTQ models.
                     if ((name.endswith(".bias") or name.endswith("_bias"))
-                            and name not in params_dict):
+                            or name not in params_dict):
                         continue
                     param = params_dict[name]
                     weight_loader = param.weight_loader
@@ -496,8 +512,7 @@ class Qwen3MoeModel(nn.Cell):
                                   expert_id=expert_id)
                     break
                 else:
-                    # Skip layers on other devices.
-                    if is_pp_missing_parameter(name, self):
+                    if name not in params_dict:
                         continue
                     param = params_dict[name]
                     weight_loader = getattr(param, "weight_loader",

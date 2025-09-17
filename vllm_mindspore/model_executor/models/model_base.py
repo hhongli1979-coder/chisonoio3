@@ -609,7 +609,9 @@ class NativeModel(MsModelBase):
         model_inputs, is_prefill = self.prepare_inputs(input_ids, positions,
                                                        intermediate_tensors,
                                                        inputs_embeds)
-
+        if kwargs.get('cache_params', None) is not None:
+            # used for qwen3-next
+            model_inputs['cache_params'] = kwargs.get('cache_params')
         # for dummy_attention_metadata
         if is_prefill and not self.set_flags:
             self.set_flags = True

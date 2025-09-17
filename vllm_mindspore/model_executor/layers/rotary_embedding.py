@@ -77,6 +77,7 @@ class RotaryEmbedding(nn.Cell):
         base: float,
         is_neox_style: bool,
         dtype,
+        partial_rotary_factor: float = 1.0,
     ) -> None:
         super().__init__()
         self.head_size = head_size
@@ -152,6 +153,7 @@ class InferRotaryEmbedding(nn.Cell):
         base: float,
         is_neox_style: bool,
         dtype,
+        partial_rotary_factor: float = 1.0,
     ) -> None:
         if not is_neox_style:
             raise NotImplementedError("InferRotaryEmbedding only support"
@@ -164,6 +166,7 @@ class InferRotaryEmbedding(nn.Cell):
         self.base = base
         self.is_neox_style = is_neox_style
         self.dtype = dtype
+        self.partial_rotary_factor = partial_rotary_factor
         self.freqs_cos, self.freqs_sin = self._compute_cos_sin_cache()
 
     def _compute_inv_freq(self, base: Union[int, float]) -> Tensor:
@@ -199,11 +202,29 @@ class InferRotaryEmbedding(nn.Cell):
         query = query.contiguous()
         key = key.contiguous()
         if get_model_context("is_prefill"):
-            return self.rotary_embedding_op(query, key, self.freqs_cos,
-                                            self.freqs_sin, batch_valid_length)
+            freqs_cos, freqs_sin = self.freqs_cos, self.freqs_sin
+        else:
+            freqs_cos = mint.index_select(self.freqs_cos, 0, positions)
+            freqs_sin = mint.index_select(self.freqs_sin, 0, positions)
+        if self.partial_rotary_factor < 1.0:
+            bs, _ = query.shape
+            query = query.reshape((bs, -1, self.head_size))
+            key = key.reshape((bs, -1, self.head_size))
+            q_rot, q_pass = query[..., :self.rotary_dim], query[..., self.rotary_dim:]
+            k_rot, k_pass = key[..., :self.rotary_dim], key[..., self.rotary_dim:]
+            q_rot = q_rot.reshape((bs, -1))
+            k_rot = k_rot.reshape((bs, -1))
+            q_rot = q_rot.contiguous()
+            k_rot = k_rot.contiguous()
+            q_rot, k_rot = self.rotary_embedding_op(q_rot, k_rot, freqs_cos, freqs_sin, batch_valid_length)
+            q_rot = q_rot.reshape((bs, -1, self.rotary_dim))
+            k_rot = k_rot.reshape((bs, -1, self.rotary_dim))
+            query = mint.cat((q_rot, q_pass), -1)
+            key = mint.cat((k_rot, k_pass), -1)
+            query = query.reshape((bs, -1))
+            key = key.reshape((bs, -1))
+            return query, key
 
-        freqs_cos = mint.index_select(self.freqs_cos, 0, positions)
-        freqs_sin = mint.index_select(self.freqs_sin, 0, positions)
         return self.rotary_embedding_op(query, key, freqs_cos, freqs_sin,
                                         batch_valid_length)
 
@@ -757,6 +778,7 @@ def get_rope(
             base,
             is_neox_style,
             dtype,
+            partial_rotary_factor=partial_rotary_factor,
         )
     else:
         scaling_type = rope_scaling["rope_type"]
