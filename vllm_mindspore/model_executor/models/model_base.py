@@ -292,10 +292,11 @@ class MsModelBase:
             is_prefill = attn_metadata.max_context_lens == 0
             query_lens_np = attn_metadata.q_seq_lens_np
             seq_lens_np = attn_metadata.seq_lens_np
-        
+
         q_seq_lens = ms.Tensor(query_lens_np, dtype=ms.int32)
         position_ids = ms.Tensor(positions, dtype=ms.int32)
-        attention_mask = self.casual_mask.gen_attention_mask(is_prefill, positions, query_lens_np)
+        attention_mask = self.casual_mask.gen_attention_mask(
+            is_prefill, position_ids, query_lens_np, seq_lens_np)
 
         model_inputs = {}
         # Convert input_ids and block_tables into contiguous tensors.
@@ -330,7 +331,7 @@ class NativeModel(MsModelBase):
     def common_preprocess(self, vllm_config, prefix = ""):
         self.set_modules({"model": self.model, "lm_head": self.lm_head})
 
-        self.casual_mask = LowerTriangularMask(dtype=self.model_config.dtype, 
+        self.casual_mask = LowerTriangularMask(dtype=self.model_config.dtype,
                                                max_model_len=self.model_config.max_model_len)
         self.kv_caches = [AttentionWrapper() for i in range(self.config.num_hidden_layers)]
 
@@ -407,7 +408,7 @@ class NativeModel(MsModelBase):
             self.set_model_inputs(is_prefill)
         self.prev_prefill = is_prefill
 
-        # for dummy_attention_metadata 
+        # for dummy_attention_metadata
         if is_prefill and not self.set_flags:
             self.set_flags = True
 
