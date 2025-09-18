@@ -24,21 +24,30 @@ bool CollectiveManager::CreateCommunicationGroup(const std::string &groupName,
   return true;
 }
 
+bool CollectiveManager::IsGroupExist(const std::string &groupName) { return communicationGroups.find(groupName) != communicationGroups.end(); }
+
+
 uint32_t CollectiveManager::GetGroupRank(const std::string &groupName) {
+  if (communicationGroups.find(groupName) == communicationGroups.end()) {
+    LOG_ERROR  << "can not find group for given group name " << groupName;
+    return false;
+  }
   return communicationGroups[groupName]->group_rank();
 }
 
 uint32_t CollectiveManager::GetGroupSize(const std::string &groupName) {
+  if (communicationGroups.find(groupName) == communicationGroups.end()) {
+    LOG_ERROR  << "can not find group for given group name " << groupName;
+    return false;
+  }
   return communicationGroups[groupName]->group_size();
 }
 
-void CollectiveManager::SetGlobalRankId(uint32_t globalRankId) { globalRankId = globalRankId; }
+void CollectiveManager::SetGlobalRankId(uint32_t globalRankId) { this->globalRankId = globalRankId; }
 
-void CollectiveManager::SetGlobalRankSize(uint32_t globalRankSize) { globalRankSize = globalRankSize; }
+void CollectiveManager::SetGlobalRankSize(uint32_t globalRankSize) { this->globalRankSize = globalRankSize; }
 
-void CollectiveManager::SetLocalRankId(uint32_t localRankId) { localRankId = localRankId; }
-
-void CollectiveManager::SetLocalRankSize(uint32_t localRankSize) { localRankSize = localRankSize; }
+void CollectiveManager::SetLocalRankId(uint32_t localRankId) { this->localRankId = localRankId; }
 
 uint32_t CollectiveManager::global_rank_id() const { return globalRankId; }
 
