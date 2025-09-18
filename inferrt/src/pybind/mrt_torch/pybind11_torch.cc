@@ -104,11 +104,13 @@ at::Device ToTorchDevice(const hardware::Device device) {
 
 // Create a new mrt Tensor with a weak ref to torch Tensor data
 ir::TensorPtr FromTorchTensor(const at::Tensor &tensor, bool isFake = false) {
+  LOG_ERROR << "liuzihan debug from torch tensor "; 
   ir::DataType type = FromTorchDType(tensor.scalar_type());
   std::vector<int64_t> shape(tensor.sizes().begin(), tensor.sizes().end());
   auto device = FromTorchDevice(tensor.device());
   void *data = isFake ? nullptr : tensor.data_ptr();
   return ir::MakeIntrusive<ir::Tensor>(data, shape, type, device);
+  // return ir::MakeIntrusive<ir::Tensor>(nullptr, std::vector<int64_t>({2,3}), ir::DataType::Int32, hardware::Device(hardware::DeviceType::NPU, 1));
 }
 
 // Create a new torch Tensor by moving ownership of data from mrt Tensor

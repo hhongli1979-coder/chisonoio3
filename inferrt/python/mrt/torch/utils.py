@@ -2,21 +2,29 @@ import torch
 from typing import Any
 from mrt.ir import Value, Tensor, Tuple
 
-import mrt._mrt_torch as _mrt_torch
+import _mrt_torch as _mrt_torch
 
 
 def from_torch(obj: Any) -> Value:
+    # return Value()
     if isinstance(obj, Value):
+        print("from torch value")
         return obj
     if isinstance(obj, torch.SymInt):
+        print("from torch int")
         return Value(-1)
     if isinstance(obj, (list, tuple)):
+        print("from torch tuple")
         return Value(Tuple([from_torch(e) for e in obj]))
     if isinstance(obj, torch._subclasses.FakeTensor):
+        print("from torch fake tensor")
         return Value(_mrt_torch.from_torch(obj, is_fake=True))
     if isinstance(obj, torch.Tensor):
+        print("from torch tensor")
+        # return Value()
         return Value(_mrt_torch.from_torch(obj))
     if isinstance(obj, (int, float, bool, str)):
+        print("from torch scalar")
         return Value(obj)
     if obj is None:
         return Value()

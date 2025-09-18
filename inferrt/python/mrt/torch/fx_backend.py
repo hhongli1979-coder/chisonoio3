@@ -1,4 +1,8 @@
+import os
 import torch
+from torch._C._distributed_c10d import _resolve_process_group
+from torch import distributed as dist
+
 import operator
 from typing import List, Dict, Any
 from torch.fx.node import Node
@@ -7,6 +11,7 @@ from torch.fx.passes.fake_tensor_prop import FakeTensorProp
 
 from mrt.ir import GraphExecutor, Op
 from mrt.torch.utils import from_torch, to_torch, update_tensor_data
+from _mrt_collective import CollectiveManager
 
 
 _GLOBAL_GRAPH_ID = 0
@@ -34,6 +39,7 @@ _OP_MAP = {
     torch.rsqrt: Op.rsqrt,
     torch.relu: Op.relu,
     torch.sigmoid: Op.sigmoid,
+    torch.ops._c10d_functional.all_gather_into_tensor: Op.all_gather,
     # torch.nn.functional
     torch.nn.functional.relu: Op.relu,
     torch.nn.functional.sigmoid: Op.sigmoid,
@@ -64,6 +70,9 @@ _OP_MAP = {
     "view": Op.reshape,  # view is often used like reshape
 }
 
+_DIST_OP_LIST = [
+    Op.all_gather
+]
 
 def _get_op(target):
     if isinstance(target, str):
@@ -85,6 +94,67 @@ def _get_op(target):
     return None
 
 
+def _extract_global_comm_info():
+    rank = dist.get_rank() if dist.is_initialized() else 0
+    local_rank = int(os.getenv('LOCAL_RANK', "0"))
+    world_size = dist.get_world_size()
+
+    CollectiveManager.instance().set_global_rank_id(rank)
+    CollectiveManager.instance().set_local_rank_id(local_rank)
+    CollectiveManager.instance().set_global_rank_size(world_size)
+    return
+
+def check_allgather_info(ptd, rank_size, local_output, *args):
+    pg = _resolve_process_group(ptd)
+    rank = dist.get_rank() if dist.is_initialized() else 0
+    local_rank = int(os.getenv('LOCAL_RANK', "0"))
+    world_size = dist.get_world_size()
+
+    group_rank = dist.get_rank(pg)
+    rank_list = dist.get_process_group_ranks(pg)
+    group_size = dist.get_world_size(pg)
+    print(f"liuzihan debug here rank {rank} group rank {group_rank}-----")
+
+    hccl_comm_handle = pg._get_backend(torch.device('npu')).get_hccl_comm(rank)
+
+    CollectiveManager.instance().set_global_rank_id(rank)
+    CollectiveManager.instance().set_local_rank_id(local_rank)
+    CollectiveManager.instance().set_global_rank_size(world_size)
+    print(f"liuzihan debug here1111111 rank {rank} group rank {group_rank}-----")
+
+    CollectiveManager.instance().create_communication_group(f"{ptd}", rank_list, group_rank, hccl_comm_handle)
+    group_rank_id = CollectiveManager.instance().get_group_rank(f"{ptd}")
+    group_rank_size = CollectiveManager.instance().get_group_size(f"{ptd}")
+
+    assert CollectiveManager.instance().global_rank_id() == rank, f"got global_rank_id {CollectiveManager.instance().global_rank_id()}, but expected {rank}"
+    assert CollectiveManager.instance().local_rank_id() == int(local_rank), f"got local_rank_id {CollectiveManager.instance().local_rank_id()}, but expected {local_rank}"
+    assert CollectiveManager.instance().global_rank_size() == world_size, f"got global_rank_size {CollectiveManager.instance().global_rank_size()}, but expected {world_size}"
+    assert group_rank_id == group_rank
+    assert group_rank_size == group_size
+    print(f"liuzihan debug here22222222 rank {rank} group rank {group_rank}-----")
+
+    return args
+
+def _extract_and_setup_comm_groups(op, node_args):
+    local_output = node_args[0]
+    rank_size_arg = node_args[1]
+    ptd_arg = node_args[2]
+
+    if CollectiveManager.instance().is_group_exist(f"{ptd_arg}"):
+        return
+
+    print("liuzihan debug before-----")
+
+    # check_allgather_info(ptd_arg, rank_size_arg, local_output)
+    # rank = dist.get_rank() if dist.is_initialized() else 0
+    # pg = _resolve_process_group(ptd_arg)
+    # group_rank = dist.get_rank(pg)
+    # rank_list = dist.get_process_group_ranks(pg)
+    # print(f"extract comm groups {rank}: ptd {ptd_arg}, group rank {group_rank}, rank list {rank_list}")
+    # hccl_comm_handle = pg._get_backend(torch.device('npu')).get_hccl_comm(rank)
+    # CollectiveManager.instance().create_communication_group(f"{ptd_arg}", rank_list, group_rank, hccl_comm_handle)
+
+
 def _map_args(args, env, executor: GraphExecutor) -> List[Node]:
     def _map_arg(arg: Any) -> Node:
         if isinstance(arg, Node):
@@ -104,13 +174,21 @@ def backend(gm: GraphModule, example_inputs: List[torch.Tensor]):
     A torch.fx backend that converts a GraphModule to a da.runtime.GraphExecutor,
     and returns a callable that executes the compiled graph.
     """
+
     FakeTensorProp(gm).propagate(*example_inputs)
     gm.print_readable()
 
     executor = GraphExecutor(f"fx_graph_{_next_unique_graph_id()}")
     env: Dict[Node, Any] = {}
-
+    # print(f"liuzihan debug example inputs are {example_inputs}")
     input_iterator = iter(example_inputs)
+
+    _extract_global_comm_info()
+    for node in gm.graph.nodes:
+        if node.op in ("call_function", "call_method"):
+            op = _get_op(node.target)
+            if op in _DIST_OP_LIST:
+                _extract_and_setup_comm_groups(op, node.args)
 
     for node in gm.graph.nodes:
         if node.op == "placeholder":
