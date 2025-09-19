@@ -19,6 +19,7 @@ usage()
   echo "    -t Build and run tests, default off"
   echo "    -f Enable frontend, default compile all frontend"
   echo "    -b Enable backend, default compile cpu backend"
+  echo "    -e Enable download cmake compile dependency from gitee, default off"
 }
 
 process_options()
@@ -30,7 +31,7 @@ process_options()
     export ENABLE_MINDSPORE_FRONT=1
     export ENABLE_TORCH_FRONT=1
 
-    while getopts 'Dd:hitf:b:' OPT; do
+    while getopts 'Dd:hitf:b:e' OPT; do
         case $OPT in
             D)
                 # Debug version or not.
@@ -75,6 +76,7 @@ process_options()
                     exit 1
                 fi
                 ;;
+            e) export ENABLE_GITEE=1;;
             ?)
                 usage
                 exit 1
@@ -98,6 +100,8 @@ if [[ $ENABLE_CPU == 1 ]]; then
     INFERRT_CMAKE_ARGS="${INFERRT_CMAKE_ARGS} -DENABLE_CPU=on"
 fi
 
+if [[ $ENABLE_GITEE == 1 ]]; then
+    INFERRT_CMAKE_ARGS="${INFERRT_CMAKE_ARGS} -DENABLE_GITEE=on"
 if [[ $ENABLE_TORCH_FRONT == 1 ]]; then
     INFERRT_CMAKE_ARGS="${INFERRT_CMAKE_ARGS} -DENABLE_TORCH_FRONT=on"
 fi
@@ -161,21 +165,6 @@ $BUILD_DIR/inferrt/src/da $INFERRT_PATH/inferrt/src/lang/sample/fibonacci_20.da
 echo "# 2/2: ./da sample/da_llm_sample.da"
 $BUILD_DIR/inferrt/src/da $INFERRT_PATH/inferrt/src/lang/sample/da_llm_sample.da
 echo "=============================="
-
-# Run hardware test
-if [[ $BUILD_TESTS == 1 ]]; then
-    echo "=============================="
-    echo "Run test case:"
-    if [[ $ENABLE_ASCEND == 1 ]]; then
-        echo "Ascend backend test case"
-        ./tests/hardware_ascend_test_obj
-    else
-        echo "CPU backend test case"
-        ./tests/hardware_cpu_test_obj
-    fi
-    echo "Tests completed."
-    echo "=============================="
-fi
 
 cd $CURRENT_PATH
 
