@@ -45,29 +45,25 @@ from vllm.model_executor.models.interfaces import HasInnerState
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.sequence import IntermediateTensors
 
-from vllm_mindspore.attention import Attention
-from vllm_mindspore.model_executor.layers.activation import SiluAndMul
-from vllm_mindspore.model_executor.layers.fused_moe import FusedMoE
 from vllm_mindspore.model_executor.layers.layernorm import RMSNorm
 from vllm_mindspore.model_executor.layers.linear import (
     ColumnParallelLinear, RowParallelLinear, QKVParallelLinear)
 from vllm_mindspore.model_executor.layers.logits_processor import (
     LogitsProcessor)
-from vllm_mindspore.model_executor.layers.rotary_embedding import get_rope
 from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import (
     ParallelLMHead, VocabParallelEmbedding)
-from vllm_mindspore.model_executor.model_loader.weight_utils import (
-    default_weight_loader)
 from vllm_mindspore.model_executor.models.interfaces import SupportesMoeDpTp
 from vllm_mindspore.model_executor.models.model_base import NativeModel
 from vllm_mindspore.model_executor.models.mf_models.qwen3_next_cache import \
     Qwen3NextCacheManager, Qwen3NextCacheParams
 from vllm_mindspore.model_executor.models.utils import (
-    extract_layer_index, is_pp_missing_parameter,
-    make_empty_intermediate_tensors_factory, make_layers, maybe_prefix)
+    extract_layer_index,  make_empty_intermediate_tensors_factory,
+    make_layers, maybe_prefix)
 from vllm_mindspore.model_executor.models.qwen3_moe import Qwen3MoeAttention, \
     Qwen3MoeSparseMoeBlock, Qwen3MoeMLP, Qwen3MoeModel
 from vllm_mindspore.model_executor.utils import get_model_context
+
+from vllm_mindspore.model_executor.models.triton_kernels import fused_gdn_gating
 
 logger = init_logger(__name__)
 
@@ -695,7 +691,8 @@ class GDNAttention(nn.Cell):
 
         beta = mint.sigmoid(b)
         # If the model is loaded in fp16, without the .float() here, A might be -inf
-        g = -self.A_log.float().exp() * mint.nn.functional.softplus(a + self.dt_bias)
+        # g = -self.A_log.float().exp() * mint.nn.functional.softplus(a + self.dt_bias)
+        g = fused_gdn_gating(self.A_log * 1.0, a, self.dt_bias * 1.0)
         if self.num_v_heads // self.num_k_heads > 1:
             query = query.repeat_interleave(self.num_v_heads // self.num_k_heads, dim=2)
             key = key.repeat_interleave(self.num_v_heads // self.num_k_heads, dim=2)
