@@ -148,6 +148,7 @@ class Value : public RefCounted {
   /** @name Type checkers */
   ///@{
   bool IsTensor() const { return tag_ == Tag::Tensor; }
+  bool IsFloat() const {return tag_ == Tag::Float;}
   bool IsDouble() const { return tag_ == Tag::Double; }
   bool IsInt() const { return tag_ == Tag::Int; }
   bool IsBool() const { return tag_ == Tag::Bool; }
@@ -162,6 +163,8 @@ class Value : public RefCounted {
    */
   ///@{
   const TensorPtr &ToTensor() const;
+  TensorPtr &ToTensor();
+  float ToFloat() const;
   double ToDouble() const;
   int64_t ToInt() const;
   bool ToBool() const;
@@ -181,11 +184,12 @@ class Value : public RefCounted {
   /**
    * @brief Enumeration of the possible types a Value can hold.
    */
-  enum class Tag { None, Tensor, Double, Int, Bool, String, Tuple };
+  enum class Tag { None, Tensor, Float, Double, Int, Bool, String, Tuple };
 
   const Tag tag_;  ///< The tag indicating the type of the value.
   union {
     TensorPtr tensor_;
+    float float_;
     double double_;
     int64_t int_;
     bool bool_;

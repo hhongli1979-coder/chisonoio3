@@ -74,7 +74,7 @@ PYBIND11_MODULE(_mrt_ir, m) {
     .def("is_bool", &ir::Value::IsBool)
     .def("is_string", &ir::Value::IsString)
     .def("is_none", &ir::Value::IsNone)
-    .def("to_tensor", &ir::Value::ToTensor)
+    .def("to_tensor", static_cast<const ir::TensorPtr &(ir::Value::*)() const>(&ir::Value::ToTensor))
     .def("to_tuple", &ir::Value::ToTuple)
     .def("to_double", &ir::Value::ToDouble)
     .def("to_int", &ir::Value::ToInt)

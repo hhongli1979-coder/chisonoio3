@@ -35,3 +35,6 @@ Makefile
 # Python files
 *__pycache__*
 .pytest_cache
+
+# Third party libs
+.mrtlibs/

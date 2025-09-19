@@ -49,6 +49,9 @@ Value::Value(Value &&other) noexcept : tag_(other.tag_) {
     case Tag::Tensor:
       new (&tensor_) TensorPtr(std::move(other.tensor_));
       break;
+    case Tag::Float:
+      float_ = other.float_;
+      break;
     case Tag::Double:
       double_ = other.double_;
       break;
@@ -85,6 +88,14 @@ Value &Value::operator=(Value &&other) noexcept {
 const TensorPtr &Value::ToTensor() const {
   CHECK_TAG(Tag::Tensor);
   return tensor_;
+}
+TensorPtr &Value::ToTensor() {
+  CHECK_TAG(Tag::Tensor);
+  return tensor_;
+}
+float Value::ToFloat() const {
+  CHECK_TAG(Tag::Float);
+  return float_;
 }
 double Value::ToDouble() const {
   CHECK_TAG(Tag::Double);
@@ -153,6 +164,9 @@ std::ostream &operator<<(std::ostream &os, const Value &value) {
       break;
     case Value::Tag::Tensor:
       os << value.ToTensor();
+      break;
+    case Value::Tag::Float:
+      os << value.ToFloat();
       break;
     case Value::Tag::Double:
       os << value.ToDouble();

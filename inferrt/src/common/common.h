@@ -26,6 +26,7 @@
 #include <limits>
 
 #include "common/logger.h"
+#include "include/securec.h"
 
 #define ENDL '\n'
 
