@@ -43,22 +43,7 @@ class DeviceContext;
 class DA_API Builder {
  public:
   Builder() = delete;
-  Builder(const ir::GraphPtr &graph) : graph_(graph) {
-    // Create device context and init
-    mrt::device::DeviceContextKey deviceContextKey{"Ascend", 0};
-    deviceContext_ = device::DeviceContextManager::GetInstance().GetOrCreateDeviceContext(deviceContextKey);
-    if (deviceContext_ == nullptr) {
-      LOG_ERROR << "Get device context failed.";
-    }
-    if (deviceContext_->deviceResManager_ == nullptr) {
-      LOG_ERROR << "Get device res manager failed.";
-    }
-    deviceContext_->Initialize();
-
-    // Using the default stream which has been created during the initialization of AscendDeviceContext.
-    stream_ = deviceContext_->deviceResManager_->GetStream(kDefaultStreamIndex);
-    CHECK_IF_NULL(stream_);
-  }
+  Builder(const ir::GraphPtr &graph) : graph_(graph) {}
   virtual ~Builder() = default;
 
   /**
