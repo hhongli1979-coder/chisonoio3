@@ -298,29 +298,6 @@ class Glm4Model(LlamaModel):
                     weight_loader(param, loaded_weight)
                     loaded_params.add(name)
 
-        def adjust_weight(params_dict):
-            if not is_310p():
-                return
-
-            target_keywords = [
-                "qkv_proj.weight",
-                "o_proj.weight",
-                "gate_up_proj.weight",
-                "down_proj.weight",
-                "lm_head.weight",
-            ]
-
-            for name, param in params_dict.items():
-                if any(name.endswith(keyword) for keyword in target_keywords):
-                    cast_weight = ops.auto_generate.format_cast(param, FORMAT_TYPE['nz'])
-                    ms.runtime.synchronize()
-                    param.set_data(cast_weight)
-
-        if is_310p():
-            ms.runtime.synchronize()
-            adjust_weight(params_dict)
-            ms.runtime.synchronize()
-
         network_not_load = set(params_dict.keys()) - loaded_params
         print(f"These parameters are not loaded in the network: {network_not_load}")
         return loaded_params

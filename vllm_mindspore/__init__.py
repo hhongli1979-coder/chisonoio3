@@ -17,11 +17,13 @@
 
 # isort:skip_file
 
+import os
 import sys
 import warnings
 import msadapter  # noqa: F401
 from vllm_mindspore.ray_patch import patch_ray
 
+ms_backend = os.environ.get("VLLM_MS_MODEL_BACKEND")
 patch_ray()
 
 if "vllm" in sys.modules:
@@ -106,14 +108,14 @@ from vllm_mindspore.utils import (
 from vllm_mindspore.config import CacheDType, _CacheConfig, \
     get_current_and_parent_class_attr_docs
 
-# vllm.config.CacheConfig = _CacheConfig
-# vllm.config.CacheDType = CacheDType
-# vllm.config.get_attr_docs = get_current_and_parent_class_attr_docs
+vllm.config.CacheConfig = _CacheConfig
+vllm.config.CacheDType = CacheDType
+vllm.config.get_attr_docs = get_current_and_parent_class_attr_docs
 import vllm.engine.arg_utils
 
-# vllm.engine.arg_utils.CacheDType = CacheDType
-# vllm.engine.arg_utils.CacheConfig = _CacheConfig
-# vllm.engine.arg_utils.get_attr_docs = get_current_and_parent_class_attr_docs
+vllm.engine.arg_utils.CacheDType = CacheDType
+vllm.engine.arg_utils.CacheConfig = _CacheConfig
+vllm.engine.arg_utils.get_attr_docs = get_current_and_parent_class_attr_docs
 
 vllm.utils.make_tensor_with_pad = make_tensor_with_pad
 vllm.utils.async_tensor_h2d = async_tensor_h2d
@@ -281,6 +283,7 @@ from .config import (
     _verify_quantization,
     _verify_args,
     vllm_config_post_init,
+    vllm_config_get_quantization_config,
     model_post_init,
     _get_and_verify_dtype,
     stateless_init_dp_group,
@@ -289,6 +292,9 @@ from .config import (
 
 vllm.config.ModelConfig._verify_quantization = _verify_quantization
 vllm.config.VllmConfig.__post_init__ = vllm_config_post_init
+if ms_backend == "MindFormers":
+    vllm.config.VllmConfig._get_quantization_config = staticmethod(
+        vllm_config_get_quantization_config)
 vllm.config.SchedulerConfig._verify_args = _verify_args
 vllm.config.CompilationConfig.model_post_init = model_post_init
 vllm.config._get_and_verify_dtype = _get_and_verify_dtype
@@ -579,10 +585,6 @@ from vllm_mindspore.model_executor.layers.quantization import (
 
 vllm.model_executor.layers.quantization.QuantizationMethods = (
     QuantizationMethods)
-
-from vllm_mindspore.engine.arg_utils import get_kwargs
-
-vllm.engine.arg_utils.get_kwargs = get_kwargs
 
 from vllm_mindspore.model_executor.model_loader.default_loader import (
     _prepare_weights)
