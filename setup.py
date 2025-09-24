@@ -81,6 +81,7 @@ def get_requirements() -> list[str]:
         return resolved_requirements
 
     requirements = _read_requirements("requirements.txt")
+    logger.warning("======requirements: %s", requirements)
     return requirements
 
 
