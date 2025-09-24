@@ -531,7 +531,7 @@ class Qwen2ForCausalLM(NativeModel, SupportsLoRA):
 
     def load_weights(self, weights: Iterable[tuple[str, Tensor]]) -> set[str]:
         params_dict = self.get_params_dict()
-        if self.vllm_config.model_config.quantization == "sparsequant":
+        if self.model_config.quantization == "sparsequant":
             self.model.load_split_weights(weights, params_dict)
         else:
             self.model.load_weights(weights, params_dict)

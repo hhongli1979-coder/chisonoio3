@@ -38,7 +38,6 @@ from vllm.model_executor.model_loader.weight_utils import (DisabledTqdm,
 from vllm_mindspore.model_executor.layers.quantization.base_config import (
     QuantizationConfig)
 from vllm_mindspore.platforms.ascend import ModelConfig
-from vllm_mindspore.utils import atlas_inference
 from vllm.model_executor.model_loader.weight_utils import (_BAR_FORMAT,
                                                            enable_tqdm)
 
