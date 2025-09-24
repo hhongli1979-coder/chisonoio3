@@ -88,7 +88,7 @@ def process_requests(engine: LLMEngine,
                     request_output.outputs[0].text
 
 
-def initialize_engine() -> LLMEngine:
+def initialize_engine_pynative_mode() -> LLMEngine:
     """Initialize the LLMEngine."""
     # max_loras: controls the number of LoRAs that can be used in the same
     #   batch. Larger numbers will cause higher memory usage, as each LoRA
@@ -97,8 +97,10 @@ def initialize_engine() -> LLMEngine:
     #   numbers will cause higher memory usage. If you know that all LoRAs will
     #   use the same rank, it is recommended to set this as low as possible.
     # max_cpu_loras: controls the size of the CPU LoRA cache.
+    # enforce_eager: use pynative mode(True) or graph mode(False)
     engine_args = EngineArgs(
         model="/home/workspace/mindspore_dataset/weight/Qwen2.5-7B-Instruct",
+        enforce_eager=True,
         enable_lora=True,
         max_loras=1,
         max_lora_rank=64,
@@ -108,11 +110,37 @@ def initialize_engine() -> LLMEngine:
         max_num_batched_tokens=400)
     return LLMEngine.from_engine_args(engine_args)
 
+def initialize_engine_graph_mode() -> LLMEngine:
+    """Initialize the LLMEngine."""
+    # max_loras: controls the number of LoRAs that can be used in the same
+    #   batch. Larger numbers will cause higher memory usage, as each LoRA
+    #   slot requires its own preallocated tensor.
+    # max_lora_rank: controls the maximum supported rank of all LoRAs. Larger
+    #   numbers will cause higher memory usage. If you know that all LoRAs will
+    #   use the same rank, it is recommended to set this as low as possible.
+    # max_cpu_loras: controls the size of the CPU LoRA cache.
+    # enforce_eager: use pynative mode(True) or graph mode(False)
+    engine_args = EngineArgs(
+        model="/home/workspace/mindspore_dataset/weight/Qwen2.5-7B-Instruct",
+        enforce_eager=False,
+        enable_lora=True,
+        max_loras=1,
+        max_lora_rank=64,
+        max_cpu_loras=2,
+        max_num_seqs=256,
+        max_model_len=256,
+        max_num_batched_tokens=400)
+    return LLMEngine.from_engine_args(engine_args)
 
 def test_multilora_inference():
     """test function that sets up and runs the prompt processing."""
-    engine = initialize_engine()
+    engine_pynative_mode = initialize_engine_pynative_mode()
+    engine_graph_mode = initialize_engine_graph_mode()
     lora_path = "/home/workspace/mindspore_dataset/weight/Qwen2.5-7B-Lora-Law"
     test_prompts = create_test_prompts(lora_path)
-    process_requests(engine, test_prompts)
+    # test mutilora in pynative mode
+    process_requests(engine_pynative_mode, test_prompts)
+    env_manager.unset_all()
+    # test mutilora in graph mode
+    process_requests(engine_graph_mode, test_prompts)
     env_manager.unset_all()
