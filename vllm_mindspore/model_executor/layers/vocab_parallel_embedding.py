@@ -78,6 +78,34 @@ class UnquantizedEmbeddingMethod(QuantizeMethodBase):
         return mint.index_select(layer.weight, 0, input_)
 
 
+# def get_masked_input_and_mask(
+#     input_: Tensor,
+#     org_vocab_start_index: int,
+#     org_vocab_end_index: int,
+#     num_org_vocab_padding: int,
+#     added_vocab_start_index: int,
+#     added_vocab_end_index: int,
+# ) -> tuple[Tensor, Tensor]:
+    # displaced_x = mint.sub(input_, org_vocab_start_index)
+    # down_truncated_x = mint.nn.functional.relu(displaced_x)
+    # truncated_x = mint.minimum(
+    #     down_truncated_x, (org_vocab_end_index - org_vocab_start_index - 1))
+    # org_vocab_mask = mint.eq(displaced_x, truncated_x)
+
+    # displaced_x = mint.sub(input_, added_vocab_start_index)
+    # down_truncated_x = mint.nn.functional.relu(displaced_x)
+    # truncated_x = mint.minimum(
+    #     down_truncated_x,
+    #     (added_vocab_end_index - added_vocab_start_index - 1))
+    # added_vocab_mask = mint.eq(displaced_x, truncated_x)
+    # added_offset = added_vocab_start_index - (
+    #     org_vocab_end_index - org_vocab_start_index) - num_org_vocab_padding
+    # valid_offset = (org_vocab_start_index *
+    #                 org_vocab_mask) + (added_offset * added_vocab_mask)
+    # vocab_mask = mint.logical_or(org_vocab_mask, added_vocab_mask)
+    # input_ = vocab_mask * (input_ - valid_offset)
+    # return input_, vocab_mask.expand_dims(-1)
+
 def get_masked_input_and_mask(
     input_: Tensor,
     org_vocab_start_index: int,
@@ -86,25 +114,17 @@ def get_masked_input_and_mask(
     added_vocab_start_index: int,
     added_vocab_end_index: int,
 ) -> tuple[Tensor, Tensor]:
-    displaced_x = mint.sub(input_, org_vocab_start_index)
-    down_truncated_x = mint.nn.functional.relu(displaced_x)
-    truncated_x = mint.minimum(
-        down_truncated_x, (org_vocab_end_index - org_vocab_start_index - 1))
-    org_vocab_mask = mint.eq(displaced_x, truncated_x)
-
-    displaced_x = mint.sub(input_, added_vocab_start_index)
-    down_truncated_x = mint.nn.functional.relu(displaced_x)
-    truncated_x = mint.minimum(
-        down_truncated_x,
-        (added_vocab_end_index - added_vocab_start_index - 1))
-    added_vocab_mask = mint.eq(displaced_x, truncated_x)
+    org_vocab_mask = (input_ >= org_vocab_start_index) & (
+        input_ < org_vocab_end_index)
+    added_vocab_mask = (input_ >= added_vocab_start_index) & (
+        input_ < added_vocab_end_index)
     added_offset = added_vocab_start_index - (
         org_vocab_end_index - org_vocab_start_index) - num_org_vocab_padding
     valid_offset = (org_vocab_start_index *
                     org_vocab_mask) + (added_offset * added_vocab_mask)
-    vocab_mask = mint.logical_or(org_vocab_mask, added_vocab_mask)
+    vocab_mask = org_vocab_mask | added_vocab_mask
     input_ = vocab_mask * (input_ - valid_offset)
-    return input_, vocab_mask.expand_dims(-1)
+    return input_, ~vocab_mask
 
 
 def pad_vocab_size(vocab_size: int,
