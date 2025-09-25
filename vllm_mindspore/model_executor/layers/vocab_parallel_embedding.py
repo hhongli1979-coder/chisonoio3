@@ -124,7 +124,7 @@ def get_masked_input_and_mask(
                     org_vocab_mask) + (added_offset * added_vocab_mask)
     vocab_mask = org_vocab_mask | added_vocab_mask
     input_ = vocab_mask * (input_ - valid_offset)
-    return input_, ~vocab_mask
+    return input_, vocab_mask.expand_dims(-1)
 
 
 def pad_vocab_size(vocab_size: int,
