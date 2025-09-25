@@ -396,7 +396,7 @@ class MRotaryEmbedding(RotaryEmbedding):
             )
 
     @classmethod
-    def _glm4v_get_input_positions_tensor(
+    def _glm4v_get_input_positions_tensor_bak(
         cls,
         input_tokens: list[int],
         hf_config: PretrainedConfig,
@@ -503,6 +503,129 @@ class MRotaryEmbedding(RotaryEmbedding):
         mrope_position_delta = (llm_positions.max() + 1 -
                                 len(input_tokens)).item()
         return llm_positions, mrope_position_delta
+
+    @classmethod
+    def _glm4v_get_input_positions_tensor(
+        cls,
+        input_tokens: list[int],
+        hf_config: PretrainedConfig,
+        image_grid_thw: Union[list[list[int]], Tensor],
+        video_grid_thw: Union[list[list[int]], Tensor],
+        context_len: int = 0,
+        seq_len: Optional[int] = None,
+    ) -> tuple[Tensor, int]:
+        """Get mrope input positions and delta value for GLM4V (NumPy only)."""
+
+        image_token_id = hf_config.image_token_id
+        video_start_token_id = hf_config.video_start_token_id
+        video_end_token_id = hf_config.video_end_token_id
+        spatial_merge_size = hf_config.vision_config.spatial_merge_size
+
+        if not (image_grid_thw is None and video_grid_thw is None):
+            if isinstance(image_grid_thw, Tensor):
+                image_grid_thw = image_grid_thw.asnumpy().tolist()
+
+            input_token_type: list[str] = []
+            video_check_flg = False
+            for token in input_tokens:
+                if token == video_start_token_id:
+                    video_check_flg = True
+                elif token == video_end_token_id:
+                    video_check_flg = False
+
+                if (token == image_token_id) and (video_check_flg is False):
+                    input_token_type.append("image")
+                elif (token == image_token_id) and (video_check_flg is True):
+                    input_token_type.append("video")
+                else:
+                    input_token_type.append("text")
+
+            input_type_group: list[tuple[str, int, int]] = []
+            for key, group_iter in itertools.groupby(
+                    enumerate(input_token_type), lambda x: x[1]):
+                group_list = list(group_iter)
+                start_index = group_list[0][0]
+                end_index = group_list[-1][0] + 1
+                input_type_group.append((key, start_index, end_index))
+
+            llm_pos_ids_list: list[np.ndarray] = []
+            video_frame_num = 1
+            mm_data_idx = 0
+            for modality_type, start_idx, end_idx in input_type_group:
+                st_idx = int(llm_pos_ids_list[-1].max() + 1) if len(
+                    llm_pos_ids_list) > 0 else 0
+                if modality_type == "image":
+                    t, h, w = (
+                        image_grid_thw[mm_data_idx][0],
+                        image_grid_thw[mm_data_idx][1],
+                        image_grid_thw[mm_data_idx][2],
+                    )
+                    llm_grid_t = int(t)
+                    llm_grid_h = int(h // spatial_merge_size)
+                    llm_grid_w = int(w // spatial_merge_size)
+
+                    t_index = np.arange(llm_grid_t, dtype=np.int64)[:, None]
+                    t_index = np.repeat(t_index, llm_grid_h * llm_grid_w, axis=1)
+                    t_index = t_index.reshape(-1)
+                    h_index = np.arange(llm_grid_h, dtype=np.int64)[None, :, None]
+                    h_index = np.repeat(h_index, llm_grid_t, axis=0)
+                    h_index = np.repeat(h_index, llm_grid_w, axis=2)
+                    h_index = h_index.reshape(-1)
+                    w_index = np.arange(llm_grid_w, dtype=np.int64)[None, None, :]
+                    w_index = np.repeat(w_index, llm_grid_t, axis=0)
+                    w_index = np.repeat(w_index, llm_grid_h, axis=1)
+                    w_index = w_index.reshape(-1)
+                    stacked = np.stack([t_index, h_index, w_index], axis=0)
+                    stacked = stacked + st_idx
+                    llm_pos_ids_list.append(stacked)
+                    mm_data_idx += 1
+
+                elif modality_type == "video":
+                    t, h, w = (
+                        video_frame_num,
+                        image_grid_thw[mm_data_idx][1],
+                        image_grid_thw[mm_data_idx][2],
+                    )
+                    llm_grid_t = int(t)
+                    llm_grid_h = int(h // spatial_merge_size)
+                    llm_grid_w = int(w // spatial_merge_size)
+
+                    for t_idx in range(llm_grid_t):
+                        t_index = np.full(
+                            (llm_grid_h * llm_grid_w,), t_idx, dtype=np.int64)
+                        h_index = np.arange(
+                            llm_grid_h, dtype=np.int64)[None, :, None]
+                        h_index = np.repeat(h_index, 1, axis=0)
+                        h_index = np.repeat(h_index, llm_grid_w, axis=2)
+                        h_index = h_index.reshape(-1)
+                        w_index = np.arange(
+                            llm_grid_w, dtype=np.int64)[None, None, :]
+                        w_index = np.repeat(w_index, 1, axis=0)
+                        w_index = np.repeat(w_index, llm_grid_h, axis=1)
+                        w_index = w_index.reshape(-1)
+                        stacked = np.stack([t_index, h_index, w_index], axis=0)
+                        stacked = stacked + st_idx
+                        llm_pos_ids_list.append(stacked)
+
+                    mm_data_idx += 1
+                    video_frame_num += 1
+
+                else:
+                    text_len = int(end_idx - start_idx)
+                    base = np.arange(text_len, dtype=np.int64)[None, :]
+                    stacked = np.repeat(base, 3, axis=0) + st_idx
+                    llm_pos_ids_list.append(stacked)
+                    video_frame_num = 1
+
+        else:
+            text_len = len(input_tokens)
+            base = np.arange(text_len, dtype=np.int64)[None, :]
+            llm_pos_ids_list = [np.repeat(base, 3, axis=0)]
+
+        llm_positions = np.concatenate(llm_pos_ids_list, axis=1).reshape(3, -1)
+        llm_positions = llm_positions[:, context_len:seq_len]
+        mrope_position_delta = int(llm_positions.max() + 1 - len(input_tokens))
+        return Tensor(llm_positions), mrope_position_delta
 
     @classmethod
     def _vl_get_input_positions_tensor(
