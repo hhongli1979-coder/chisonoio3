@@ -25,14 +25,12 @@ from typing import Optional
 import vllm.envs as envs
 from mindspore import Tensor, jit, mint, nn
 from vllm.config import current_platform, get_current_vllm_config
-from vllm.distributed import tensor_model_parallel_gather
 from vllm.model_executor.sampling_metadata import SamplingMetadata
 
 from vllm_mindspore.distributed.communication_op import (
     AllGatherFromModelParallelRegion)
 from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import (
     VocabParallelEmbedding)
-from vllm_mindspore.utils import is_310p
 
 _logits_processor_threadpool: Optional[ThreadPoolExecutor] = None
 if envs.VLLM_LOGITS_PROCESSOR_THREADS is not None:
@@ -74,7 +72,7 @@ class LogitsProcessor(nn.Cell):
         # Soft cap the logits. Used in Gemma 2.
         self.soft_cap = soft_cap
         # Whether to use gather or all-gather to gather the logits.
-        if is_310p():
+        if not envs.VLLM_USE_V1:
             self.use_all_gather = True
         else:
             self.use_all_gather = current_platform.use_all_gather()
@@ -197,12 +195,7 @@ class LogitsProcessor(nn.Cell):
         logits = lm_head.quant_method.apply(lm_head,
                                             hidden_states,
                                             bias=embedding_bias)
-        if self.use_all_gather:
-            # Gather is not supported for some devices such as NPUs.
-            logits = self.tensor_model_parallel_all_gather(logits)
-        else:
-            # None may be returned for rank > 0
-            logits = tensor_model_parallel_gather(logits)
+        logits = self.tensor_model_parallel_all_gather(logits)
         # Remove paddings in vocab (if any).
         if logits is not None:
             logits = logits[..., :self.org_vocab_size]
