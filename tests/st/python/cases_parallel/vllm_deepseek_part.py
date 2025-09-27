@@ -17,6 +17,9 @@
 
 import os
 from tests.st.python import utils
+import subprocess
+import re
+import sys
 
 
 def teardown_function():
@@ -47,7 +50,12 @@ def test_deepseek_r1():
     """
     test case deepseek r1 w8a8
     """
-
+    package_name1 = "vllm-mindspore"
+    package_name2 = "mindformers"
+    package_name3 = "mindspore"
+    get_package_commit_id(package_name1)
+    get_package_commit_id(package_name2)
+    get_package_commit_id(package_name3)
     # Sample prompts.
     prompts = [
         "You are a helpful assistant.<｜User｜>将文本分类为中性、负面或正面。"
@@ -81,11 +89,82 @@ def test_deepseek_r1():
     env_manager.unset_all()
 
 
+def get_package_commit_id(package_name):
+    print(package_name)
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", "pip", "show", package_name],
+            capture_output=True,
+            text=True,
+            check=True)
+        info = result.stdout
+    except subprocess.CalledProcessError as e:
+        print(f"pip show failed: {e}")
+        return
+
+    # 提取 Version 和 Location
+    version = None
+    location = None
+    for line in info.splitlines():
+        if line.startswith("Version:"):
+            version = line.split(":", 1)[1].strip()
+        elif line.startswith("Location:"):
+            location = line.split(":", 1)[1].strip()
+
+    if not version or not location:
+        print("fail to get location")
+        return
+
+    candidate_paths = [
+        os.path.join(location, package_name, ".commit_id"),
+        os.path.join(location, package_name.replace("-", "_"), ".commit_id"),
+        os.path.join(location, package_name.replace("-", ""), ".commit_id"),
+    ]
+
+    commit_id = None
+    for path in candidate_paths:
+        if os.path.exists(path):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    commit_id = f.read().strip()
+                print(f"找到 .commit_id 文件: {path}")
+                break
+            except Exception as e:
+                print(f"读取 {path} 失败: {e}")
+
+    if commit_id:
+        print(f"Git commit ID: {commit_id}")
+    else:
+        print("未找到")
+        fallback_path = os.path.join(location, package_name.replace("-", "_"),
+                                     "__init__.py")
+        if os.path.exists(fallback_path):
+            try:
+                with open(fallback_path, encoding="utf-8") as f:
+                    content = f.read()
+                import re
+                matches = re.findall(r"[a-f0-9]{12,}", content)
+                if matches:
+                    print(f"commit ID: {matches[0]}")
+                else:
+                    print("未找到 commit ID。")
+            except Exception as e:
+                print(f"读取 __init__.py 失败: {e}")
+        else:
+            print(f"建议检查：{fallback_path} 是否存在")
+
+
 def test_deepseek_mtp():
     """
     test case deepseek mtp with main model of r1-w8a8
     """
 
+    package_name1 = "vllm-mindspore"
+    package_name2 = "mindformers"
+    package_name3 = "mindspore"
+    get_package_commit_id(package_name1)
+    get_package_commit_id(package_name2)
+    get_package_commit_id(package_name3)
     # Sample prompts.
     prompts = [
         "You are a helpful assistant.<｜User｜>将文本分类为中性、负面或正面。"
