@@ -33,5 +33,7 @@ def compile_or_warm_up_model(self) -> None:
     if get_pp_group().is_last_rank:
         self.model_runner._dummy_sampler_run(
             self.model_runner._dummy_run(num_tokens=default_max_num_reqs))
+        self.model_runner._dummy_sampler_run(
+            self.model_runner._dummy_run(num_tokens=default_max_num_reqs))
     else:
         self.model_runner._dummy_run(num_tokens=default_max_num_reqs)
