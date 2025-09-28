@@ -509,7 +509,7 @@ def initialize_kv_cache_tensors(
     if is_310p():
         kv_caches = _allocate_nz_kv_cache_tensors(self, kv_cache_config)
     elif getattr(getattr(self.vllm_config, "quant_config", None), \
-                    "fa3_quant", False):
+                 "fa3_quant", False):
         kv_caches = _allocate_nz_kv_cache_tensors_fa3(self, kv_cache_config)
     else:
         # Initialize the memory buffer for KV cache
