@@ -307,16 +307,19 @@ class MRotaryEmbedding(RotaryEmbedding):
         ######################################################################
         num_tokens = positions.shape[-1]
         cos_sin = self.cos_sin_cache[positions]
-        cos, sin = ops.chunk(cos_sin, 2, axis=-1)
         if positions.ndim == 2:
-            cos_l = mint.split(cos, self.mrope_section, dim=-1)
-            sin_l = mint.split(sin, self.mrope_section, dim=-1)
-            cos, sin = (), ()
-            for i in range(len(self.mrope_section)):  # type: ignore[arg-type]
-                cos += (cos_l[i][i], )
-                sin += (sin_l[i][i], )
-            cos = mint.cat(cos, dim=-1)
-            sin = mint.cat(sin, dim=-1)
+            cos_sin_total = ()
+            cos_sin = cos_sin.reshape(len(self.mrope_section), -1,
+                                      2, self.rotary_dim // 2)
+            cos_sin_l = mint.split(cos_sin, self.mrope_section, dim = -1)
+            for i in range(len(self.mrope_section)):
+                cos_sin_total += (cos_sin_l[i][i],)
+            cos_sin_total = mint.cat(cos_sin_total, dim = -1)
+            cos, sin = ops.chunk(cos_sin_total, 2, axis=-2)
+            cos = cos.squeeze(-2)
+            sin = sin.squeeze(-2)
+        else:
+            cos, sin = ops.chunk(cos_sin, 2, axis=-1)
 
         query_shape = query.shape
         query = query.view(num_tokens, -1, self.head_size)

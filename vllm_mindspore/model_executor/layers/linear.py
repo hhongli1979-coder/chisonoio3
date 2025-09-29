@@ -111,12 +111,9 @@ class UnquantizedLinearMethod(LinearMethodBase):
               layer: nn.Cell,
               x: Tensor,
               bias: Parameter = None) -> Tensor:
-        output_shape = x.shape[:-1] + (self.output_size_per_partition, )
-        x = x.view(-1, self.input_size_per_partition)
         x = self.matmul(x, layer.weight)
         if bias is not None:
             x = mint.add(x, bias)
-        x = x.view(output_shape)
         return x
 
 

@@ -147,8 +147,7 @@ def _prepare_inputs(
     self.seq_lens[num_reqs:].fill_(0)
     # Note: pad query_start_loc to be non-decreasing, as kernels
     # like FlashAttention requires that
-    self.query_start_loc[num_reqs + 1:].fill_(
-        self.query_start_loc_cpu[num_reqs].item())
+    self.query_start_loc[num_reqs + 1:] = self.query_start_loc_cpu[num_reqs]
 
     # vllm-mindspore begin
     query_start_loc = ms.from_numpy(self.query_start_loc_np[:num_reqs + 1])
