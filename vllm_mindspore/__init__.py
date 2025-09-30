@@ -85,37 +85,12 @@ from vllm_mindspore.v1.engine.core import shutdown
 
 vllm.v1.engine.core.DPEngineCoreProc.shutdown = shutdown
 
-from vllm_mindspore.v1.core.kv_cache_utils import (get_kv_cache_config,
-                                                   unify_kv_cache_configs)
-
-vllm.v1.core.kv_cache_utils.get_kv_cache_config = get_kv_cache_config
-vllm.v1.engine.core.get_kv_cache_config = get_kv_cache_config
-vllm.v1.core.kv_cache_utils.unify_kv_cache_configs = unify_kv_cache_configs
-vllm.v1.engine.core.unify_kv_cache_configs = unify_kv_cache_configs
-
-from vllm_mindspore.v1.core.single_type_kv_cache_manager import (
-    spec_manager_map)
-
-vllm.v1.core.single_type_kv_cache_manager.spec_manager_map = spec_manager_map
-
 from vllm_mindspore.utils import (
     make_tensor_with_pad,
     async_tensor_h2d,
     ascend_is_initialized,
     ms_memory_profiling,
 )
-
-from vllm_mindspore.config import CacheDType, _CacheConfig, \
-    get_current_and_parent_class_attr_docs
-
-vllm.config.CacheConfig = _CacheConfig
-vllm.config.CacheDType = CacheDType
-vllm.config.get_attr_docs = get_current_and_parent_class_attr_docs
-import vllm.engine.arg_utils
-
-vllm.engine.arg_utils.CacheDType = CacheDType
-vllm.engine.arg_utils.CacheConfig = _CacheConfig
-vllm.engine.arg_utils.get_attr_docs = get_current_and_parent_class_attr_docs
 
 vllm.utils.make_tensor_with_pad = make_tensor_with_pad
 vllm.utils.async_tensor_h2d = async_tensor_h2d
@@ -197,17 +172,11 @@ from vllm_mindspore.worker.cache_engine import (
     ms_swap_out,
 )
 
-from vllm_mindspore.utils import get_dtype_size
 import vllm.worker.cache_engine
 
 vllm.worker.cache_engine.CacheEngine._allocate_kv_cache = ms_allocate_kv_cache
 vllm.worker.cache_engine.CacheEngine.swap_in = ms_swap_in
 vllm.worker.cache_engine.CacheEngine.swap_out = ms_swap_out
-vllm.worker.cache_engine.get_dtype_size = get_dtype_size
-
-import vllm.v1.kv_cache_interface
-
-vllm.v1.kv_cache_interface.get_dtype_size = get_dtype_size
 
 from vllm_mindspore.model_executor.model_loader.weight_utils import (
     safetensors_weights_iterator, )
@@ -279,15 +248,18 @@ vllm.executor.ray_distributed_executor.initialize_ray_cluster = (
     initialize_ray_cluster)
 vllm.v1.utils.CoreEngineActorManager.__init__ = core_engine_actor_manager_init
 
-from .config import (_verify_quantization, _verify_args, vllm_config_post_init,
-                     vllm_config_get_quantization_config, model_post_init,
-                     _get_and_verify_dtype, stateless_init_dp_group,
-                     has_unfinished_dp, v1_process_validate_sampling_params)
+from .config import (
+    _verify_quantization,
+    _verify_args,
+    vllm_config_post_init,
+    model_post_init,
+    _get_and_verify_dtype,
+    stateless_init_dp_group,
+    has_unfinished_dp,
+)
 
 vllm.config.ModelConfig._verify_quantization = _verify_quantization
 vllm.config.VllmConfig.__post_init__ = vllm_config_post_init
-vllm.config.VllmConfig._get_quantization_config = staticmethod(
-    vllm_config_get_quantization_config)
 vllm.config.SchedulerConfig._verify_args = _verify_args
 vllm.config.CompilationConfig.model_post_init = model_post_init
 vllm.config._get_and_verify_dtype = _get_and_verify_dtype
@@ -344,22 +316,16 @@ from vllm.inputs.registry import InputProcessingContext
 
 InputProcessingContext.call_hf_processor = call_hf_processor
 
-from vllm_mindspore.multimodal.inputs import (as_kwargs, batched_reduce_data,
-                                              flat_build_elems,
-                                              flat_reduce_data, from_items,
-                                              MultiModalFieldElem, _try_stack)
+from vllm_mindspore.multimodal.inputs import as_kwargs, \
+    from_items, MultiModalFieldElem, build_elems
 
-from vllm.multimodal.inputs import MultiModalBatchedField
-from vllm.multimodal.inputs import MultiModalFlatField
 from vllm.multimodal.inputs import MultiModalKwargs
+from vllm.multimodal.inputs import MultiModalFlatField
 
-MultiModalBatchedField._reduce_data = batched_reduce_data
-MultiModalFlatField.build_elems = flat_build_elems
-MultiModalFlatField._reduce_data = flat_reduce_data
 MultiModalKwargs.as_kwargs = as_kwargs
 MultiModalKwargs.from_items = from_items
-MultiModalKwargs._try_stack = _try_stack
 
+MultiModalFlatField.build_elems = build_elems
 vllm.multimodal.inputs.MultiModalFieldElem = MultiModalFieldElem
 vllm.v1.serial_utils.MultiModalFieldElem = MultiModalFieldElem
 
@@ -458,17 +424,73 @@ vllm.v1.utils.copy_slice = copy_slice
 vllm.v1.worker.gpu_input_batch.copy_slice = copy_slice
 vllm.v1.utils.CoreEngineActorManager.create_dp_placement_groups = staticmethod(
     create_dp_placement_groups)
-
+# Enhanced sampler monkey patching with conversion wrappers
 from vllm_mindspore.model_executor.layers.sampler import (
+    sampler_forward_with_conversion,
     _apply_top_k_top_p,
     _apply_min_p,
     _random_sample,
+    _greedy_sample,
+    _multinomial,
+    _get_ranks,
+    get_logprobs,
+    get_pythonized_sample_results,
+    _build_sampler_output,
+    _get_prompt_logprob_if_needed,
+    _get_sampled_logprob_if_needed,
 )
+
+from vllm_mindspore.model_executor.sampling_metadata import (
+    MindSporeSamplingMetadata,
+    SamplingTensors,
+    TensorConverter,
+    create_mindspore_sampling_metadata,
+)
+
 import vllm.model_executor.layers
 
+# Setup conversion wrapper for main Sampler.forward method
+def _setup_sampler_conversion():
+    """Setup conversion wrappers for critical sampler methods."""
+    # Store original forward method
+    original_forward = vllm.model_executor.layers.sampler.Sampler.forward
+
+    # Apply conversion wrapper
+    vllm.model_executor.layers.sampler.Sampler.forward = sampler_forward_with_conversion(original_forward)
+
+    print("INFO: Sampler conversion wrappers initialized")
+
+# Apply conversion setup
+_setup_sampler_conversion()
+
+# Core sampling functions with conversion wrappers (CRITICAL FIXES)
 vllm.model_executor.layers.sampler._apply_top_k_top_p = _apply_top_k_top_p
 vllm.model_executor.layers.sampler._apply_min_p = _apply_min_p
 vllm.model_executor.layers.sampler._random_sample = _random_sample
+
+# Enhanced sampling functions for beam search
+vllm.model_executor.layers.sampler._greedy_sample = _greedy_sample
+vllm.model_executor.layers.sampler._multinomial = _multinomial
+
+# Logprobs and ranking functions with conversion (CRITICAL for beam search)
+vllm.model_executor.layers.sampler.get_logprobs = get_logprobs
+vllm.model_executor.layers.sampler._get_ranks = _get_ranks
+
+# Result processing functions
+vllm.model_executor.layers.sampler.get_pythonized_sample_results = get_pythonized_sample_results
+vllm.model_executor.layers.sampler._build_sampler_output = _build_sampler_output
+vllm.model_executor.layers.sampler._get_prompt_logprob_if_needed = _get_prompt_logprob_if_needed
+vllm.model_executor.layers.sampler._get_sampled_logprob_if_needed = _get_sampled_logprob_if_needed
+
+# Add tensor conversion utilities to vllm namespace for broader access
+vllm.model_executor.sampling_metadata.MindSporeSamplingMetadata = MindSporeSamplingMetadata
+vllm.model_executor.sampling_metadata.TensorConverter = TensorConverter
+vllm.model_executor.sampling_metadata.create_mindspore_sampling_metadata = create_mindspore_sampling_metadata
+
+# Update SamplingTensors.from_lists to use MindSpore version
+vllm.model_executor.sampling_metadata.SamplingTensors.from_lists = SamplingTensors.from_lists
+
+print("INFO: vLLM-MindSpore cross-framework tensor conversion initialized")
 
 from vllm_mindspore.v1.sample.ops.penalties import _convert_to_tensors
 import vllm.v1.sample.ops.penalties
@@ -570,9 +592,5 @@ from vllm.v1.engine.core_client import DPAsyncMPClient
 DPAsyncMPClient.get_core_engine_for_request = get_core_engine_for_request
 DPAsyncMPClient.add_request_async = add_request_async
 DPAsyncMPClient.process_engine_outputs = staticmethod(process_engine_outputs)
-
-from vllm.v1.engine.processor import Processor
-
-Processor._validate_sampling_params = v1_process_validate_sampling_params
 
 check_ready()
