@@ -1,0 +1,26 @@
+{# single op definition for mrt dialect #}
+{%+ set upper_case_op_name = op_name|to_upper_case %}
+{% set capitalize_op_name = op_name|to_capitalize_case -%}
+//===----------------------------------------------------------------------===//
+// {{ capitalize_op_name }}Op
+//===----------------------------------------------------------------------===//
+
+def {{ capitalize_op_name }}Op : Mrt_Op<"{{ op_name }}"> {
+  let summary = "{{ op_data.summary }}";
+  let description = [{
+    {{ op_data.description|textwrap }}
+  }];
+
+  let arguments = {{ op_data.arguments }};
+  let results = {{ op_data.results }};
+
+  // Indicate that the operation has a custom parser and printer method.
+  {% if op_data.hasCustomAssemblyFormat %}
+  let hasCustomAssemblyFormat = 1;
+  {% endif %}
+
+  // Allow building a {{ capitalize_op_name }}Op with from the input operands.
+  let builders = [
+    {{op_data.builders}}
+  ];
+}

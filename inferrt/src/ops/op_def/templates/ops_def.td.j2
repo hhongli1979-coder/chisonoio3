@@ -1,0 +1,45 @@
+//===- ops_def.td - Mrt dialect operation definitions ----------*- tablegen -*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// Defines the operations of the Mrt dialect.
+//
+//===----------------------------------------------------------------------===//
+
+#ifndef MRT_OPS_DEF
+#define MRT_OPS_DEF
+
+include "mlir/IR/OpBase.td"
+include "mlir/Interfaces/FunctionInterfaces.td"
+include "mlir/IR/SymbolInterfaces.td"
+include "mlir/Interfaces/SideEffectInterfaces.td"
+
+// Provide a definition of the 'mrt' dialect in the ODS framework so that we
+// can define our operations.
+def Mrt_Dialect : Dialect {
+  let name = "mrt";
+  let cppNamespace = "::mrt";
+}
+
+// Base class for mrt dialect operations. This operation inherits from the base
+// `Op` class in OpBase.td, and provides:
+//   * The parent dialect of the operation.
+//   * The mnemonic for the operation, or the name without the dialect prefix.
+//   * A list of traits for the operation.
+class Mrt_Op<string mnemonic, list<Trait> traits = []> :
+    Op<Mrt_Dialect, mnemonic, traits>;
+
+
+//===----------------------------------------------------------------------===//
+// Mrt Operations
+//===----------------------------------------------------------------------===//
+
+{% for op_def in ops_def %}
+{{ op_def }}
+{%+ endfor -%}
+
+#endif // MRT_OPS_DEF
