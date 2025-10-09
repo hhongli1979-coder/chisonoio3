@@ -1,20 +1,19 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-# Copyright 2025 Huawei Technologies Co., Ltd
-# Copyright 2024 The vLLM team.
+
+# Copyright 2025 Huawei Technologies Co., Ltd.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-# http://www.apache.org/licenses/LICENSE-2.0
+#     http://www.apache.org/licenses/LICENSE-2.0
 #
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-# ============================================================================
+"""profile dash board html for vllm-mindspore."""
 
 dashboad_html_code = '''
 <!DOCTYPE html>
@@ -24,7 +23,7 @@ dashboad_html_code = '''
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>vLLM MindSpore Profiler Dashboard</title>
     <style>
-        /* 基础重置 */
+        /* basic config */
         * {
             margin: 0;
             padding: 0;
@@ -33,7 +32,7 @@ dashboad_html_code = '''
                         'Segoe UI', Roboto, Oxygen;
         }
 
-        /* 主题色定义 */
+        /* theme color definition */
         :root {
             --primary: #2F80ED;
             --secondary: #4CAF50;
@@ -42,7 +41,7 @@ dashboad_html_code = '''
             --bg: #F8F9FA;
         }
 
-        /* 全局样式 */
+        /* global style */
         body {
             background: var(--bg);
             color: var(--text);
@@ -50,7 +49,7 @@ dashboad_html_code = '''
             min-height: 100vh;
         }
 
-        /* 头部样式 */
+        /* header style */
         .dashboard-header {
             text-align: center;
             padding: 2rem 0;
@@ -60,7 +59,7 @@ dashboad_html_code = '''
             margin-bottom: 2rem;
         }
 
-        /* 输入区域 */
+        /* input area */
         .input-group {
             display: grid;
             gap: 1.5rem;
@@ -83,7 +82,7 @@ dashboad_html_code = '''
             box-shadow: 0 0 0 3px rgba(47, 128, 237, 0.2);
         }
 
-        /* 按钮组 */
+        /* buttons */
         .button-group {
             display: flex;
             gap: 1.5rem;
@@ -115,7 +114,7 @@ dashboad_html_code = '''
             color: white;
         }
 
-        /* 结果区域 */
+        /* result style */
         .result-container {
             background: white;
             padding: 2rem;
@@ -124,7 +123,7 @@ dashboad_html_code = '''
             margin-bottom: 2rem;
         }
 
-        /* 表格优化 */
+        /* table style */
         .profile-table {
             width: 100%;
             border-collapse: collapse;
@@ -149,7 +148,6 @@ dashboad_html_code = '''
             background: #F6F8FA;
         }
 
-        /* 响应式断点 */
         @media (max-width: 768px) {
             .input-group {
                 grid-template-columns: 1fr;
@@ -171,14 +169,14 @@ dashboad_html_code = '''
         <input 
             id="promptInput" 
             type="text" 
-            placeholder="请输入推理提示文本..."
+            placeholder="prompt input..."
             value="hello, vllm-mindspore"
         >
         
         <input 
             id="modelInput" 
             type="text" 
-            placeholder="模型路径"
+            placeholder="model path"
             value="/path/to/model"
         >
     </div>
@@ -218,7 +216,7 @@ dashboad_html_code = '''
                 </tr>
             </thead>
             <tbody id="profileDatasTable">
-                <!-- 动态内容 -->
+                <!-- dynamic content -->
             </tbody>
         </table>
     </div>
@@ -256,7 +254,7 @@ dashboad_html_code = '''
 					result_text = document.getElementById('iuferResult');
 					result_text.textContent = text_str;
 				})
-				.catch(error => console.error('错误:', error));
+				.catch(error => console.error('error:', error));
 		}
 		
 		document.getElementById('inferBtn').addEventListener('click',
@@ -273,7 +271,7 @@ dashboad_html_code = '''
 					body: JSON.stringify("")
 				})
 				.then(response => {})
-				.catch(error => console.error('错误:', error));
+				.catch(error => console.error('error:', error));
 		}
 		
 		document.getElementById('startProfileBtn').addEventListener('click',
@@ -290,7 +288,7 @@ dashboad_html_code = '''
 					body: JSON.stringify("")
 				})
 				.then(response => {})
-				.catch(error => console.error('错误:', error));
+				.catch(error => console.error('error:', error));
 		}
 		
 		document.getElementById('stopProfileBtn').addEventListener('click',
@@ -306,13 +304,12 @@ dashboad_html_code = '''
 					}
 				})
 				.then( response => {
-					console.log('成功:', response)
+					console.log('success:', response)
 					return response.json()
 				})
 				.then(json => {
 					profile_results = json["vllm_ms_profile_files"]
-					console.log('成功:', profile_results)
-					//base_url = "http://90.90.94.238:8060/get_profile_data/"
+					console.log('success:', profile_results)
 					
 					const tbody = document.getElementById('profileDatasTable');
 					tbody.innerHTML = ""
@@ -328,7 +325,7 @@ dashboad_html_code = '''
 						tbody.appendChild(row);
 					});
 				})
-				.catch(error => console.error('错误:', error));
+				.catch(error => console.error('error:', error));
 		}
 		
 		document.getElementById('refreshProfileResultBtn').addEventListener('click',

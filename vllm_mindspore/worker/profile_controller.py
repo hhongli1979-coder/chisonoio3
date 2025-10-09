@@ -312,8 +312,8 @@ class AdapterControlProfiler:
                          current_profile_output_path)
 
         profile_dir_name = os.path.basename(current_profile_output_path)
-        package_profile_file_path = f"{profile_results_path} \
-                                        /{profile_dir_name}.tar.gz"
+        package_profile_file_path = profile_results_path + "/" + \
+                                        profile_dir_name + ".tar.gz"
 
         with tarfile.open(package_profile_file_path, "w:gz") as tar:
             tar.add(current_profile_output_path,
