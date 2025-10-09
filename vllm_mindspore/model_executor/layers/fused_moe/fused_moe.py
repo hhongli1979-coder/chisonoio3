@@ -30,7 +30,7 @@ from mindspore.ops.auto_generate import (GroupedMatmulV4, MoeDistributeCombine,
 from vllm.distributed.parallel_state import get_ep_group
 
 from vllm_mindspore.utils import is_910b
-
+from vllm_mindspore.model_executor.layers.fused_moe.config import MoeMode
 
 def fused_topk(
     hidden_states: Tensor,
@@ -70,16 +70,14 @@ class FusedExperts(nn.Cell):
         self.moe_init_routing_op = MoeInitRoutingV2()
         self.moe_token_unpermute = MoeTokenUnpermute()
 
-        self.pure_tp = False
-        self.pure_ep = False
-        self.tp_ep = False
+        self.moe_mode = None
 
         self.experts_num = moe_config.num_experts
         self.local_expert_num = moe_config.num_local_experts
         self.ep_size = moe_config.moe_parallel_config.ep_size
         self.ep_rank = moe_config.moe_parallel_config.ep_rank
         self.dp_size = moe_config.moe_parallel_config.dp_size
-        self.optim_tp_ep_gating_perf = moe_config.optim_tp_ep_gating_perf
+        # self.optim_tp_ep_gating_perf = moe_config.optim_tp_ep_gating_perf
         if self.ep_size > 1:
             experts_num_map = [(self.experts_num // self.ep_size)
                                for _ in range(self.ep_size - 1)]
@@ -92,30 +90,25 @@ class FusedExperts(nn.Cell):
         # pure ep mode
         if moe_config.moe_parallel_config.ep_size > 1 and \
            moe_config.moe_parallel_config.tp_size == 1:
-            self.pure_ep = True
-
-            self.use_all2all_kernels = \
-                moe_config.moe_parallel_config.use_all2all_kernels
-
-            if self.use_all2all_kernels:
-                # some configuration for dispatch and combine
-                self.dispatch = MoeDistributeDispatch()
-                self.combine = MoeDistributeCombine()
-                self.dispatch_tp_world_size = 0 if is_910b() else 1
-                self.dispatch_shared_expert_num = 0 if is_910b() else 1
-                self.max_bs = 256 if is_910b() else 512
-                self.max_bs *= self.ep_size
+            self.moe_mode = MoeMode.PURE_EP
+            self.dispatch = MoeDistributeDispatch()
+            self.combine = MoeDistributeCombine()
+            self.dispatch_tp_world_size = 0 if is_910b() else 1
+            self.dispatch_shared_expert_num = 0 if is_910b() else 1
+            self.max_bs = 256 if is_910b() else 512
+            self.max_bs *= self.ep_size
 
         # pure tp mode
         elif moe_config.moe_parallel_config.ep_size == 1 and \
            moe_config.moe_parallel_config.tp_size >= 1:
-            self.pure_tp = True
+            self.moe_mode = MoeMode.PURE_TP
         # tp + ep mode
         else:
-            self.tp_ep = True
+            self.moe_mode = MoeMode.TP_MIX_EP
             experts_num_map_np = np.array(self.experts_num_map, dtype=np.int32)
             experts_num_map_cu_np = np.cumsum(experts_num_map_np,
                                               dtype=np.int32)
+            # the start index of experts for current ep rank
             self.expert_start_index = 0 if self.ep_rank == 0 else int(
                 experts_num_map_cu_np[self.ep_rank - 1])
 
@@ -128,25 +121,24 @@ class FusedExperts(nn.Cell):
                   activation: str = "silu",
                   global_num_experts: int = -1,
                   apply_router_weight_on_input: bool = False) -> Tensor:
+        if apply_router_weight_on_input:
+            raise NotImplementedError(
+                "apply_router_weight_on_input is not implemented.")
 
-        if self.pure_tp:
-            hidden_states = self.run_tp_moe(hidden_states, w1, w2, topk_ids,
-                                            topk_weights, activation,
-                                            global_num_experts,
-                                            apply_router_weight_on_input)
-            # ep_size > 1 : pure ep or tp + ep
-        elif self.pure_ep:
-            # pure ep
-            hidden_states = self.run_ep_moe(hidden_states, w1, w2, topk_ids,
-                                            topk_weights, activation,
-                                            global_num_experts,
-                                            apply_router_weight_on_input)
-            # tp_size > 1 : tp + ep
-        else:
-            hidden_states = self.run_tp_ep_moe(hidden_states, w1, w2, topk_ids,
+        if self.moe_mode == MoeMode.PURE_TP:
+            hidden_states = self.run_tp(hidden_states, w1, w2, topk_ids,
+                                        topk_weights, activation,
+                                        global_num_experts)
+        elif self.moe_mode == MoeMode.PURE_EP:
+            hidden_states = self.run_ep(hidden_states, w1, w2, topk_ids,
+                                        topk_weights, activation,
+                                        global_num_experts)
+        elif self.moe_mode == MoeMode.TP_MIX_EP:
+            hidden_states = self.run_tp_mix_ep(hidden_states, w1, w2, topk_ids,
                                                topk_weights, activation,
-                                               global_num_experts,
-                                               apply_router_weight_on_input)
+                                               global_num_experts)
+        else:
+            raise ValueError(f"Unsupported moe mode: {self.moe_mode}")
 
         return hidden_states
 
@@ -181,9 +173,8 @@ class FusedExperts(nn.Cell):
         expert_output = mint.nan_to_num(expert_output, 0, 0, 0)
         return expert_output
 
-    def run_tp_moe(self, hidden_states, w1, w2, topk_ids, topk_weights,
-                   activation, global_num_experts,
-                   apply_router_weight_on_input):
+    def run_tp(self, hidden_states, w1, w2, topk_ids, topk_weights,
+               activation, global_num_experts):
         topk_weights = topk_weights.astype(hidden_states.dtype)
         topk_ids = topk_ids.astype(ms.int32)
 
@@ -210,25 +201,22 @@ class FusedExperts(nn.Cell):
                                               restore_shape=None)
         return moe_output
 
-    def run_tp_ep_moe(self, hidden_states, w1, w2, topk_ids, topk_weights,
-                      activation, global_num_experts,
-                      apply_router_weight_on_input):
+    def run_tp_mix_ep(self, hidden_states, w1, w2, topk_ids, topk_weights,
+                      activation, global_num_experts):
         topk_weights = topk_weights.astype(hidden_states.dtype)
         topk_ids = topk_ids.astype(ms.int32)
 
-        if self.dp_size > 1 or not self.optim_tp_ep_gating_perf:
-            topk_mask = topk_ids < self.expert_start_index
-            local_topk_ids = topk_ids - self.expert_start_index
-            local_topk_ids = local_topk_ids.astype(ms.int32)
-            # trick: if tp + ep moe, means ep_size > 1,
-            # and expert will be distributed across ep_size,
-            # so max(local_topk_ids) < self.experts_num - 1.
-            # It will allow ffn not compute the expert output,
-            # which are not assigned to this ep rank.
-            local_topk_ids = ops.masked_fill(local_topk_ids, topk_mask,
-                                             self.experts_num - 1)
-        else:
-            local_topk_ids = topk_ids
+        topk_mask = topk_ids < self.expert_start_index
+        local_topk_ids = topk_ids - self.expert_start_index
+        local_topk_ids = local_topk_ids.astype(ms.int32)
+        # trick: if tp + ep moe, means ep_size > 1,
+        # and expert will be distributed across ep_size,
+        # so except last ep rank, 
+        # max(local_topk_ids) < self.experts_num - 1.
+        # It will allow ffn not compute the expert output,
+        # which are not assigned to this ep rank.
+        local_topk_ids = ops.masked_fill(local_topk_ids, topk_mask,
+                                         self.experts_num - 1)
 
         weight_mask = local_topk_ids >= self.local_expert_num
         topk_weights = ops.masked_fill(topk_weights, weight_mask, 0)
@@ -255,21 +243,6 @@ class FusedExperts(nn.Cell):
                                               restore_shape=None)
         return moe_output
 
-    def run_ep_moe(self, hidden_states, w1, w2, topk_ids, topk_weights,
-                   activation, global_num_experts,
-                   apply_router_weight_on_input):
-        topk_weights = topk_weights.astype(hidden_states.dtype)
-        topk_ids = topk_ids.astype(ms.int32)
-
-        return self._ep_with_dispatch_combine(hidden_states, w1, w2, topk_ids,
-                                              topk_weights, activation,
-                                              global_num_experts,
-                                              apply_router_weight_on_input)
-
-    def _ep_with_dispatch_combine(self, hidden_states, w1, w2, topk_ids,
-                                  topk_weights, activation, global_num_experts,
-                                  apply_router_weight_on_input):
-        """fused ops, moe feed forward with dispatch and combine."""
-        # TODO: to implement ep parallel with dispatch and combine.
-        raise NotImplementedError("ep parallel with dispatch and combine "
-                                  "is not implemented.")
+    def run_ep(self, hidden_states, w1, w2, topk_ids, topk_weights,
+               activation, global_num_experts):
+        raise NotImplementedError("ep mode not implemented yet.")

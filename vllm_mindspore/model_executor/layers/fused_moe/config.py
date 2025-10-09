@@ -18,6 +18,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from enum import Enum
 from dataclasses import dataclass
 
 import mindspore as ms
@@ -190,8 +191,6 @@ class FusedMoEConfig:
 
     max_num_tokens: int = envs.VLLM_FUSED_MOE_CHUNK_SIZE
 
-    optim_tp_ep_gating_perf: bool = False
-
     def __post_init__(self):
         if self.dp_size > 1:
             logger.debug("Using FusedMoEConfig::max_num_tokens=%d",
@@ -224,3 +223,9 @@ class FusedMoEConfig:
     @property
     def use_ep(self):
         return self.moe_parallel_config.use_ep
+
+
+class MoeMode(Enum):
+    PURE_TP = 0
+    PURE_EP = 1
+    TP_MIX_EP = 2

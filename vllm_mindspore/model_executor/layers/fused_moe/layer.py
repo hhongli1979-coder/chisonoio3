@@ -42,6 +42,7 @@ from vllm_mindspore.model_executor.layers.quantization.base_config import (
     QuantizeMethodBase)
 from vllm_mindspore.model_executor.model_loader.weight_utils import (
     split_loaded_weight)
+from vllm_mindspore.model_executor.layers.fused_moe.config import MoeMode
 
 logger = init_logger(__name__)
 
@@ -256,9 +257,7 @@ class FusedMoE(nn.Cell):
         scoring_func: str = "softmax",
         e_score_correction_bias: Optional[Tensor] = None,
         apply_router_weight_on_input: bool = False,
-        activation: str = "silu",
-        *,
-        optim_tp_ep_gating_perf: bool = False,
+        activation: str = "silu"
     ):
         super().__init__()
 
@@ -294,23 +293,18 @@ class FusedMoE(nn.Cell):
 
         # Determine the moe parallel mode.
         # pure_tp means using tensor parallelism only, no expert parallelism.
-        self.pure_tp = False
-        self.tp_ep = False
-        self.pure_ep = False
+        self.fused_moe_mode = None
 
         # self.ep_size == 1, means use tensor parallelism to compute moe.
         if self.ep_size == 1:
-            self.pure_tp = True
+            self.fused_moe_mode = MoeMode.PURE_TP
         # self.ep_size > 1, means use expert parallelism or
         # expert parallelism mix tensor parallelism.
         else:
             if self.tp_size == 1:
-                self.pure_ep = True
+                self.fused_moe_mode = MoeMode.PURE_EP
             else:
-                self.tp_ep = True
-
-        self.optim_tp_ep_gating_perf = \
-            optim_tp_ep_gating_perf and self.tp_ep
+                self.fused_moe_mode = MoeMode.TP_MIX_EP
 
         if self.ep_rank < (self.ep_size - 1):
             self.expert_start_index = self.ep_rank * self.local_num_experts
@@ -350,7 +344,6 @@ class FusedMoE(nn.Cell):
             # TODO (bnell): this needs to be fixed for quantized types.
             in_dtype=params_dtype,
             max_num_tokens=envs.VLLM_FUSED_MOE_CHUNK_SIZE,
-            optim_tp_ep_gating_perf=self.optim_tp_ep_gating_perf,
         )
         self.moe_config = moe
         self.quant_config = quant_config
@@ -398,6 +391,18 @@ class FusedMoE(nn.Cell):
             self.all_reduce_from_dp_group = ops.AllReduce(group=self.dp_group)
             self.reduce_scatter_from_dp_group = ops.ReduceScatter(
                 group=self.dp_group)
+
+    @property
+    def pure_tp(self):
+        return self.fused_moe_mode == MoeMode.PURE_TP
+
+    @property
+    def pure_ep(self):
+        return self.fused_moe_mode == MoeMode.PURE_EP
+
+    @property
+    def tp_ep(self):
+        return self.fused_moe_mode == MoeMode.TP_MIX_EP
 
     @property
     def tp_size(self):

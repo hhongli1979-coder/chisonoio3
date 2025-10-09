@@ -187,10 +187,7 @@ class ReplicatedLinear(LinearBase):
         quant_config: Optional[QuantizationConfig] = None,
         prefix: str = "",
         *,
-        return_bias: bool = True,
-        optim_tp_ep_gating_perf: bool = False,
-        expert_start_index=None,
-        expert_end_index=None,
+        return_bias: bool = True
     ):
         super().__init__(input_size,
                          output_size,
@@ -219,10 +216,6 @@ class ReplicatedLinear(LinearBase):
         else:
             self.bias = None
 
-        self.optim_tp_ep_gating_perf = optim_tp_ep_gating_perf
-        self.expert_start_index = expert_start_index
-        self.expert_end_index = expert_end_index
-
     def weight_loader(self, param: Parameter, loaded_weight: Tensor):
         loaded_weight = loaded_weight[:]
         if len(loaded_weight.shape) == 0:
@@ -231,19 +224,6 @@ class ReplicatedLinear(LinearBase):
         assert param.shape == loaded_weight.shape, (
             f"Tried to load weights of size {loaded_weight.size()}"
             f"to a parameter of size {param.size()}")
-
-        if self.optim_tp_ep_gating_perf:
-            if self.expert_start_index is None \
-              or self.expert_end_index is None:
-                raise ValueError(
-                    "If setting optim_tp_ep_gating_perf, expert_start_index "
-                    "and expert_end_index must be set too.")
-            rearange_weight = [
-                loaded_weight[self.expert_start_index:self.expert_end_index],
-                loaded_weight[:self.expert_start_index],
-                loaded_weight[self.expert_end_index:]
-            ]
-            loaded_weight = np.concatenate(rearange_weight, axis=0)
 
         param.set_data(ms.from_numpy(loaded_weight))
 

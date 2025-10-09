@@ -120,18 +120,14 @@ class Qwen3MoeSparseMoeBlock(nn.Cell):
                                 reduce_results=False,
                                 renormalize=config.norm_topk_prob,
                                 quant_config=quant_config,
-                                prefix=f"{prefix}.experts",
-                                optim_tp_ep_gating_perf=True)
+                                prefix=f"{prefix}.experts")
 
         self.gate = ReplicatedLinear(
             config.hidden_size,
             config.num_experts,
             bias=False,
             quant_config=None,
-            prefix=f"{prefix}.gate",
-            optim_tp_ep_gating_perf=self.experts.optim_tp_ep_gating_perf,
-            expert_start_index=self.experts.expert_start_index,
-            expert_end_index=self.experts.expert_end_index,
+            prefix=f"{prefix}.gate"
         )
 
     def construct(self, hidden_states: Tensor, dp_pad_index, dp_unpad_index,
