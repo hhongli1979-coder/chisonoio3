@@ -129,9 +129,10 @@ class Qwen3MoeSparseMoeBlock(nn.Cell):
             prefix=f"{prefix}.gate"
         )
 
-    def construct(self, hidden_states: Tensor, dp_pad_index, dp_unpad_index,
-                  dp_pad_index_with_offset,
-                  dp_unpad_index_total_with_offset) -> Tensor:
+    def construct(self, hidden_states: Tensor,
+                  dp_pad_index=None, dp_unpad_index=None,
+                  dp_pad_index_with_offset=None,
+                  dp_unpad_index_total_with_offset=None) -> Tensor:
         # NOTE: hidden_states can have either 1D or 2D shape.
         orig_shape = hidden_states.shape
         hidden_dim = hidden_states.shape[-1]
