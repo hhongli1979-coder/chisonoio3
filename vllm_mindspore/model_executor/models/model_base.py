@@ -385,24 +385,23 @@ class NativeModel(MsModelBase):
         self.prefill_graph = None
         self.decode_graph = None
 
-        self.supports_moe_dp_tp = supports_moe_dp_tp(self)
-        if self.supports_moe_dp_tp:
-            # some configure for MOE
+        if supports_moe_dp_tp(self):
+            # check if need pad input for MOE Model when DP > 1
             custom_ep_size = \
                 vllm_config.additional_config.get("expert_parallel", 1) \
                 if vllm_config.additional_config is not None else 1
-            if get_dp_group().world_size > 1 and \
-               (not self.parallel_config.enable_expert_parallel or
-                get_ep_group().world_size // int(custom_ep_size) > 1):
+            pure_ep = self.parallel_config.enable_expert_parallel and \
+                (get_ep_group().world_size // int(custom_ep_size)) == 1
+            if get_dp_group().world_size > 1 and not pure_ep:
                 # If moe running tensor parallel under data parallel context,
                 # the inputs need to be pad for moe allgather.
-                self.moe_dp_pad = True
+                self.dp_need_pad_input = True
                 self.dp_group = get_dp_group().device_group._name
                 self.dp_cpu_group = get_dp_group().cpu_group._name
                 self.dp_world_size = get_dp_group().world_size
                 self.dp_rank = get_dp_group().rank_in_group
             else:
-                self.moe_dp_pad = False
+                self.dp_need_pad_input = False
 
     @property
     def ready_model(self) -> nn.Cell:
@@ -489,15 +488,15 @@ class NativeModel(MsModelBase):
         dyn_q_seq_lens = Tensor(shape=[None], dtype=mstype.int32)
         dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
 
-        if self.supports_moe_dp_tp:
+        if supports_moe_dp_tp(self):
             dyn_dp_pad_index = (Tensor(shape=[None], dtype=mstype.int32)
-                                if self.moe_dp_pad else None)
+                                if self.dp_need_pad_input else None)
             dyn_dp_unpad_index = (Tensor(shape=[None], dtype=mstype.int32)
-                                  if self.moe_dp_pad else None)
+                                  if self.dp_need_pad_input else None)
             dyn_dp_pad_index_with_offset = (Tensor(
-                shape=[None], dtype=mstype.int32) if self.moe_dp_pad else None)
+                shape=[None], dtype=mstype.int32) if self.dp_need_pad_input else None)
             dyn_dp_unpad_index_total_with_offset = (Tensor(
-                shape=[None], dtype=mstype.int32) if self.moe_dp_pad else None)
+                shape=[None], dtype=mstype.int32) if self.dp_need_pad_input else None)
             self.ready_model.set_inputs(
                 dyn_input_ids, dyn_position_ids, dyn_key_caches,
                 dyn_value_caches, dyn_slot_mapping, dynamic_attention_mask,
@@ -520,7 +519,7 @@ class NativeModel(MsModelBase):
         """
         prepare moe tp + ep padding indices for models that support moe tp + ep.
         """
-        if self.moe_dp_pad:
+        if self.dp_need_pad_input:
             dp_meta = get_forward_context().dp_metadata
             token_num_total_cumsum = dp_meta.cu_tokens_across_dp_cpu
             max_token_num = dp_meta.max_tokens_across_dp_cpu
@@ -587,7 +586,7 @@ class NativeModel(MsModelBase):
         new_model_inputs["intermediate_tensors"] = intermediate_tensors
         new_model_inputs["inputs_embeds"] = inputs_embeds
 
-        if getattr(self, "supports_moe_dp_tp", False):
+        if supports_moe_dp_tp(self):
             dp_unpad_index, dp_pad_index, dp_pad_index_total_with_offset, \
             dp_unpad_index_total_with_offset = self.prepare_moe_tp_ep_inputs()
             new_model_inputs["dp_unpad_index"] = dp_unpad_index

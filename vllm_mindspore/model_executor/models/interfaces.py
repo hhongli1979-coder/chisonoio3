@@ -116,8 +116,8 @@ class SupportesMoeDpTp(Protocol):
     The interface required for MoE models that MoE layer
     supports TP parallel under DP Context.
     """
-    support_moe_dp_tp = True
+    support_moe_dp_tp: ClassVar[Literal[True]] = True
 
 
-def supports_moe_dp_tp(model):
+def supports_moe_dp_tp(model: object) -> bool:
     return getattr(model, "support_moe_dp_tp", False)
