@@ -89,7 +89,9 @@ class Qwen3MoeMLP(nn.Cell):
                              "Only silu is supported for now.")
         self.act_fn = SiluAndMul()
 
-    def construct(self, x):
+    def construct(self, x, dp_pad_index=None, dp_unpad_index=None,
+                  dp_pad_index_with_offset=None,
+                  dp_unpad_index_total_with_offset=None):
         gate_up, _ = self.gate_up_proj(x)
         x = self.act_fn(gate_up)
         x, _ = self.down_proj(x)
@@ -129,7 +131,7 @@ class Qwen3MoeSparseMoeBlock(nn.Cell):
             prefix=f"{prefix}.gate"
         )
 
-    def construct(self, hidden_states: Tensor,
+    def construct(self, hidden_states,
                   dp_pad_index=None, dp_unpad_index=None,
                   dp_pad_index_with_offset=None,
                   dp_unpad_index_total_with_offset=None) -> Tensor:

@@ -77,7 +77,6 @@ class FusedExperts(nn.Cell):
         self.ep_size = moe_config.moe_parallel_config.ep_size
         self.ep_rank = moe_config.moe_parallel_config.ep_rank
         self.dp_size = moe_config.moe_parallel_config.dp_size
-        # self.optim_tp_ep_gating_perf = moe_config.optim_tp_ep_gating_perf
         if self.ep_size > 1:
             experts_num_map = [(self.experts_num // self.ep_size)
                                for _ in range(self.ep_size - 1)]
