@@ -397,13 +397,13 @@ class NativeModel(MsModelBase):
                     raise ValueError(
                         "Model does not support moe dp tp, "
                         "please implement `supports_moe_dp_tp` in models.")
-                self.moe_dp_tp_need_pad = True
+                self.moe_dp_need_pad = True
                 self.dp_group = get_dp_group().device_group._name
                 self.dp_cpu_group = get_dp_group().cpu_group._name
                 self.dp_world_size = get_dp_group().world_size
                 self.dp_rank = get_dp_group().rank_in_group
             else:
-                self.moe_dp_tp_need_pad = False
+                self.moe_dp_need_pad = False
 
     @property
     def ready_model(self) -> nn.Cell:
@@ -492,13 +492,13 @@ class NativeModel(MsModelBase):
 
         if supports_moe_dp_tp(self):
             dyn_dp_pad_index = (Tensor(shape=[None], dtype=mstype.int32)
-                                if self.dp_need_pad_input else None)
+                                if self.moe_dp_need_pad else None)
             dyn_dp_unpad_index = (Tensor(shape=[None], dtype=mstype.int32)
-                                  if self.dp_need_pad_input else None)
+                                  if self.moe_dp_need_pad else None)
             dyn_dp_pad_index_with_offset = (Tensor(
-                shape=[None], dtype=mstype.int32) if self.dp_need_pad_input else None)
+                shape=[None], dtype=mstype.int32) if self.moe_dp_need_pad else None)
             dyn_dp_unpad_index_total_with_offset = (Tensor(
-                shape=[None], dtype=mstype.int32) if self.dp_need_pad_input else None)
+                shape=[None], dtype=mstype.int32) if self.moe_dp_need_pad else None)
             self.ready_model.set_inputs(
                 dyn_input_ids, dyn_position_ids, dyn_key_caches,
                 dyn_value_caches, dyn_slot_mapping, dynamic_attention_mask,
@@ -521,7 +521,7 @@ class NativeModel(MsModelBase):
         """
         prepare moe padding indices to support moe dp + tp.
         """
-        if self.moe_dp_tp_need_pad:
+        if self.moe_dp_need_pad:
             dp_meta = get_forward_context().dp_metadata
             token_num_total_cumsum = dp_meta.cu_tokens_across_dp_cpu
             max_token_num = dp_meta.max_tokens_across_dp_cpu
