@@ -89,8 +89,7 @@ class Qwen3MoeMLP(nn.Cell):
                              "Only silu is supported for now.")
         self.act_fn = SiluAndMul()
 
-    def construct(self, x, dp_pad_index, dp_unpad_index,
-                  dp_unpad_index_total_with_offset):
+    def construct(self, x):
         gate_up, _ = self.gate_up_proj(x)
         x = self.act_fn(gate_up)
         x, _ = self.down_proj(x)
