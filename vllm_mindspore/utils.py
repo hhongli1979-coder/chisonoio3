@@ -39,6 +39,7 @@ else:
     Library = None
 
 import mindspore as ms
+from mindspore import Tensor
 from mindspore import dtype as mstype
 from mindspore.common.initializer import Zero
 from vllm.logger import init_logger
@@ -453,3 +454,20 @@ def ms_memory_profiling(
     result.non_torch_increase = diff_from_create.non_torch_memory
     result.profile_time = diff_profile.timestamp
     result.non_kv_cache_memory = result.non_torch_increase + result.torch_peak_increase + result.weights_memory  # noqa
+
+
+def convert_pin(input_tensor):
+    """Convert tensor to pinned memory if it's on CPU and not already pinned.
+
+    Args:
+        input_tensor: Input tensor to convert
+
+    Returns:
+        Tensor with pinned memory if applicable, otherwise original tensor
+    """
+    if not isinstance(input_tensor, Tensor):
+        return input_tensor
+    if input_tensor._ms_device == "CPU":
+        input_pined = input_tensor.pin_memory()
+        return input_pined
+    return input_tensor

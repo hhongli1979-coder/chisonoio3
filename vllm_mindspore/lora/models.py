@@ -33,6 +33,7 @@ from vllm.model_executor.models.utils import WeightsMapper
 from vllm.utils import is_pin_memory_available
 
 from vllm_mindspore.lora.layers import BaseLayerWithLoRA
+from vllm_mindspore.utils import convert_pin
 
 _GLOBAL_LORA_ID = 0
 
@@ -77,10 +78,9 @@ def from_lora_tensors(
                 if embeddings_module:
                     lora_embeddings_tensor = embeddings[
                         embedding_modules[embeddings_module]]
-                    if pin_memory and \
-                            lora_embeddings_tensor._ms_device == "CPU":
-                        lora_embeddings_tensor = (
-                            lora_embeddings_tensor.pin_memory())
+                    if pin_memory:
+                        lora_embeddings_tensor = convert_pin(
+                            lora_embeddings_tensor)
             loras[module_name] = LoRALayerWeights.from_config(
                 module_name, peft_helper, lora_embeddings_tensor)
 
@@ -88,14 +88,14 @@ def from_lora_tensors(
             # vllm-mindspore remove tensor device
             loras[module_name].bias = tensor.to(dtype=dtype).t()
             bias = tensor.to(dtype=dtype).t()
-            if pin_memory and bias._ms_device == "CPU":
-                bias = bias.pin_memory()
+            if pin_memory:
+                bias = convert_pin(bias)
             loras[module_name].bias = bias
         elif is_lora_a:
             loras[module_name].lora_a = tensor.to(dtype=dtype).t()
-            if pin_memory and loras[module_name].lora_a._ms_device == "CPU":
-                loras[module_name].lora_a = loras[
-                    module_name].lora_a.pin_memory()
+            if pin_memory:
+                loras[module_name].lora_a = convert_pin(
+                    loras[module_name].lora_a)
         else:
             loras[module_name].lora_b = tensor.to(dtype=dtype).t()
             assert embedding_padding_modules is not None
@@ -106,9 +106,9 @@ def from_lora_tensors(
                 addition = target_embedding_padding - lora_b.shape[1]
                 loras[module_name].lora_b = mint.nn.functional.pad(
                     lora_b, (0, addition))
-            if pin_memory and loras[module_name].lora_b._ms_device == "CPU":
-                loras[module_name].lora_b = loras[
-                    module_name].lora_b.pin_memory()
+            if pin_memory:
+                loras[module_name].lora_b = convert_pin(
+                    loras[module_name].lora_b)
 
     for lora in loras.values():
         lora.optimize()

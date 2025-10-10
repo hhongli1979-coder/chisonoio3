@@ -27,11 +27,15 @@ import torch
 from mindspore import Generator as msGenerator
 from mindspore import Tensor, mint, mutable
 from vllm.attention import AttentionType
+from vllm.distributed.parallel_state import get_pp_group
+from vllm.forward_context import set_forward_context
 from vllm.logger import init_logger
 from vllm.sampling_params import SamplingType
+from vllm.v1.attention.backends.utils import CommonAttentionMetadata
 from vllm.v1.kv_cache_interface import (FullAttentionSpec, KVCacheConfig,
                                         KVCacheSpec, SlidingWindowSpec)
 from vllm.v1.outputs import ModelRunnerOutput
+from vllm.v1.spec_decode.eagle import EagleProposer
 from vllm.v1.spec_decode.metadata import SpecDecodeMetadata
 from vllm.v1.utils import bind_kv_cache
 from vllm.v1.worker.gpu_input_batch import CachedRequestState
@@ -40,7 +44,7 @@ from vllm.v1.worker.utils import initialize_kv_cache_for_kv_sharing
 from vllm_mindspore.model_executor.layers.rotary_embedding import (
     InferMRotaryEmbedding as MRotaryEmbedding)
 from vllm_mindspore.model_executor.models.utils import is_use_ringmla
-from vllm_mindspore.utils import (create_kv_cache, get_dtype_size,
+from vllm_mindspore.utils import (convert_pin, create_kv_cache, get_dtype_size,
                                   get_valid_dtype, is_310p)
 from vllm_mindspore.v1.kv_cache_interface import MLAQuantFullAttentionSpec
 
@@ -209,6 +213,116 @@ def _prepare_inputs(
         self.set_active_loras(self.input_batch, num_scheduled_tokens)
 
     return attn_metadata, logits_indices, spec_decode_metadata
+
+
+@torch.inference_mode()
+def _dummy_run(
+    self,
+    num_tokens: int,
+    skip_attn: bool = True,
+) -> torch.Tensor:
+
+    # Padding for DP
+    num_pad, num_tokens_across_dp = self.get_dp_padding(num_tokens)
+    num_tokens += num_pad
+
+    # Set num_scheduled_tokens based on num_tokens and max_num_seqs
+    # for dummy run with LoRA so that the num_reqs collectively
+    # has num_tokens in total.
+    assert num_tokens <= self.scheduler_config.max_num_batched_tokens
+    max_num_reqs = self.scheduler_config.max_num_seqs
+    num_reqs = min(num_tokens, max_num_reqs)
+    min_tokens_per_req = num_tokens // num_reqs
+    num_scheduled_tokens_list = [min_tokens_per_req] * num_reqs
+    num_scheduled_tokens_list[-1] += num_tokens % num_reqs
+    assert sum(num_scheduled_tokens_list) == num_tokens
+    assert len(num_scheduled_tokens_list) == num_reqs
+    num_scheduled_tokens = np.array(num_scheduled_tokens_list, dtype=np.int32)
+
+    if skip_attn:
+        attn_metadata: Optional[dict[str, Any]] = None
+    else:
+        query_start_loc = self.query_start_loc[:num_reqs + 1]
+        # Make sure max_model_len is used at the graph capture time.
+        self.seq_lens_np[:num_reqs] = self.max_model_len
+        self.seq_lens_np[num_reqs:] = 0
+        self.seq_lens[:num_reqs].copy_(self.seq_lens_cpu[:num_reqs],
+                                       non_blocking=True)
+        seq_lens = self.seq_lens[:num_reqs]
+
+        common_attn_metadata = CommonAttentionMetadata(
+            query_start_loc=query_start_loc, seq_lens=seq_lens)
+
+        attn_metadata = {}
+        for kv_cache_group_id, kv_cache_group_spec in enumerate(
+                self.kv_cache_config.kv_cache_groups):
+            attn_metadata_i = (
+                self.attn_metadata_builders[kv_cache_group_id].build(
+                    num_reqs=num_reqs,
+                    num_actual_tokens=num_tokens,
+                    max_query_len=num_tokens,
+                    common_prefix_len=0,
+                    common_attn_metadata=common_attn_metadata,
+                ))
+            for layer_name in kv_cache_group_spec.layer_names:
+                attn_metadata[layer_name] = attn_metadata_i
+
+    with self.maybe_dummy_run_with_lora(self.lora_config,
+                                        num_scheduled_tokens):
+        model = self.model
+        if self.is_multimodal_model:
+            input_ids = None
+            inputs_embeds = self.inputs_embeds[:num_tokens]
+        else:
+            input_ids = self.input_ids[:num_tokens]
+            inputs_embeds = None
+        if self.uses_mrope:
+            positions = self.mrope_positions[:, :num_tokens]
+        else:
+            positions = self.positions[:num_tokens]
+
+        if get_pp_group().is_first_rank:
+            intermediate_tensors = None
+        else:
+            if self.intermediate_tensors is None:
+                self.intermediate_tensors = (
+                    self.model.make_empty_intermediate_tensors(
+                        batch_size=self.max_num_tokens,
+                        dtype=self.model_config.dtype,
+                        device=self.device))
+
+            intermediate_tensors = self.sync_and_slice_intermediate_tensors(
+                num_tokens, None, False)
+
+        with self.maybe_randomize_inputs(input_ids), set_forward_context(
+                attn_metadata,
+                self.vllm_config,
+                num_tokens=num_tokens,
+                num_tokens_across_dp=num_tokens_across_dp):
+            outputs = model(
+                input_ids=input_ids,
+                positions=positions,
+                intermediate_tensors=intermediate_tensors,
+                inputs_embeds=inputs_embeds,
+            )
+        if self.use_aux_hidden_state_outputs:
+            hidden_states, _ = outputs
+        else:
+            hidden_states = outputs
+
+        if self.speculative_config and self.speculative_config.use_eagle():
+            assert isinstance(self.drafter, EagleProposer)
+            self.drafter.dummy_run(num_tokens)
+
+    logit_indices = np.cumsum(num_scheduled_tokens) - 1
+
+    # NOTE: vLLM-MindSpore Plugin:
+    # In asynchronous copying scenarios, if the data is not pin_memory,
+    # it will revert back to synchronous copying and cause interruption,
+    # resulting in slower execution performance.
+    logit_indices = convert_pin(ms.from_numpy(logit_indices))
+
+    return hidden_states[logit_indices]
 
 
 def create_block(shape, dtype, name=None, device=None):
