@@ -52,7 +52,8 @@ from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import (
     ParallelLMHead, VocabParallelEmbedding)
 from vllm_mindspore.model_executor.model_loader.weight_utils import (
     default_weight_loader)
-from vllm_mindspore.model_executor.models.interfaces import SupportesMoeDpTp
+from vllm_mindspore.model_executor.models.interfaces import (SupportesMoeDpTp,
+                                                             MixtureOfExperts)
 from vllm_mindspore.model_executor.models.model_base import NativeModel
 from vllm_mindspore.model_executor.models.utils import (
     extract_layer_index, is_pp_missing_parameter,
@@ -505,7 +506,7 @@ class Qwen3MoeModel(nn.Cell):
         return loaded_params
 
 
-class Qwen3MoeForCausalLM(NativeModel, SupportesMoeDpTp):
+class Qwen3MoeForCausalLM(NativeModel, SupportesMoeDpTp, MixtureOfExperts):
     packed_modules_mapping = {
         "qkv_proj": [
             "q_proj",

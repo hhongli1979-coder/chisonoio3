@@ -33,7 +33,8 @@ from vllm.sequence import IntermediateTensors
 
 from vllm_mindspore.model_executor.models.attention_mask import (
     LowerTriangularMask)
-from vllm_mindspore.model_executor.models.interfaces import supports_moe_dp_tp
+from vllm_mindspore.model_executor.models.interfaces import (supports_moe_dp_tp,
+                                                             is_mixture_of_experts)
 from vllm_mindspore.model_executor.models.utils import is_use_ringmla
 from vllm_mindspore.model_executor.utils import set_model_context
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE, create_kv_cache
@@ -385,23 +386,24 @@ class NativeModel(MsModelBase):
         self.prefill_graph = None
         self.decode_graph = None
 
-        if supports_moe_dp_tp(self):
-            # check if need pad input for MOE Model when DP > 1
+        if is_mixture_of_experts(self):
             custom_ep_size = \
                 vllm_config.additional_config.get("expert_parallel", 1) \
                 if vllm_config.additional_config is not None else 1
             pure_ep = self.parallel_config.enable_expert_parallel and \
                 (get_ep_group().world_size // int(custom_ep_size)) == 1
             if get_dp_group().world_size > 1 and not pure_ep:
-                # If moe running tensor parallel under data parallel context,
-                # the inputs need to be pad for moe allgather.
-                self.dp_need_pad_input = True
+                if not supports_moe_dp_tp(self):
+                    raise ValueError(
+                        "Model does not support moe dp tp, "
+                        "please implement `supports_moe_dp_tp` in models.")
+                self.moe_dp_tp_need_pad = True
                 self.dp_group = get_dp_group().device_group._name
                 self.dp_cpu_group = get_dp_group().cpu_group._name
                 self.dp_world_size = get_dp_group().world_size
                 self.dp_rank = get_dp_group().rank_in_group
             else:
-                self.dp_need_pad_input = False
+                self.moe_dp_tp_need_pad = False
 
     @property
     def ready_model(self) -> nn.Cell:
@@ -515,11 +517,11 @@ class NativeModel(MsModelBase):
                                        dtype=self.model_config.dtype)
         self.ready_lm_head.set_inputs(dynamic_hidden_states)
 
-    def prepare_moe_tp_ep_inputs(self):
+    def prepare_moe_dp_tp_inputs(self):
         """
-        prepare moe tp + ep padding indices for models that support moe tp + ep.
+        prepare moe padding indices to support moe dp + tp.
         """
-        if self.dp_need_pad_input:
+        if self.moe_dp_tp_need_pad:
             dp_meta = get_forward_context().dp_metadata
             token_num_total_cumsum = dp_meta.cu_tokens_across_dp_cpu
             max_token_num = dp_meta.max_tokens_across_dp_cpu
@@ -588,7 +590,7 @@ class NativeModel(MsModelBase):
 
         if supports_moe_dp_tp(self):
             dp_unpad_index, dp_pad_index, dp_pad_index_total_with_offset, \
-            dp_unpad_index_total_with_offset = self.prepare_moe_tp_ep_inputs()
+            dp_unpad_index_total_with_offset = self.prepare_moe_dp_tp_inputs()
             new_model_inputs["dp_unpad_index"] = dp_unpad_index
             new_model_inputs["dp_pad_index"] = dp_pad_index
             new_model_inputs["dp_pad_index_total_with_offset"] = \
