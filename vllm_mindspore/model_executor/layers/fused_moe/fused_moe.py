@@ -29,8 +29,9 @@ from mindspore.ops.auto_generate import (GroupedMatmulV4, MoeDistributeCombine,
                                          MoeInitRoutingV2, MoeTokenUnpermute)
 from vllm.distributed.parallel_state import get_ep_group
 
-from vllm_mindspore.utils import is_910b
 from vllm_mindspore.model_executor.layers.fused_moe.config import MoeMode
+from vllm_mindspore.utils import is_910b
+
 
 def fused_topk(
     hidden_states: Tensor,
@@ -172,8 +173,8 @@ class FusedExperts(nn.Cell):
         expert_output = mint.nan_to_num(expert_output, 0, 0, 0)
         return expert_output
 
-    def run_tp(self, hidden_states, w1, w2, topk_ids, topk_weights,
-               activation, global_num_experts):
+    def run_tp(self, hidden_states, w1, w2, topk_ids, topk_weights, activation,
+               global_num_experts):
         topk_weights = topk_weights.astype(hidden_states.dtype)
         topk_ids = topk_ids.astype(ms.int32)
 
@@ -210,8 +211,7 @@ class FusedExperts(nn.Cell):
         local_topk_ids = local_topk_ids.astype(ms.int32)
         # trick: if tp + ep moe, means ep_size > 1,
         # and expert will be distributed across ep_size,
-        # so except last ep rank, 
-        # max(local_topk_ids) < self.experts_num - 1.
+        # so except last ep rank, max(local_topk_ids) self.experts_num - 1.
         # It will allow ffn not compute the expert output,
         # which are not assigned to this ep rank.
         local_topk_ids = ops.masked_fill(local_topk_ids, topk_mask,
@@ -242,6 +242,6 @@ class FusedExperts(nn.Cell):
                                               restore_shape=None)
         return moe_output
 
-    def run_ep(self, hidden_states, w1, w2, topk_ids, topk_weights,
-               activation, global_num_experts):
+    def run_ep(self, hidden_states, w1, w2, topk_ids, topk_weights, activation,
+               global_num_experts):
         raise NotImplementedError("ep mode not implemented yet.")

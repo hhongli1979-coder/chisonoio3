@@ -33,8 +33,8 @@ from vllm.sequence import IntermediateTensors
 
 from vllm_mindspore.model_executor.models.attention_mask import (
     LowerTriangularMask)
-from vllm_mindspore.model_executor.models.interfaces import (supports_moe_dp_tp,
-                                                             is_mixture_of_experts)
+from vllm_mindspore.model_executor.models.interfaces import (
+    is_mixture_of_experts, supports_moe_dp_tp)
 from vllm_mindspore.model_executor.models.utils import is_use_ringmla
 from vllm_mindspore.model_executor.utils import set_model_context
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE, create_kv_cache
@@ -495,10 +495,12 @@ class NativeModel(MsModelBase):
                                 if self.moe_dp_need_pad else None)
             dyn_dp_unpad_index = (Tensor(shape=[None], dtype=mstype.int32)
                                   if self.moe_dp_need_pad else None)
-            dyn_dp_pad_index_with_offset = (Tensor(
-                shape=[None], dtype=mstype.int32) if self.moe_dp_need_pad else None)
+            dyn_dp_pad_index_with_offset = (Tensor(shape=[None],
+                                                   dtype=mstype.int32)
+                                            if self.moe_dp_need_pad else None)
             dyn_dp_unpad_index_total_with_offset = (Tensor(
-                shape=[None], dtype=mstype.int32) if self.moe_dp_need_pad else None)
+                shape=[None], dtype=mstype.int32) if self.moe_dp_need_pad else
+                                                    None)
             self.ready_model.set_inputs(
                 dyn_input_ids, dyn_position_ids, dyn_key_caches,
                 dyn_value_caches, dyn_slot_mapping, dynamic_attention_mask,

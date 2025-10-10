@@ -52,8 +52,8 @@ from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import (
     ParallelLMHead, VocabParallelEmbedding)
 from vllm_mindspore.model_executor.model_loader.weight_utils import (
     default_weight_loader)
-from vllm_mindspore.model_executor.models.interfaces import (SupportesMoeDpTp,
-                                                             MixtureOfExperts)
+from vllm_mindspore.model_executor.models.interfaces import (MixtureOfExperts,
+                                                             SupportesMoeDpTp)
 from vllm_mindspore.model_executor.models.model_base import NativeModel
 from vllm_mindspore.model_executor.models.utils import (
     extract_layer_index, is_pp_missing_parameter,
@@ -90,7 +90,10 @@ class Qwen3MoeMLP(nn.Cell):
                              "Only silu is supported for now.")
         self.act_fn = SiluAndMul()
 
-    def construct(self, x, dp_pad_index=None, dp_unpad_index=None,
+    def construct(self,
+                  x,
+                  dp_pad_index=None,
+                  dp_unpad_index=None,
                   dp_pad_index_with_offset=None,
                   dp_unpad_index_total_with_offset=None):
         gate_up, _ = self.gate_up_proj(x)
@@ -124,16 +127,16 @@ class Qwen3MoeSparseMoeBlock(nn.Cell):
                                 quant_config=quant_config,
                                 prefix=f"{prefix}.experts")
 
-        self.gate = ReplicatedLinear(
-            config.hidden_size,
-            config.num_experts,
-            bias=False,
-            quant_config=None,
-            prefix=f"{prefix}.gate"
-        )
+        self.gate = ReplicatedLinear(config.hidden_size,
+                                     config.num_experts,
+                                     bias=False,
+                                     quant_config=None,
+                                     prefix=f"{prefix}.gate")
 
-    def construct(self, hidden_states,
-                  dp_pad_index=None, dp_unpad_index=None,
+    def construct(self,
+                  hidden_states,
+                  dp_pad_index=None,
+                  dp_unpad_index=None,
                   dp_pad_index_with_offset=None,
                   dp_unpad_index_total_with_offset=None) -> Tensor:
         # NOTE: hidden_states can have either 1D or 2D shape.

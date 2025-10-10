@@ -21,9 +21,9 @@
 from collections.abc import Iterable, MutableSequence
 from typing import (TYPE_CHECKING, ClassVar, Literal, Optional, Protocol,
                     Union, overload, runtime_checkable)
-from typing_extensions import TypeIs
 
 from mindspore import Tensor
+from typing_extensions import TypeIs
 
 if TYPE_CHECKING:
     from vllm.attention import AttentionMetadata

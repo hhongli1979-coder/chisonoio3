@@ -35,14 +35,13 @@ from vllm.model_executor.layers.quantization.base_config import (
 from vllm.model_executor.utils import set_weight_attrs
 
 from vllm_mindspore.model_executor.layers.fused_moe.config import (
-    FusedMoEConfig, FusedMoEParallelConfig)
+    FusedMoEConfig, FusedMoEParallelConfig, MoeMode)
 from vllm_mindspore.model_executor.layers.fused_moe.fused_moe import (
     FusedExperts, fused_topk, grouped_topk)
 from vllm_mindspore.model_executor.layers.quantization.base_config import (
     QuantizeMethodBase)
 from vllm_mindspore.model_executor.model_loader.weight_utils import (
     split_loaded_weight)
-from vllm_mindspore.model_executor.layers.fused_moe.config import MoeMode
 
 logger = init_logger(__name__)
 
@@ -237,28 +236,27 @@ class FusedMoE(nn.Cell):
     """
 
     def __init__(
-        self,
-        num_experts: int,  # Global number of experts
-        top_k: int,
-        hidden_size: int,
-        intermediate_size: int,
-        params_dtype=None,
-        reduce_results: bool = False,
-        renormalize: bool = True,
-        use_grouped_topk: bool = False,
-        num_expert_group: Optional[int] = None,
-        topk_group: Optional[int] = None,
-        quant_config: Optional[QuantizationConfig] = None,
-        tp_size: Optional[int] = None,
-        ep_size: Optional[int] = None,
-        dp_size: Optional[int] = None,
-        prefix: str = "",
-        custom_routing_function: Optional[Callable] = None,
-        scoring_func: str = "softmax",
-        e_score_correction_bias: Optional[Tensor] = None,
-        apply_router_weight_on_input: bool = False,
-        activation: str = "silu"
-    ):
+            self,
+            num_experts: int,  # Global number of experts
+            top_k: int,
+            hidden_size: int,
+            intermediate_size: int,
+            params_dtype=None,
+            reduce_results: bool = False,
+            renormalize: bool = True,
+            use_grouped_topk: bool = False,
+            num_expert_group: Optional[int] = None,
+            topk_group: Optional[int] = None,
+            quant_config: Optional[QuantizationConfig] = None,
+            tp_size: Optional[int] = None,
+            ep_size: Optional[int] = None,
+            dp_size: Optional[int] = None,
+            prefix: str = "",
+            custom_routing_function: Optional[Callable] = None,
+            scoring_func: str = "softmax",
+            e_score_correction_bias: Optional[Tensor] = None,
+            apply_router_weight_on_input: bool = False,
+            activation: str = "silu"):
         super().__init__()
 
         # TODO： to support apply_router_weight_on_input
