@@ -205,7 +205,7 @@ def get_ms_model_architecture(
 def ms_device_loading_context(module, target_device):
     if target_device != "cuda":
         raise NotImplementedError(
-            f"vLLM-Mindspore Plugin only supports loading model on "
+            f"VLLM-Mindspore Plugin only supports loading model on "
             f"'cuda' device now, but got '{target_device}'.")
     yield module
     return
