@@ -39,8 +39,8 @@ from vllm_mindspore.model_executor.models.mf_models.config import gen_mf_config
 from vllm_mindspore.model_executor.models.model_base import (
     AttentionWrapper, MLAAttentionWrapper, MsModelBase)
 from vllm_mindspore.model_executor.models.utils import (
-    convert_pin, is_use_ringmla, make_empty_intermediate_tensors_factory)
-from vllm_mindspore.utils import is_310p
+    is_use_ringmla, make_empty_intermediate_tensors_factory)
+from vllm_mindspore.utils import convert_pin, is_310p
 
 logger = init_logger(__name__)
 
@@ -211,7 +211,11 @@ class MindFormersForCausalLM(MsModelBase, SupportsPP):
         if dp_size == 1 or (dp_size == ep_size and tp_size == 1):
             return None, None, None, None
 
-        tokens_len_per_dp = q_seq_len.sum().reshape(-1)
+        # NOTE: vLLM-MindSpore Plugin:
+        # In asynchronous copying scenarios, if the data is not pin_memory,
+        # it will revert back to synchronous copying and cause interruption,
+        # resulting in slower execution performance.
+        tokens_len_per_dp = convert_pin(q_seq_len).sum().reshape(-1)
         tokens_len_per_dp = get_dp_group().all_gather(tokens_len_per_dp)
         tokens_len_per_dp = tokens_len_per_dp.asnumpy()
 
@@ -306,6 +310,16 @@ class MindFormersForCausalLM(MsModelBase, SupportsPP):
         else:
             # V1
             is_prefill = attn_metadata.max_context_lens == 0
+
+            # NOTE: vLLM-MindSpore Plugin:
+            # In asynchronous copying scenarios, if the data is not pin_memory,
+            # it will revert back to synchronous copying and cause interruption,
+            # resulting in slower execution performance.
+            attn_metadata.context_lens = convert_pin(
+                attn_metadata.context_lens)
+            attn_metadata.num_prompt_tokens = convert_pin(
+                attn_metadata.num_prompt_tokens)
+
             is_ringmla_chunked = \
                 self.use_ringmla and not is_prefill and \
                 bool((attn_metadata.context_lens - \
