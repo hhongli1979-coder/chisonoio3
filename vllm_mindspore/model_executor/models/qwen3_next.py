@@ -63,7 +63,8 @@ from vllm_mindspore.model_executor.models.qwen3_moe import Qwen3MoeAttention, \
     Qwen3MoeSparseMoeBlock, Qwen3MoeMLP, Qwen3MoeModel
 from vllm_mindspore.model_executor.utils import get_model_context
 
-from vllm_mindspore.model_executor.models.triton_kernels import fused_gdn_gating
+from vllm_mindspore.model_executor.models.triton_kernels import fused_gdn_gating, \
+    fused_sigmoid_gating_delta_rule_update_npu, fused_recurrent_gated_delta_rule_fwd
 
 logger = init_logger(__name__)
 
@@ -637,11 +638,6 @@ class GDNAttention(nn.Cell):
                 and seq_len == 1
         )
 
-        # getting projected states from cache if it exists
-        if cache_params is not None:
-            conv_state = cache_params.conv_state[cache_params.state_indices_tensor].transpose(1, 2)
-            recurrent_state = cache_params.temporal_state[cache_params.state_indices_tensor]
-
         projected_states_qkvz = self.in_proj_qkvz(hidden_states)
         projected_states_ba = self.in_proj_ba(hidden_states)
         query, key, value, z, b, a = self.fix_query_key_value_ordering(projected_states_qkvz, projected_states_ba)
@@ -651,6 +647,8 @@ class GDNAttention(nn.Cell):
         mixed_qkv = mixed_qkv.transpose(1, 2)
 
         if use_precomputed_states:
+            # getting projected states from cache
+            conv_state = cache_params.conv_state[cache_params.state_indices_tensor].transpose(1, 2)
             # 2. Convolution sequence transformation
             # NOTE: the conv state is updated in `causal_conv1d_update`
             mixed_qkv, conv_state = self.causal_conv1d_update(
@@ -698,6 +696,11 @@ class GDNAttention(nn.Cell):
             key = key.repeat_interleave(self.num_v_heads // self.num_k_heads, dim=2)
 
         if not use_precomputed_states:
+            # beta = mint.sigmoid(b)
+            # g = fused_gdn_gating(self.A_log * 1.0, a, self.dt_bias * 1.0)
+            # if self.num_v_heads // self.num_k_heads > 1:
+            #     query = query.repeat_interleave(self.num_v_heads // self.num_k_heads, dim=2)
+            #     key = key.repeat_interleave(self.num_v_heads // self.num_k_heads, dim=2)
             core_attn_out, last_recurrent_state = self.chunk_gated_delta_rule(
                 query,
                 key,
@@ -710,6 +713,7 @@ class GDNAttention(nn.Cell):
             )
 
         else:
+            recurrent_state = cache_params.temporal_state[cache_params.state_indices_tensor]
             core_attn_out, last_recurrent_state = self.recurrent_gated_delta_rule(
                 query,
                 key,
@@ -720,6 +724,38 @@ class GDNAttention(nn.Cell):
                 output_final_state=cache_params is not None,
                 use_qk_l2norm_in_kernel=True,
             )
+            # ToDo: the precision of fused triton-ascend kernel is not right.
+            # core_attn_out, last_recurrent_state = fused_recurrent_gated_delta_rule_fwd(
+            #     query.contiguous(),
+            #     key.contiguous(),
+            #     value.contiguous(),
+            #     g.contiguous(),
+            #     beta=beta.contiguous(),
+            #     initial_state=cache_params.temporal_state,
+            #     inplace_final_state=False,
+            #     # ssm_state_indices=cache_params.state_indices_tensor,
+            #     use_qk_l2norm_in_kernel=True,
+            # )
+
+            # ToDo: the precision of fused triton-ascend kernel is not right.
+            # print("aaaaaaaaaaaaaaaaaaaaaaaaaaaaa, cache_params.temporal_state", cache_params.temporal_state)
+            # a = a.reshape(a.shape[0] * a.shape[1], self.num_v_heads)
+            # b = b.reshape(b.shape[0] * b.shape[1], self.num_v_heads)
+            # core_attn_out, last_recurrent_state = fused_sigmoid_gating_delta_rule_update_npu(
+            #     self.A_log * 1.0,
+            #     a.contiguous(),
+            #     self.dt_bias * 1.0,
+            #     1.0,
+            #     20.0,
+            #     query.contiguous(),
+            #     key.contiguous(),
+            #     value.contiguous(),
+            #     b.contiguous(),
+            #     cache_params.temporal_state * 1.0,
+            #     cache_params.state_indices_tensor,
+            #     use_qk_l2norm_in_kernel=True,
+            # )
+
 
         # Update cache
         if cache_params is not None:
