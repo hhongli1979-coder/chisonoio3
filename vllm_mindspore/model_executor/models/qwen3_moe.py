@@ -92,10 +92,7 @@ class Qwen3MoeMLP(nn.Cell):
 
     def construct(self,
                   x,
-                  dp_pad_index=None,
-                  dp_unpad_index=None,
-                  dp_pad_index_with_offset=None,
-                  dp_unpad_index_total_with_offset=None):
+                  num_tokens_across_dp=None):
         gate_up, _ = self.gate_up_proj(x)
         x = self.act_fn(gate_up)
         x, _ = self.down_proj(x)
@@ -135,11 +132,7 @@ class Qwen3MoeSparseMoeBlock(nn.Cell):
 
     def construct(self,
                   hidden_states,
-                  dp_pad_index=None,
-                  dp_unpad_index=None,
-                  dp_pad_index_with_offset=None,
-                  dp_unpad_index_total_with_offset=None,
-                  tokens_across_dp=None) -> Tensor:
+                  num_tokens_across_dp=None) -> Tensor:
         # NOTE: hidden_states can have either 1D or 2D shape.
         orig_shape = hidden_states.shape
         hidden_dim = hidden_states.shape[-1]
@@ -149,11 +142,7 @@ class Qwen3MoeSparseMoeBlock(nn.Cell):
         final_hidden_states = self.experts(
             hidden_states=hidden_states,
             router_logits=router_logits,
-            dp_pad_index=dp_pad_index,
-            dp_unpad_index=dp_unpad_index,
-            dp_pad_index_with_offset=dp_pad_index_with_offset,
-            dp_unpad_index_total_with_offset=dp_unpad_index_total_with_offset,
-            tokens_across_dp=tokens_across_dp)
+            num_tokens_across_dp=num_tokens_across_dp)
         if self.tp_size > 1:
             final_hidden_states = \
                 self.experts.maybe_all_reduce_tensor_model_parallel(
@@ -329,11 +318,7 @@ class Qwen3MoeDecoderLayer(nn.Cell):
         q_seq_lens: Tensor,
         block_tables: Tensor,
         residual: Optional[Tensor],
-        dp_pad_index: Optional[bool] = None,
-        dp_unpad_index: Optional[Tensor] = None,
-        dp_pad_index_with_offset: Optional[Tensor] = None,
-        dp_unpad_index_total_with_offset: Optional[Tensor] = None,
-        tokens_across_dp: Optional[Tensor] = None,
+        num_tokens_across_dp: Optional[Tensor] = None,
     ) -> Tensor:
         # Self Attention
         if residual is None:
@@ -349,10 +334,7 @@ class Qwen3MoeDecoderLayer(nn.Cell):
         # Fully Connected
         hidden_states, residual = self.post_attention_layernorm(
             hidden_states, residual)
-        hidden_states = self.mlp(hidden_states, dp_pad_index, dp_unpad_index,
-                                 dp_pad_index_with_offset,
-                                 dp_unpad_index_total_with_offset,
-                                 tokens_across_dp)
+        hidden_states = self.mlp(hidden_states, num_tokens_across_dp)
         return hidden_states, residual
 
 
@@ -401,11 +383,7 @@ class Qwen3MoeModel(nn.Cell):
         block_tables: Tensor,
         intermediate_tensors: Optional[IntermediateTensors] = None,
         inputs_embeds: Optional[Tensor] = None,
-        dp_pad_index: Optional[Tensor] = None,
-        dp_unpad_index: Optional[Tensor] = None,
-        dp_pad_index_total_with_offset: Optional[Tensor] = None,
-        dp_unpad_index_total_with_offset: Optional[Tensor] = None,
-        tokens_across_dp: Optional[Tensor] = None,
+        num_tokens_across_dp: Optional[Tensor] = None,
     ) -> Union[Tensor, IntermediateTensors]:
         if get_pp_group().is_first_rank:
             if inputs_embeds is not None:
@@ -423,9 +401,7 @@ class Qwen3MoeModel(nn.Cell):
                 positions, hidden_states, key_caches[i - self.start_layer],
                 value_caches[i - self.start_layer], slot_mapping, attn_mask,
                 batch_valid_length, q_seq_lens, block_tables, residual,
-                dp_pad_index, dp_unpad_index, dp_pad_index_total_with_offset,
-                dp_unpad_index_total_with_offset,
-                tokens_across_dp)
+                num_tokens_across_dp)
         if not get_pp_group().is_last_rank:
             return IntermediateTensors({
                 "hidden_states": hidden_states,

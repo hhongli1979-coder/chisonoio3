@@ -494,27 +494,15 @@ class NativeModel(MsModelBase):
         dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
 
         if supports_moe_dp_tp(self):
-            dyn_dp_pad_index = (Tensor(shape=[None], dtype=mstype.int32)
-                                if self.moe_dp_need_pad else None)
-            dyn_dp_unpad_index = (Tensor(shape=[None], dtype=mstype.int32)
-                                  if self.moe_dp_need_pad else None)
-            dyn_dp_pad_index_with_offset = (Tensor(shape=[None],
-                                                   dtype=mstype.int32)
-                                            if self.moe_dp_need_pad else None)
-            dyn_dp_unpad_index_total_with_offset = (Tensor(
-                shape=[None], dtype=mstype.int32) if self.moe_dp_need_pad else
-                                                    None)
-            dyn_tokens_across_dp = (Tensor(shape=[None],
-                                           dtype=mstype.int64)
-                                     if self.moe_dp_need_pad else None)
+            dyn_num_tokens_across_dp = (Tensor(shape=[None],
+                                        dtype=mstype.int64)
+                                        if self.moe_dp_need_pad else None)
             self.ready_model.set_inputs(
                 dyn_input_ids, dyn_position_ids, dyn_key_caches,
                 dyn_value_caches, dyn_slot_mapping, dynamic_attention_mask,
                 dyn_batch_valid_length, dyn_q_seq_lens, dyn_block_tables,
-                dyn_intermediate_tensors, dyn_inputs_embeds, dyn_dp_pad_index,
-                dyn_dp_unpad_index, dyn_dp_pad_index_with_offset,
-                dyn_dp_unpad_index_total_with_offset,
-                dyn_tokens_across_dp)
+                dyn_intermediate_tensors, dyn_inputs_embeds,
+                dyn_num_tokens_across_dp)
         else:
             self.ready_model.set_inputs(
                 dyn_input_ids, dyn_position_ids, dyn_key_caches,
@@ -533,51 +521,14 @@ class NativeModel(MsModelBase):
         if self.moe_dp_need_pad:
             dp_meta = get_forward_context().dp_metadata
             token_num_total_cumsum = dp_meta.cu_tokens_across_dp_cpu
-            max_token_num = dp_meta.max_tokens_across_dp_cpu
             token_num_total_cumsum = token_num_total_cumsum.numpy()
-            max_token_num = max_token_num.numpy()
 
             token_num_total = np.diff(token_num_total_cumsum, prepend=0)
-            total_pad_num = max_token_num - token_num_total
-            this_pad_num = total_pad_num[self.dp_rank]
-
-            dp_unpad_index = np.arange(token_num_total[self.dp_rank])
-            dp_pad_index = np.pad(dp_unpad_index, (0, this_pad_num))
-
-            dp_pad_index_total_with_offset = [
-                np.pad(
-                    np.arange(
-                        0 if rank == 0 else token_num_total_cumsum[rank - 1],
-                        token_num_total_cumsum[rank]),
-                    (0, total_pad_num[rank]))
-                for rank in range(self.dp_world_size)
-            ]
-            dp_pad_index_total_with_offset = \
-                np.concatenate(dp_pad_index_total_with_offset, axis=0)
-
-            dp_unpad_index_total_with_offset = [
-                np.arange(token_num_total[rank]) + rank * max_token_num
-                for rank in range(self.dp_world_size)
-            ]
-            dp_unpad_index_total_with_offset = \
-                np.concatenate(dp_unpad_index_total_with_offset, axis=0)
-
-            dp_unpad_index = ms.from_numpy(dp_unpad_index.astype(np.int32))
-            dp_pad_index = ms.from_numpy(dp_pad_index.astype(np.int32))
-            dp_pad_index_total_with_offset = ms.from_numpy(
-                dp_pad_index_total_with_offset.astype(np.int32))
-            dp_unpad_index_total_with_offset = ms.from_numpy(
-                dp_unpad_index_total_with_offset.astype(np.int32))
             tokens_across_dp = ms.from_numpy(token_num_total.astype(np.int64))
         else:
-            dp_unpad_index = None
-            dp_pad_index = None
-            dp_pad_index_total_with_offset = None
-            dp_unpad_index_total_with_offset = None
             tokens_across_dp = None
 
-        return (dp_unpad_index, dp_pad_index, dp_pad_index_total_with_offset,
-                dp_unpad_index_total_with_offset, tokens_across_dp)
+        return tokens_across_dp
 
     def prepare_inputs(self, input_ids, positions, intermediate_tensors,
                        inputs_embeds):
@@ -600,15 +551,8 @@ class NativeModel(MsModelBase):
         new_model_inputs["inputs_embeds"] = inputs_embeds
 
         if supports_moe_dp_tp(self):
-            dp_unpad_index, dp_pad_index, dp_pad_index_total_with_offset, \
-            dp_unpad_index_total_with_offset, tokens_across_dp = self.prepare_moe_dp_tp_inputs()
-            new_model_inputs["dp_unpad_index"] = dp_unpad_index
-            new_model_inputs["dp_pad_index"] = dp_pad_index
-            new_model_inputs["dp_pad_index_total_with_offset"] = \
-                dp_pad_index_total_with_offset
-            new_model_inputs["dp_unpad_index_total_with_offset"] = \
-                dp_unpad_index_total_with_offset
-            new_model_inputs["tokens_across_dp"] = tokens_across_dp
+            num_tokens_across_dp = self.prepare_moe_dp_tp_inputs()
+            new_model_inputs["num_tokens_across_dp"] = num_tokens_across_dp
 
         return new_model_inputs, is_prefill
 

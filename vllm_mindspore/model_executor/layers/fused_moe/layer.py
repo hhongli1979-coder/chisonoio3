@@ -385,11 +385,8 @@ class FusedMoE(nn.Cell):
         self.all_reduce_from_tp_group = ops.AllReduce(group=self.tp_group)
 
         if (self.pure_tp or self.tp_ep) and self.dp_size > 1:
-            # self.all_gather_from_dp_group = ops.AllGather(group=self.dp_group)
             self.all_gather_from_dp_group = ops.AllGatherV(group=self.dp_group)
             self.all_reduce_from_dp_group = ops.AllReduce(group=self.dp_group)
-            # self.reduce_scatter_from_dp_group = ops.ReduceScatter(
-            #     group=self.dp_group)
             self.reduce_scatter_from_dp_group = ops.ReduceScatterV(group=self.dp_group)
 
     @property
@@ -692,24 +689,15 @@ class FusedMoE(nn.Cell):
     def construct(self,
                   hidden_states: Tensor,
                   router_logits: Tensor,
-                  dp_pad_index=None,
-                  dp_unpad_index=None,
-                  dp_pad_index_with_offset=None,
-                  dp_unpad_index_total_with_offset=None,
-                  tokens_across_dp=None):
+                  num_tokens_across_dp: Tensor=None):
         if self.use_all2all_kernels:
             return self.forward_impl_chunked(hidden_states, router_logits)
 
-        return self.forward_impl(hidden_states, router_logits, dp_pad_index,
-                                 dp_unpad_index, dp_pad_index_with_offset,
-                                 dp_unpad_index_total_with_offset,
-                                 tokens_across_dp)
+        return self.forward_impl(hidden_states, router_logits,
+                                 num_tokens_across_dp)
 
     def forward_impl(self, hidden_states: Tensor, router_logits: Tensor,
-                     dp_pad_index, dp_unpad_index,
-                     dp_pad_index_total_with_offset,
-                     dp_unpad_index_total_with_offset,
-                     tokens_across_dp):
+                     num_tokens_across_dp: Tensor):
         """
         If dp_world_size == 4, dp_rank == 1,
           tokens_num across dp is [1, 3, 4, 2], then
@@ -721,28 +709,10 @@ class FusedMoE(nn.Cell):
                [0, 4, 5, 6, 8, 9, 10, 11, 12, 13]
         """
         if (self.pure_tp or self.tp_ep) and self.dp_size > 1:
-            # TODO: replace AllGather with AllGatherV to eliminate padding
-            # ops.AllGather is not supported for uneven size tensor,
-            # so need to pad to same size.
-            # hidden_buffer = mint.index_select(hidden_states, 0, dp_pad_index)
-            # hidden_buffer = self.all_gather_from_dp_group(hidden_buffer)
-
-            # logit_buffer = mint.index_select(router_logits, 0, dp_pad_index)
-            # logit_buffer = self.all_gather_from_dp_group(logit_buffer)
-
-            # hidden_states = mint.index_select(
-            #     hidden_buffer, 0, dp_unpad_index_total_with_offset)
-            # router_logits = mint.index_select(
-            #     logit_buffer, 0, dp_unpad_index_total_with_offset)
-
             hidden_logit_buffer = mint.cat((hidden_states, router_logits), dim=-1)
-            # hidden_logit_buffer = mint.index_select(
-            #     hidden_logit_buffer, 0, dp_pad_index)
             final_dim = hidden_logit_buffer.shape[-1]
             hidden_logit_buffer = self.all_gather_from_dp_group(
-                hidden_logit_buffer.reshape(-1), tokens_across_dp * final_dim)
-            # hidden_logit_buffer = mint.index_select(
-            #     hidden_logit_buffer, 0, dp_unpad_index_total_with_offset)
+                hidden_logit_buffer.reshape(-1), num_tokens_across_dp * final_dim)
             hidden_logit_buffer = hidden_logit_buffer.reshape((-1, final_dim))
             hidden_states, router_logits = mint.split(
                 hidden_logit_buffer, [hidden_states.shape[-1],
@@ -768,20 +738,9 @@ class FusedMoE(nn.Cell):
         )
 
         if (self.pure_tp or self.tp_ep) and self.dp_size > 1:
-            # final_hidden_states = mint.index_select(
-            #     final_hidden_states, 0, dp_pad_index_total_with_offset)
-            # final_hidden_states = final_hidden_states.reshape(
-            #     self.dp_size, -1, final_hidden_states.shape[-1])
-            # final_hidden_states = final_hidden_states.reshape(
-            #     -1, final_hidden_states.shape[-1])
             last_dim = final_hidden_states.shape[-1]
-            # TODO: replace ReudceScatter with ReduceScatterV
-            # to eliminate padding
-
             final_hidden_states = self.reduce_scatter_from_dp_group(
-                final_hidden_states.reshape(-1), tokens_across_dp * last_dim)
-            # final_hidden_states = mint.index_select(final_hidden_states, 0,
-            #                                         dp_unpad_index)
+                final_hidden_states.reshape(-1), num_tokens_across_dp * last_dim)
             final_hidden_states = final_hidden_states.reshape((-1, last_dim))
 
         if self.reduce_results and (self.tp_size > 1 or self.ep_size > 1):
