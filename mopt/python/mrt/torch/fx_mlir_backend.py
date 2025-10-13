@@ -368,6 +368,20 @@ def apply_decompositions(
     return gm
 
 
+def convert_to_mrt_dialect(mlir_module):
+    from torch_mlir.ir import Context
+    from torch_mlir.passmanager import PassManager
+    print("mlir_module 0: type: ", type(mlir_module), "  str: ", mlir_module)
+    with Context() as ctx:
+        pm = PassManager.parse("builtin.module(convert-stablehlo-to-mrt)")
+        print("type(pm) ", type(pm))
+
+        print("mlir_module 1: type: ", type(mlir_module), "  str: ", mlir_module)
+        pm.run(mlir_module.operation)
+        print("mlir_module 2: type: ", type(mlir_module), "  str: ", mlir_module)
+        return mlir_module
+
+
 def backend(gm: torch.fx.GraphModule, example_inputs: List[torch.Tensor]):
     """FX backend entry point: decompose, import to StableHLO, and build executor."""
     from torch_mlir import fx  # grouped third-party import kept local to reduce module import overhead
@@ -376,5 +390,7 @@ def backend(gm: torch.fx.GraphModule, example_inputs: List[torch.Tensor]):
     gm = apply_decompositions(gm, example_inputs, DEFAULT_DECOMPOSITIONS)
 
     mlir_module = fx.stateless_fx_import(gm, output_type=OutputType.STABLEHLO)
+
+    mlir_module = convert_to_mrt_dialect(mlir_module)
 
     return build_executor_from_mlir_module(mlir_module)
