@@ -734,13 +734,13 @@ class FusedMoE(nn.Cell):
             #     hidden_buffer, 0, dp_unpad_index_total_with_offset)
             # router_logits = mint.index_select(
             #     logit_buffer, 0, dp_unpad_index_total_with_offset)
-            
+
             hidden_logit_buffer = mint.cat((hidden_states, router_logits), dim=-1)
             # hidden_logit_buffer = mint.index_select(
             #     hidden_logit_buffer, 0, dp_pad_index)
             final_dim = hidden_logit_buffer.shape[-1]
             hidden_logit_buffer = self.all_gather_from_dp_group(
-                hidden_logit_buffer.flatten(), tokens_across_dp * final_dim)  # (sum(tokens_across_dp), hidden+logit)
+                hidden_logit_buffer.reshape(-1), tokens_across_dp * final_dim)
             # hidden_logit_buffer = mint.index_select(
             #     hidden_logit_buffer, 0, dp_unpad_index_total_with_offset)
             hidden_logit_buffer = hidden_logit_buffer.reshape((-1, final_dim))
@@ -779,7 +779,7 @@ class FusedMoE(nn.Cell):
             # to eliminate padding
 
             final_hidden_states = self.reduce_scatter_from_dp_group(
-                final_hidden_states.flatten(), tokens_across_dp * last_dim)
+                final_hidden_states.reshape(-1), tokens_across_dp * last_dim)
             # final_hidden_states = mint.index_select(final_hidden_states, 0,
             #                                         dp_unpad_index)
             final_hidden_states = final_hidden_states.reshape((-1, last_dim))
