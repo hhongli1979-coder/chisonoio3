@@ -733,7 +733,7 @@ class FusedMoE(nn.Cell):
             hidden_logit_buffer = mint.cat((hidden_states, router_logits), dim=-1)
             hidden_logit_buffer = mint.index_select(
                 hidden_logit_buffer, 0, dp_pad_index)
-            hidden_logit_buffer = self.all_reduce_from_dp_group(
+            hidden_logit_buffer = self.all_gather_from_dp_group(
                 hidden_logit_buffer)
             hidden_logit_buffer = mint.index_select(
                 hidden_logit_buffer, 0, dp_unpad_index_total_with_offset)
