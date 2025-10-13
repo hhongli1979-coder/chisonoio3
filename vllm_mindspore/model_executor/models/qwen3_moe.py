@@ -332,7 +332,7 @@ class Qwen3MoeDecoderLayer(nn.Cell):
         dp_pad_index: Optional[bool] = None,
         dp_unpad_index: Optional[Tensor] = None,
         dp_pad_index_with_offset: Optional[Tensor] = None,
-        dp_unpad_index_total_with_offset: Optional[Tensor] = None,,
+        dp_unpad_index_total_with_offset: Optional[Tensor] = None,
         tokens_across_dp: Optional[Tensor] = None,
     ) -> Tensor:
         # Self Attention
