@@ -388,8 +388,9 @@ class FusedMoE(nn.Cell):
             # self.all_gather_from_dp_group = ops.AllGather(group=self.dp_group)
             self.all_gather_from_dp_group = ops.AllGatherV(group=self.dp_group)
             self.all_reduce_from_dp_group = ops.AllReduce(group=self.dp_group)
-            self.reduce_scatter_from_dp_group = ops.ReduceScatter(
-                group=self.dp_group)
+            # self.reduce_scatter_from_dp_group = ops.ReduceScatter(
+            #     group=self.dp_group)
+            self.reduce_scatter_from_dp_group = ops.ReduceScatterV(group=self.dp_group)
 
     @property
     def pure_tp(self):
@@ -767,18 +768,21 @@ class FusedMoE(nn.Cell):
         )
 
         if (self.pure_tp or self.tp_ep) and self.dp_size > 1:
-            final_hidden_states = mint.index_select(
-                final_hidden_states, 0, dp_pad_index_total_with_offset)
-            final_hidden_states = final_hidden_states.reshape(
-                self.dp_size, -1, final_hidden_states.shape[-1])
-            final_hidden_states = final_hidden_states.reshape(
-                -1, final_hidden_states.shape[-1])
+            # final_hidden_states = mint.index_select(
+            #     final_hidden_states, 0, dp_pad_index_total_with_offset)
+            # final_hidden_states = final_hidden_states.reshape(
+            #     self.dp_size, -1, final_hidden_states.shape[-1])
+            # final_hidden_states = final_hidden_states.reshape(
+            #     -1, final_hidden_states.shape[-1])
+            last_dim = final_hidden_states.shape[-1]
             # TODO: replace ReudceScatter with ReduceScatterV
             # to eliminate padding
+
             final_hidden_states = self.reduce_scatter_from_dp_group(
-                final_hidden_states)
-            final_hidden_states = mint.index_select(final_hidden_states, 0,
-                                                    dp_unpad_index)
+                final_hidden_states.flatten(), tokens_across_dp * last_dim)
+            # final_hidden_states = mint.index_select(final_hidden_states, 0,
+            #                                         dp_unpad_index)
+            final_hidden_states = final_hidden_states.reshape((-1, last_dim))
 
         if self.reduce_results and (self.tp_size > 1 or self.ep_size > 1):
             # Default set to False. (May have to add shared expert outputs.)
