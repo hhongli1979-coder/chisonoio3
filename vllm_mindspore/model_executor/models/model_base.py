@@ -505,7 +505,7 @@ class NativeModel(MsModelBase):
                 shape=[None], dtype=mstype.int32) if self.moe_dp_need_pad else
                                                     None)
             dyn_tokens_across_dp = (Tensor(shape=[None],
-                                           dtype=mstype.int32)
+                                           dtype=mstype.int64)
                                      if self.moe_dp_need_pad else None)
             self.ready_model.set_inputs(
                 dyn_input_ids, dyn_position_ids, dyn_key_caches,
@@ -538,7 +538,6 @@ class NativeModel(MsModelBase):
             max_token_num = max_token_num.numpy()
 
             token_num_total = np.diff(token_num_total_cumsum, prepend=0)
-            tokens_across_dp = ms.from_numpy(token_num_total.astype(np.int32))
             total_pad_num = max_token_num - token_num_total
             this_pad_num = total_pad_num[self.dp_rank]
 
@@ -569,6 +568,7 @@ class NativeModel(MsModelBase):
                 dp_pad_index_total_with_offset.astype(np.int32))
             dp_unpad_index_total_with_offset = ms.from_numpy(
                 dp_unpad_index_total_with_offset.astype(np.int32))
+            tokens_across_dp = ms.from_numpy(token_num_total.astype(np.int64))
         else:
             dp_unpad_index = None
             dp_pad_index = None
