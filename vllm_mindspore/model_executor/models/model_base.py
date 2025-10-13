@@ -504,13 +504,17 @@ class NativeModel(MsModelBase):
             dyn_dp_unpad_index_total_with_offset = (Tensor(
                 shape=[None], dtype=mstype.int32) if self.moe_dp_need_pad else
                                                     None)
+            dyn_tokens_across_dp = (Tensor(shape=[None],
+                                           dtype=mstype.int32)
+                                     if self.moe_dp_need_pad else None)
             self.ready_model.set_inputs(
                 dyn_input_ids, dyn_position_ids, dyn_key_caches,
                 dyn_value_caches, dyn_slot_mapping, dynamic_attention_mask,
                 dyn_batch_valid_length, dyn_q_seq_lens, dyn_block_tables,
                 dyn_intermediate_tensors, dyn_inputs_embeds, dyn_dp_pad_index,
                 dyn_dp_unpad_index, dyn_dp_pad_index_with_offset,
-                dyn_dp_unpad_index_total_with_offset)
+                dyn_dp_unpad_index_total_with_offset,
+                dyn_tokens_across_dp)
         else:
             self.ready_model.set_inputs(
                 dyn_input_ids, dyn_position_ids, dyn_key_caches,
@@ -534,6 +538,7 @@ class NativeModel(MsModelBase):
             max_token_num = max_token_num.numpy()
 
             token_num_total = np.diff(token_num_total_cumsum, prepend=0)
+            tokens_across_dp = ms.from_numpy(token_num_total.astype(np.int32))
             total_pad_num = max_token_num - token_num_total
             this_pad_num = total_pad_num[self.dp_rank]
 
@@ -569,9 +574,10 @@ class NativeModel(MsModelBase):
             dp_pad_index = None
             dp_pad_index_total_with_offset = None
             dp_unpad_index_total_with_offset = None
+            tokens_across_dp = None
 
         return (dp_unpad_index, dp_pad_index, dp_pad_index_total_with_offset,
-                dp_unpad_index_total_with_offset)
+                dp_unpad_index_total_with_offset, tokens_across_dp)
 
     def prepare_inputs(self, input_ids, positions, intermediate_tensors,
                        inputs_embeds):
@@ -595,13 +601,14 @@ class NativeModel(MsModelBase):
 
         if supports_moe_dp_tp(self):
             dp_unpad_index, dp_pad_index, dp_pad_index_total_with_offset, \
-            dp_unpad_index_total_with_offset = self.prepare_moe_dp_tp_inputs()
+            dp_unpad_index_total_with_offset, tokens_across_dp = self.prepare_moe_dp_tp_inputs()
             new_model_inputs["dp_unpad_index"] = dp_unpad_index
             new_model_inputs["dp_pad_index"] = dp_pad_index
             new_model_inputs["dp_pad_index_total_with_offset"] = \
                 dp_pad_index_total_with_offset
             new_model_inputs["dp_unpad_index_total_with_offset"] = \
                 dp_unpad_index_total_with_offset
+            new_model_inputs["tokens_across_dp"] = tokens_across_dp
 
         return new_model_inputs, is_prefill
 

@@ -385,7 +385,8 @@ class FusedMoE(nn.Cell):
         self.all_reduce_from_tp_group = ops.AllReduce(group=self.tp_group)
 
         if (self.pure_tp or self.tp_ep) and self.dp_size > 1:
-            self.all_gather_from_dp_group = ops.AllGather(group=self.dp_group)
+            # self.all_gather_from_dp_group = ops.AllGather(group=self.dp_group)
+            self.all_gather_from_dp_group = ops.AllGatherV(group=self.dp_group)
             self.all_reduce_from_dp_group = ops.AllReduce(group=self.dp_group)
             self.reduce_scatter_from_dp_group = ops.ReduceScatter(
                 group=self.dp_group)
@@ -693,18 +694,21 @@ class FusedMoE(nn.Cell):
                   dp_pad_index=None,
                   dp_unpad_index=None,
                   dp_pad_index_with_offset=None,
-                  dp_unpad_index_total_with_offset=None):
+                  dp_unpad_index_total_with_offset=None,
+                  tokens_across_dp=None):
         if self.use_all2all_kernels:
             return self.forward_impl_chunked(hidden_states, router_logits)
 
         return self.forward_impl(hidden_states, router_logits, dp_pad_index,
                                  dp_unpad_index, dp_pad_index_with_offset,
-                                 dp_unpad_index_total_with_offset)
+                                 dp_unpad_index_total_with_offset,
+                                 tokens_across_dp)
 
     def forward_impl(self, hidden_states: Tensor, router_logits: Tensor,
                      dp_pad_index, dp_unpad_index,
                      dp_pad_index_total_with_offset,
-                     dp_unpad_index_total_with_offset):
+                     dp_unpad_index_total_with_offset,
+                     tokens_across_dp):
         """
         If dp_world_size == 4, dp_rank == 1,
           tokens_num across dp is [1, 3, 4, 2], then
@@ -731,12 +735,12 @@ class FusedMoE(nn.Cell):
             #     logit_buffer, 0, dp_unpad_index_total_with_offset)
             
             hidden_logit_buffer = mint.cat((hidden_states, router_logits), dim=-1)
-            hidden_logit_buffer = mint.index_select(
-                hidden_logit_buffer, 0, dp_pad_index)
+            # hidden_logit_buffer = mint.index_select(
+            #     hidden_logit_buffer, 0, dp_pad_index)
             hidden_logit_buffer = self.all_gather_from_dp_group(
-                hidden_logit_buffer)
-            hidden_logit_buffer = mint.index_select(
-                hidden_logit_buffer, 0, dp_unpad_index_total_with_offset)
+                hidden_logit_buffer, tokens_across_dp * hidden_logit_buffer.shape[-1])  # (sum(tokens_across_dp), hidden+logit)
+            # hidden_logit_buffer = mint.index_select(
+            #     hidden_logit_buffer, 0, dp_unpad_index_total_with_offset)
             hidden_states, router_logits = mint.split(
                 hidden_logit_buffer, [hidden_states.shape[-1],
                                       router_logits.shape[-1]], dim=-1)
