@@ -719,16 +719,27 @@ class FusedMoE(nn.Cell):
             # TODO: replace AllGather with AllGatherV to eliminate padding
             # ops.AllGather is not supported for uneven size tensor,
             # so need to pad to same size.
-            hidden_buffer = mint.index_select(hidden_states, 0, dp_pad_index)
-            hidden_buffer = self.all_gather_from_dp_group(hidden_buffer)
+            # hidden_buffer = mint.index_select(hidden_states, 0, dp_pad_index)
+            # hidden_buffer = self.all_gather_from_dp_group(hidden_buffer)
 
-            logit_buffer = mint.index_select(router_logits, 0, dp_pad_index)
-            logit_buffer = self.all_gather_from_dp_group(logit_buffer)
+            # logit_buffer = mint.index_select(router_logits, 0, dp_pad_index)
+            # logit_buffer = self.all_gather_from_dp_group(logit_buffer)
 
-            hidden_states = mint.index_select(
-                hidden_buffer, 0, dp_unpad_index_total_with_offset)
-            router_logits = mint.index_select(
-                logit_buffer, 0, dp_unpad_index_total_with_offset)
+            # hidden_states = mint.index_select(
+            #     hidden_buffer, 0, dp_unpad_index_total_with_offset)
+            # router_logits = mint.index_select(
+            #     logit_buffer, 0, dp_unpad_index_total_with_offset)
+            
+            hidden_logit_buffer = mint.cat((hidden_states, router_logits), dim=-1)
+            hidden_logit_buffer = mint.index_select(
+                hidden_logit_buffer, 0, dp_pad_index)
+            hidden_logit_buffer = self.all_reduce_from_dp_group(
+                hidden_logit_buffer)
+            hidden_logit_buffer = mint.index_select(
+                hidden_logit_buffer, 0, dp_unpad_index_total_with_offset)
+            hidden_states, router_logits = mint.split(
+                hidden_logit_buffer, [hidden_states.shape[-1],
+                                      router_logits.shape[-1]], dim=-1)
 
         # Matrix multiply.
         final_hidden_states = self.quant_method.apply(
