@@ -26,14 +26,52 @@ from typing import Any, Optional
 
 import torch
 import vllm.envs as envs
-from vllm.config import VllmConfig
+from vllm.config import ParallelConfig, VllmConfig
 from vllm.forward_context import DPMetadata, ForwardContext
 from vllm.logger import init_logger
+
+from vllm_mindspore.utils import convert_pin
 
 logger = init_logger(__name__)
 
 track_batchsize: bool = envs.VLLM_LOG_BATCHSIZE_INTERVAL >= 0
 batchsize_forward_time: defaultdict = defaultdict(list)
+
+
+def make(parallel_config: ParallelConfig,
+         attn_metadata: Any,
+         num_tokens: int,
+         num_tokens_across_dp: Optional[torch.Tensor] = None) -> "DPMetadata":
+
+    assert parallel_config.data_parallel_size > 1
+    dp_size = parallel_config.data_parallel_size
+    dp_rank = parallel_config.data_parallel_rank
+    if attn_metadata is not None and hasattr(attn_metadata,
+                                             "num_prefill_tokens"):
+        # for v0 attention backends
+        batchsize = attn_metadata.num_prefill_tokens + \
+            attn_metadata.num_decode_tokens
+    else:
+        # for v1 attention backends or no attn_metadata
+        batchsize = num_tokens
+
+    # If num_tokens_across_dp is None, it will be computed by all_reduce
+    # Otherwise, num_tokens_across_dp[dp_rank] should be equal to batchsize
+    assert (num_tokens_across_dp is None
+            or num_tokens_across_dp[dp_rank] == batchsize)
+    if num_tokens_across_dp is None:
+        num_tokens_across_dp = DPMetadata.num_tokens_across_dp(
+            batchsize, dp_size, dp_rank)
+
+    # NOTE: vLLM-MindSpore Plugin:
+    # In asynchronous copying scenarios, if the data is not pin_memory,
+    # it will revert back to synchronous copying and cause interruption,
+    # resulting in slower execution performance.
+    num_tokens_across_dp = convert_pin(num_tokens_across_dp)
+
+    max_tokens_across_dp_cpu = torch.max(num_tokens_across_dp)
+    cu_tokens_across_dp_cpu = torch.cumsum(num_tokens_across_dp, dim=0)
+    return DPMetadata(max_tokens_across_dp_cpu, cu_tokens_across_dp_cpu)
 
 
 @contextmanager
