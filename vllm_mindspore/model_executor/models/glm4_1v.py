@@ -434,6 +434,7 @@ class Glm4vVisionEmbeddings(nn.Cell):
         self.dtype = get_current_vllm_config().model_config.dtype
         self.position_embedding = mint.nn.Embedding(self.num_positions,
                                                self.embed_dim, dtype=self.dtype)  # (576, 1536)
+        self.is_310p = is_310p()
 
     def construct(self, embeddings, lengths, image_shapes, h_coords,
                 w_coords) -> Tensor:
@@ -458,9 +459,15 @@ class Glm4vVisionEmbeddings(nn.Cell):
             # Prepare 2D position embedding
             orig_size_sq = pos_embed_weight.shape[0]
             orig_size = int(orig_size_sq**0.5)  # 24
-            pos_embed_2d = (pos_embed_weight.view(
-                orig_size, orig_size,
-                hidden_size).unsqueeze(0).astype(ms.float32)) # (24, 24, 1536) -> (1, 24, 24, 1536)
+            if self.is_310p:
+                pos_embed_2d = (pos_embed_weight.view(
+                    orig_size, orig_size,
+                    hidden_size).unsqueeze(0).astype(ms.float32)) # (24, 24, 1536) -> (1, 24, 24, 1536)
+            else:
+                pos_embed_2d = (pos_embed_weight.view(
+                    orig_size, orig_size,
+                    hidden_size).permute(2, 0,
+                                         1).unsqueeze(0).astype(ms.float32)) # (24, 24, 1536) -> (1, 1536, 24, 24)
 
             # Calculate target dimensions for each patch
             h_values = image_shapes[:, 1]
@@ -480,18 +487,32 @@ class Glm4vVisionEmbeddings(nn.Cell):
                                 dim=-1).unsqueeze(0).unsqueeze(2))
 
             # Perform bicubic interpolation
-            interpolated_embed_fp32 = ms_custom_ops.grid_sample(
-                pos_embed_2d,
-                grid,
-                # mode="bicubic",
-                "bilinear", # mode
-                "border", # padding_mode
-                False, # align_corners
-            )
+            if self.is_310p:
+                interpolated_embed_fp32 = ms_custom_ops.grid_sample(
+                    pos_embed_2d,
+                    grid,
+                    # mode="bicubic",
+                    "bilinear", # mode
+                    "border", # padding_mode
+                    False, # align_corners
+                )
+            else:
+                interpolated_embed_fp32 = F.grid_sample(
+                    pos_embed_2d,
+                    grid,
+                    # mode="bicubic",
+                    mode="bilinear",
+                    align_corners=False,
+                    padding_mode="border",
+                )
 
             # Reshape and convert back to original dtype
-            adapted_pos_embed_fp32 = (
-                interpolated_embed_fp32.squeeze(0).squeeze(-2)) # (1, 10724, 1, 1536) -> (10724, 1536)
+            if self.is_310p:
+                adapted_pos_embed_fp32 = (
+                    interpolated_embed_fp32.squeeze(0).squeeze(-2)) # (1, 10724, 1, 1536) -> (10724, 1536)
+            else:
+                adapted_pos_embed_fp32 = (
+                    interpolated_embed_fp32.squeeze(0).squeeze(-1).permute(1, 0))
             adapted_pos_embed = adapted_pos_embed_fp32.to(
                 pos_embed_weight.dtype)
 
