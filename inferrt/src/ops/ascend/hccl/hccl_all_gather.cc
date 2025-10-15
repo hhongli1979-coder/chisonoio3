@@ -34,9 +34,7 @@ namespace ops {
 OpsErrorCode HcclAllGather::CalcWorkspace(const std::vector<const ir::Value *> &input, const ir::Value *output,
                                           size_t *workspace_size) {
   LOG_OUT << "HcclAllGather CalcWorkspace";
-  auto rank_id = mrt::collective::CollectiveManager::Instance().local_rank_id();
-  std::string rank_id_str = std::to_string(0);
-  HcclAdapter::GetInstance().InitHccl(rank_id, rank_id_str);
+  HcclAdapter::GetInstance().InitHccl();
   auto [hccl_count, hccl_data_type] = HcomUtil::GetHcclCountAndTypeFromTensor(input[kIndex0]->ToTensor());
   hcclKernel.hccl_count_ = hccl_count;
   hcclKernel.hccl_data_type_ = hccl_data_type;
