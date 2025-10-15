@@ -60,16 +60,11 @@ def test_cases_parallel_part0():
     Expectation: Pass.
     """
     cases = [
-        (2, "cases_parallel/vllm_mf_qwen_7b.py::test_mf_qwen",
-         "vllm_mf_qwen_7b_test_mf_qwen.log"),
-        (2, "cases_parallel/vllm_mf_qwen_7b_chunk_prefill.py"
-         "::test_mf_qwen_7b_chunk_prefill",
-         "vllm_mf_qwen_7b_chunk_prefill_test_mf_qwen_7b_chunk_prefill.log"),
-        (2, "cases_parallel/vllm_mf_qwen_7b_chunk_prefill_v1.py"
-         "::test_mf_qwen_7b_chunk_prefill",
-         "vllm_mf_qwen_7b_chunk_prefill_v1_test_mf_qwen_7b_chunk_prefill.log"),
-        (2, "cases_parallel/vllm_sampling.py::test_vllm_sampling_n_logprobs",
-         "vllm_sampling_n_logprobs_v1.log")
+        (4, 'cases_parallel/shm_broadcast.py::test_shm_broadcast', 'shm_broadcast_test_shm_broadcast.log'),
+
+        (2, 'cases_parallel/vllm_mf_qwen3_8b.py::test_mf_qwen3_v0', 'vllm_mf_qwen3_8b_test_mf_qwen3_v0.log'),
+
+        (2, 'cases_parallel/vllm_mf_qwen3_8b.py::test_mf_qwen3_v1', 'vllm_mf_qwen3_8b_test_mf_qwen3_v1.log'),
     ]
     run_tasks(cases)
 
@@ -84,17 +79,14 @@ def test_cases_parallel_part1():
     Expectation: Pass.
     """
     cases = [
-        (2, "cases_parallel/vllm_mf_qwen_7b_mss.py::test_mf_qwen_7b_mss",
-         "vllm_mf_qwen_7b_mss_test_mf_qwen_7b_mss.log"),
-        (2, "cases_parallel/vllm_mf_qwen_7b_prefix_caching.py"
-         "::test_mf_qwen_7b_prefix_caching",
-         "vllm_mf_qwen_7b_prefix_caching_test_mf_qwen_7b_prefix_caching.log"),
-        (2, "cases_parallel/vllm_mf_qwen_7b_prefix_caching_v1.py"
-         "::test_mf_qwen_7b_prefix_caching",
-         "vllm_mf_qwen_7b_prefix_caching_v1_test_mf_qwen_7b_prefix_caching.log"
-         ),
-        (2, "cases_parallel/vllm_mf_qwen_7b_v1.py::test_mf_qwen",
-         "vllm_mf_qwen_7b_v1_test_mf_qwen.log")
+        (2, 'cases_parallel/vllm_deepseek_part.py::test_deepseek_r1', 'vllm_deepseek_part_test_deepseek_r1.log'),
+
+        (2, 'cases_parallel/vllm_deepseek_part.py::test_deepseek_mtp', 'vllm_deepseek_part_test_deepseek_mtp.log'),
+
+        (2, 'cases_parallel/vllm_mf_qwen_7b_v1.py::test_mf_qwen', 'vllm_mf_qwen_7b_v1_test_mf_qwen.log'),
+
+        (2, 'cases_parallel/vllm_mf_qwen_7b_prefix_caching.py::test_mf_qwen_7b_prefix_caching',
+         'vllm_mf_qwen_7b_prefix_caching_test_mf_qwen_7b_prefix_caching.log'),
     ]
     run_tasks(cases)
 
@@ -108,12 +100,19 @@ def test_cases_parallel_part2():
     Description: test cases parallel.
     Expectation: Pass.
     """
-    cases = [(2, "cases_parallel/vllm_qwen_7b.py::test_vllm_qwen",
-              "vllm_qwen_7b_test_vllm_qwen.log"),
-             (2, "cases_parallel/vllm_qwen_7b_v1.py::test_vllm_qwen",
-              "vllm_qwen_7b_v1_test_vllm_qwen.log"),
-             (4, "cases_parallel/shm_broadcast.py::test_shm_broadcast",
-              "shm_broadcast_test_shm_broadcast.log")]
+    cases = [
+        (2, 'cases_parallel/vllm_qwen2_5_vl_7b_v1.py::test_qwen2_5_vl_7b_v1',
+         'vllm_qwen2_5_vl_7b_v1_test_qwen2_5_vl_7b_v1.log'),
+
+        (2, 'cases_parallel/vllm_deepseek_bf16_part.py::test_deepseek_r1_bf16',
+         'vllm_deepseek_bf16_part_test_deepseek_r1_bf16.log'),
+
+        (2, 'cases_parallel/vllm_sampling.py::test_vllm_sampling_n_logprobs',
+         'vllm_sampling_test_vllm_sampling_n_logprobs.log'),
+
+        (2, 'cases_parallel/multilora_inference.py::test_multilora_inference',
+         'multilora_inference_test_multilora_inference.log'),
+    ]
     run_tasks(cases)
 
 
@@ -127,15 +126,16 @@ def test_cases_parallel_part3():
     Expectation: Pass.
     """
     cases = [
-        (2, "cases_parallel/vllm_deepseek_bf16_part.py::test_deepseek_r1_bf16",
-         "vllm_deepseek_bf16_part_test_deepseek_r1_bf16.log"),
-        (2,
-         "cases_parallel/vllm_deepseek_bf16_part_v1.py::test_deepseek_r1_bf16",
-         "vllm_deepseek_bf16_part_v1_test_deepseek_r1_bf16.log"),
-        (2, "cases_parallel/vllm_deepseek_part.py::test_deepseek_r1",
-         "vllm_deepseek_part_test_deepseek_r1.log"),
-        (2, "cases_parallel/vllm_deepseek_part_v1.py::test_deepseek_r1",
-         "vllm_deepseek_part_v1_test_deepseek_r1.log"),
+        (2, 'cases_parallel/vllm_mf_qwen_7b_chunk_prefill.py::test_mf_qwen_7b_chunk_prefill',
+         'vllm_mf_qwen_7b_chunk_prefill_test_mf_qwen_7b_chunk_prefill.log'),
+
+        (2, 'cases_parallel/vllm_deepseek_bf16_part_v1.py::test_deepseek_r1_bf16',
+         'vllm_deepseek_bf16_part_v1_test_deepseek_r1_bf16.log'),
+
+        (2, 'cases_parallel/vllm_mf_qwen_7b_chunk_prefill_v1.py::test_mf_qwen_7b_chunk_prefill',
+         'vllm_mf_qwen_7b_chunk_prefill_v1_test_mf_qwen_7b_chunk_prefill.log'),
+
+        (2, 'cases_parallel/vllm_mf_qwen_7b.py::test_mf_qwen', 'vllm_mf_qwen_7b_test_mf_qwen.log'),
     ]
     run_tasks(cases)
 
@@ -150,18 +150,14 @@ def test_cases_parallel_part4():
     Expectation: Pass.
     """
     cases = [
-        (2, "cases_parallel/vllm_mf_qwen3_8b.py::test_mf_qwen3_v0",
-         "vllm_mf_qwen3_8b_test_mf_qwen3.log"),
-        (2, "cases_parallel/vllm_mf_qwen3_8b.py::test_mf_qwen3_v1",
-         "vllm_mf_qwen3_8b_v1_test_mf_qwen3.log"),
-        (1, "cases_parallel/vllm_mf_telechat2_7b.py::test_mf_telechat2_7b",
-         "vllm_mf_telechat2_7b_test_mf_telechat2_7b.log"),
-        (1, "cases_parallel/vllm_qwen3.py::test_vllm_qwen3_8b",
-         "vllm_qwen3_test_vllm_qwen3_8b.log"),
-        (1, "cases_parallel/vllm_qwen3.py::test_vllm_qwen3_0_6b",
-         "vllm_qwen3_test_vllm_qwen3_0_6b.log"),
-        (1, "cases_parallel/vllm_llama3.py::test_vllm_llama3_8b",
-         "vllm_llama3_8b_test_vllm_llama3.log")
+        (2, 'cases_parallel/vllm_mf_qwen_7b_prefix_caching_v1.py::test_mf_qwen_7b_prefix_caching',
+         'vllm_mf_qwen_7b_prefix_caching_v1_test_mf_qwen_7b_prefix_caching.log'),
+
+        (2, 'cases_parallel/vllm_qwen_7b_v1.py::test_vllm_qwen', 'vllm_qwen_7b_v1_test_vllm_qwen.log'),
+
+        (2, 'cases_parallel/vllm_qwen_7b.py::test_vllm_qwen', 'vllm_qwen_7b_test_vllm_qwen.log'),
+
+        (2, 'cases_parallel/vllm_deepseek_part_v1.py::test_deepseek_r1', 'vllm_deepseek_part_v1_test_deepseek_r1.log'),
     ]
     run_tasks(cases)
 
@@ -176,18 +172,23 @@ def test_cases_parallel_part5():
     Expectation: Pass.
     """
     cases = [
-        (2, "cases_parallel/vllm_qwen2_5_vl_7b_v1.py::test_qwen2_5_vl_7b_v1",
-         "vllm_qwen2_5_vl_7b_v1.log"),
-        (2, "cases_parallel/multilora_inference.py::test_multilora_inference",
-         "multilora_inference_test_multilora_inference.log"),
-        (2, "cases_parallel/vllm_deepseek_part.py::test_deepseek_mtp",
-         "vllm_deepseek_part_test_deepseek_mtp.log"),
-        (1, "cases_parallel/vllm_qwen2_5_vl_7b_v1.py"
-         "::test_qwen2_5_vl_7b_v1_enforce_eager",
-         "vllm_qwen2_5_vl_7b_v1_enforce_eager.log"),
-        (1, "cases_parallel/vllm_qwen2_5_vl_7b_v1.py"
-         "::test_qwen2_5_vl_7b_v1_video_infer",
-         "vllm_qwen2_5_vl_7b_v1_video_infer.log"),
+        (2, 'cases_parallel/vllm_mf_qwen_7b_mss.py::test_mf_qwen_7b_mss',
+         'vllm_mf_qwen_7b_mss_test_mf_qwen_7b_mss.log'),
+
+        (1, 'cases_parallel/vllm_llama3.py::test_vllm_llama3_8b', 'vllm_llama3_test_vllm_llama3_8b.log'),
+
+        (1, 'cases_parallel/vllm_qwen3.py::test_vllm_qwen3_8b', 'vllm_qwen3_test_vllm_qwen3_8b.log'),
+
+        (1, 'cases_parallel/vllm_qwen3.py::test_vllm_qwen3_0_6b', 'vllm_qwen3_test_vllm_qwen3_0_6b.log'),
+
+        (1, 'cases_parallel/vllm_qwen2_5_vl_7b_v1.py::test_qwen2_5_vl_7b_v1_enforce_eager',
+         'vllm_qwen2_5_vl_7b_v1_test_qwen2_5_vl_7b_v1_enforce_eager.log'),
+
+        (1, 'cases_parallel/vllm_qwen2_5_vl_7b_v1.py::test_qwen2_5_vl_7b_v1_video_infer',
+         'vllm_qwen2_5_vl_7b_v1_test_qwen2_5_vl_7b_v1_video_infer.log'),
+
+        (1, 'cases_parallel/vllm_mf_telechat2_7b.py::test_mf_telechat2_7b',
+         'vllm_mf_telechat2_7b_test_mf_telechat2_7b.log'),
     ]
     run_tasks(cases)
 
@@ -204,10 +205,10 @@ def test_cases_parallel_level4_part0():
     Expectation: Pass.
     """
     cases = [(2, "cases_parallel/vllm_mf_qwen_7b_cp_pc_mss.py"
-              "::test_mf_qwen_7b_cp_pc_mss",
+                 "::test_mf_qwen_7b_cp_pc_mss",
               "vllm_mf_qwen_7b_cp_pc_mss_test_mf_qwen_7b_cp_pc_mss.log"),
              (4, "cases_parallel/vllm_deepseek_a16w4.py"
-              "::test_deepseek_r1_gptq_a16w4",
+                 "::test_deepseek_r1_gptq_a16w4",
               "vllm_deepseek_a16w4_test_deepseek_r1_gptq_a16w4.log")]
     run_tasks(cases)
 
@@ -226,7 +227,7 @@ def test_cases_parallel_level4_mcore1():
         (2, "cases_parallel/vllm_deepseek_smoothquant.py::test_deepseek_r1",
          "vllm_deepseek_smoothquant_test_deepseek_r1.log"),
         (2, "cases_parallel/vllm_deepseek_smoothquant_mss.py"
-         "::test_deepseek_r1_mss",
+            "::test_deepseek_r1_mss",
          "vllm_deepseek_smoothquant_mss_test_deepseek_r1_mss.log")
     ]
     run_tasks(cases)
