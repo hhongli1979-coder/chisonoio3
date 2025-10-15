@@ -15,21 +15,23 @@
 # limitations under the License.
 # ============================================================================
 """test mf qwen2.5 vl 7B."""
+import pytest
 import os
 
 import cv2
 import numpy as np
 from PIL import Image
-from tests.st.python import utils
+from tests.st.python.utils.cases_parallel import cleanup_subprocesses
+from tests.st.python.utils.env_var_manager import EnvVarManager
 from tests.st.python.cases_parallel.similarity import compare_distance
 from transformers import AutoProcessor
 
 
 def teardown_function():
-    utils.cleanup_subprocesses()
+    cleanup_subprocesses()
 
 
-env_manager = utils.EnvVarManager()
+env_manager = EnvVarManager()
 # def env
 env_vars = {
     "ASCEND_CUSTOM_PATH": os.path.expandvars("$ASCEND_HOME_PATH/../"),
@@ -157,7 +159,7 @@ def prepare_text(processor: AutoProcessor, prompt: str):
                                          add_generation_prompt=True)
     return text
 
-
+# @pytest.mark.twocards
 def test_qwen2_5_vl_7b_v1():
     """
     test case qwen2.5 vl 7B
@@ -169,7 +171,7 @@ def test_qwen2_5_vl_7b_v1():
     # unset env
     env_manager.unset_all()
 
-
+@pytest.mark.onecard
 def test_qwen2_5_vl_7b_v1_enforce_eager():
     """
     test case qwen2.5 vl 7B with eager mode
@@ -181,7 +183,7 @@ def test_qwen2_5_vl_7b_v1_enforce_eager():
     # unset env
     env_manager.unset_all()
 
-
+@pytest.mark.onecard
 def test_qwen2_5_vl_7b_v1_video_infer():
     frames = video_to_ndarrays(video_path, num_frames=10)
     print("frames shape", frames.shape)

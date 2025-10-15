@@ -19,14 +19,15 @@
 # isort: skip_file
 
 import os
-from tests.st.python import utils
+from tests.st.python.utils.env_var_manager import EnvVarManager
+from tests.st.python.utils.cases_parallel import cleanup_subprocesses
 
 
 def teardown_function():
-    utils.cleanup_subprocesses()
+    cleanup_subprocesses()
 
 
-env_manager = utils.EnvVarManager()
+env_manager = EnvVarManager()
 # def env
 env_vars = {
     "MINDFORMERS_MODEL_CONFIG":

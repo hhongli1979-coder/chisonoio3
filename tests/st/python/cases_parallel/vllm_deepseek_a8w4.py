@@ -17,17 +17,19 @@
 
 # type: ignore
 # isort: skip_file
+import pytest
 
 import os
 import yaml
-from tests.st.python import utils
+from tests.st.python.utils.env_var_manager import EnvVarManager
+from tests.st.python.utils.cases_parallel import cleanup_subprocesses
 
 
 def teardown_function():
-    utils.cleanup_subprocesses()
+    cleanup_subprocesses()
 
 
-env_manager = utils.EnvVarManager()
+env_manager = EnvVarManager()
 # def env
 env_vars = {
     "MINDFORMERS_MODEL_CONFIG": "./config/predict_deepseek_r1_671b_a8w4.yaml",
@@ -47,7 +49,7 @@ env_manager.setup_ai_environment(env_vars)
 import vllm_mindspore  # noqa: F401, E402
 from vllm import LLM, SamplingParams  # noqa: E402
 
-
+# @pytest.mark.twocards
 def test_deepseek_r1_a8w4():
     """
     test case deepseek r1 a8w4

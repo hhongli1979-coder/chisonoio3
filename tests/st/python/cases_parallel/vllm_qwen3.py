@@ -16,16 +16,18 @@
 
 # isort:skip_file
 """test vllm qwen3."""
+import pytest
 import os
 
-from tests.st.python import utils
+from tests.st.python.utils.env_var_manager import EnvVarManager
+from tests.st.python.utils.cases_parallel import cleanup_subprocesses
 
 
 def teardown_function():
-    utils.cleanup_subprocesses()
+    cleanup_subprocesses()
 
 
-env_manager = utils.EnvVarManager()
+env_manager = EnvVarManager()
 # def env
 env_vars = {
     "ASCEND_CUSTOM_PATH": os.path.expandvars("$ASCEND_HOME_PATH/../"),
@@ -43,7 +45,7 @@ env_manager.setup_ai_environment(env_vars)
 import vllm_mindspore
 from vllm import LLM, SamplingParams
 
-
+@pytest.mark.onecard
 def test_vllm_qwen3_8b():
     """
     test case qwen3 8B
@@ -80,7 +82,7 @@ def test_vllm_qwen3_8b():
     # unset env
     env_manager.unset_all()
 
-
+@pytest.mark.onecard
 def test_vllm_qwen3_0_6b():
     """
     test case qwen3 0.6B

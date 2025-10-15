@@ -18,9 +18,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """test cpu communicator and share memory"""
+import os
 
 # type: ignore
 # isort: skip_file
+import pytest
 
 import multiprocessing
 import random
@@ -32,11 +34,15 @@ import vllm_mindspore
 import torch.distributed as dist
 from vllm.distributed.device_communicators.shm_broadcast import MessageQueue
 from vllm.utils import get_ip, get_open_port, get_distributed_init_method
-from tests.st.python import utils
 
+from tests.st.python.utils.cases_parallel import cleanup_subprocesses
+from tests.st.python.utils.env_var_manager import EnvVarManager
+
+env_manager = EnvVarManager()
+env_manager.setup_ai_environment(dict())
 
 def teardown_function():
-    utils.cleanup_subprocesses()
+    cleanup_subprocesses()
 
 
 def get_arrays(n: int, seed: int = 0) -> list[np.ndarray]:
@@ -140,6 +146,8 @@ def worker_fn():
             dist.barrier(group=pg)
             print("StatelessProcessGroup passed the test!")
 
-
+@pytest.mark.fourcards
 def test_shm_broadcast():
+    print(f"shm_broadcast: env: {os.environ}")
     distributed_run(worker_fn, 4)
+    env_manager.unset_all()

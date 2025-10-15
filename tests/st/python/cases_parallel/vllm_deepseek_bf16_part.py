@@ -14,16 +14,19 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """test mf deepseek r1."""
+import pytest
+from unittest.mock import patch
 
 import os
-from tests.st.python import utils
+from tests.st.python.utils.env_var_manager import EnvVarManager
+from tests.st.python.utils.cases_parallel import cleanup_subprocesses
 
 
 def teardown_function():
-    utils.cleanup_subprocesses()
+    cleanup_subprocesses()
 
 
-env_manager = utils.EnvVarManager()
+env_manager = EnvVarManager()
 # def env
 env_vars = {
     "MINDFORMERS_MODEL_CONFIG": "./config/predict_deepseek_r1_671b.yaml",
@@ -39,16 +42,18 @@ env_vars = {
     "VLLM_USE_V1": "0"
 }
 # set env
-env_manager.setup_ai_environment(env_vars)
-import vllm_mindspore  # noqa: F401, E402
-from vllm import LLM, SamplingParams  # noqa: E402
+env_manager.setup_ai_environment(dict())
+# import vllm_mindspore  # noqa: F401, E402
+# from vllm import LLM, SamplingParams  # noqa: E402
 
-
+@patch.dict(env_vars)
+@pytest.mark.twocards
 def test_deepseek_r1_bf16():
     """
     test case deepseek r1 bf16
     """
-
+    import vllm_mindspore  # noqa: F401, E402
+    from vllm import LLM, SamplingParams  # noqa: E402
     # Sample prompts.
     prompts = [
         "You are a helpful assistant.<｜User｜>将文本分类为中性、负面或正面。"

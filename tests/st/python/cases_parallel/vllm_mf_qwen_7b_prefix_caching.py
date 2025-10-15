@@ -14,16 +14,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """test mf qwen prefix caching."""
-
+import pytest
 import os
-from tests.st.python import utils
+from tests.st.python.utils.env_var_manager import EnvVarManager
+from tests.st.python.utils.cases_parallel import cleanup_subprocesses
 
 
 def teardown_function():
-    utils.cleanup_subprocesses()
+    cleanup_subprocesses()
 
 
-env_manager = utils.EnvVarManager()
+env_manager = EnvVarManager()
 env_vars = {
     "ASCEND_CUSTOM_PATH": os.path.expandvars("$ASCEND_HOME_PATH/../"),
     "VLLM_MS_MODEL_BACKEND": "MindFormers",
@@ -40,6 +41,7 @@ import vllm_mindspore  # noqa: F401, E402
 from vllm import LLM, SamplingParams  # noqa: E402
 
 
+@pytest.mark.twocards
 def test_mf_qwen_7b_prefix_caching():
     """
     test case qwen_7b_prefix_caching

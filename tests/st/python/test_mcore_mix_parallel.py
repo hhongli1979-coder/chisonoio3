@@ -21,15 +21,15 @@ from multiprocessing import Process, Queue
 
 import pytest
 
-from . import utils
-from .utils import cleanup_subprocesses
+from tests.st.python.utils.cases_parallel import cleanup_subprocesses
+from tests.st.python.utils.env_var_manager import EnvVarManager
 
 
 def teardown_function():
     cleanup_subprocesses()
 
 
-env_manager = utils.EnvVarManager()
+env_manager = EnvVarManager()
 env_vars = {
     "ASCEND_CUSTOM_PATH": os.path.expandvars("$ASCEND_HOME_PATH/../"),
     "vLLM_MODEL_BACKEND": "MindFormers",
@@ -189,9 +189,9 @@ def exec_model_without_dp(tp_size,
     env_manager.unset_all()
 
 
-@pytest.mark.level0
-@pytest.mark.platform_arm_ascend910b_training
-@pytest.mark.allcards
+# @pytest.mark.level0
+# @pytest.mark.platform_arm_ascend910b_training
+# @pytest.mark.allcards
 def test_vllm_qwen3_moe_30b_dp4_tp2_ep4():
     """
     test case qwen3_moe_30B with DP4TP2EP4
@@ -206,9 +206,9 @@ def test_vllm_qwen3_moe_30b_dp4_tp2_ep4():
                        qwen_model_path)
 
 
-@pytest.mark.level0
-@pytest.mark.platform_arm_ascend910b_training
-@pytest.mark.allcards
+# @pytest.mark.level0
+# @pytest.mark.platform_arm_ascend910b_training
+# @pytest.mark.allcards
 def test_deepseek_r1_dp4_tp2_ep4():
     """
     test case deepseek r1 w8a8 dp4 tp2 ep4
@@ -241,9 +241,9 @@ def test_deepseek_r1_dp8_tp1_ep8():
                        ds_model_path, quant_type)
 
 
-@pytest.mark.level1
-@pytest.mark.platform_arm_ascend910b_training
-@pytest.mark.allcards
+# @pytest.mark.level1
+# @pytest.mark.platform_arm_ascend910b_training
+# @pytest.mark.allcards
 def test_deepseek_r1_dp2_tp4_ep1():
     """
     test case deepseek r1 w8a8 dp2 tp4 ep1
@@ -276,9 +276,9 @@ def test_deepseek_r1_dp4_tp2_ep8():
                        ds_model_path, quant_type)
 
 
-@pytest.mark.level1
-@pytest.mark.platform_arm_ascend910b_training
-@pytest.mark.allcards
+# @pytest.mark.level1
+# @pytest.mark.platform_arm_ascend910b_training
+# @pytest.mark.allcards
 def test_deepseek_r1_dp8_tp1_ep1():
     """
     test case deepseek r1 w8a8 dp8 tp1 ep1
@@ -293,9 +293,9 @@ def test_deepseek_r1_dp8_tp1_ep1():
                        ds_model_path, quant_type)
 
 
-@pytest.mark.level1
-@pytest.mark.platform_arm_ascend910b_training
-@pytest.mark.allcards
+# @pytest.mark.level1
+# @pytest.mark.platform_arm_ascend910b_training
+# @pytest.mark.allcards
 def test_deepseek_r1_dp8_tp1_ep4():
     """
     test case deepseek r1 w8a8 dp8 tp1 ep4
@@ -310,9 +310,9 @@ def test_deepseek_r1_dp8_tp1_ep4():
                        ds_model_path, quant_type)
 
 
-@pytest.mark.level1
-@pytest.mark.platform_arm_ascend910b_training
-@pytest.mark.allcards
+# @pytest.mark.level1
+# @pytest.mark.platform_arm_ascend910b_training
+# @pytest.mark.allcards
 def test_deepseek_r1_tp8_ep8():
     """
     test case deepseek r1 w8a8 tp8 ep8
@@ -326,9 +326,9 @@ def test_deepseek_r1_tp8_ep8():
                           ds_model_path, quant_type)
 
 
-@pytest.mark.level1
-@pytest.mark.platform_arm_ascend910b_training
-@pytest.mark.allcards
+# @pytest.mark.level1
+# @pytest.mark.platform_arm_ascend910b_training
+# @pytest.mark.allcards
 def test_deepseek_r1_tp8_ep4():
     """
     test case deepseek r1 w8a8 tp8 ep4

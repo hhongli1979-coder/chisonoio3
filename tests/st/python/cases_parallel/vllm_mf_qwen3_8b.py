@@ -14,16 +14,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """test mf qwen3."""
+import pytest
 import os
 
-from tests.st.python import utils
+from tests.st.python.utils.env_var_manager import EnvVarManager
+from tests.st.python.utils.cases_parallel import cleanup_subprocesses
 
 
 def teardown_function():
-    utils.cleanup_subprocesses()
+    cleanup_subprocesses()
 
 
-env_manager = utils.EnvVarManager()
+env_manager = EnvVarManager()
 # def env
 env_vars = {
     "ASCEND_CUSTOM_PATH": os.path.expandvars("$ASCEND_HOME_PATH/../"),
@@ -70,7 +72,7 @@ def run_mf_qwen3_networt():
         print(f"Prompt: {prompt!r}, Generated text: {generated_text!r}")
         assert generated_text == except_list[i]
 
-
+@pytest.mark.twocards
 def test_mf_qwen3_v0():
     """Test qwen3 8B using V0 LLMEngine."""
     env_vars["VLLM_USE_V1"] = "0"
@@ -79,6 +81,7 @@ def test_mf_qwen3_v0():
     env_manager.unset_all()
 
 
+@pytest.mark.twocards
 def test_mf_qwen3_v1():
     """Test qwen3 8B using V0 LLMEngine."""
     env_vars["VLLM_USE_V1"] = "1"

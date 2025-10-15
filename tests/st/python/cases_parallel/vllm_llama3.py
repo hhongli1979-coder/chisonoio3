@@ -16,13 +16,16 @@
 
 # isort:skip_file
 """test vllm llama3."""
+import pytest
 import os
 
-from tests.st.python import utils
+from tests.st.python.utils.cases_parallel import cleanup_subprocesses
+from tests.st.python.utils.env_var_manager import EnvVarManager
+
 import vllm_mindspore
 from vllm import LLM, SamplingParams
 
-env_manager = utils.EnvVarManager()
+env_manager = EnvVarManager()
 # def env
 env_vars = {
     "ASCEND_CUSTOM_PATH": os.path.expandvars("$ASCEND_HOME_PATH/../"),
@@ -39,7 +42,7 @@ env_vars = {
 # set env
 env_manager.setup_ai_environment(env_vars)
 
-
+@pytest.mark.onecard
 def test_vllm_llama3_8b():
     """
     test case llama3.1 8B
