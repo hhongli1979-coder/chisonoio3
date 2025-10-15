@@ -41,3 +41,10 @@ def compile_or_warm_up_model(self) -> None:
             self.model_runner._dummy_run(num_tokens=default_max_num_reqs))
     else:
         self.model_runner._dummy_run(num_tokens=default_max_num_reqs)
+
+    if self.model_runner.speculative_config and self.model_runner.speculative_config.use_eagle():
+        self.model_runner.drafter.model.set_flags = False
+        # prefill
+        self.model_runner.drafter.dummy_run(num_tokens=default_max_num_reqs)
+        # decode
+        self.model_runner.drafter.dummy_run(num_tokens=default_max_num_reqs)

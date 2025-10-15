@@ -282,7 +282,7 @@ vllm.v1.utils.CoreEngineActorManager.__init__ = core_engine_actor_manager_init
 from .config import (_verify_quantization, _verify_args, vllm_config_post_init,
                      vllm_config_get_quantization_config, model_post_init,
                      _get_and_verify_dtype, stateless_init_dp_group,
-                     has_unfinished_dp, v1_process_validate_sampling_params)
+                     has_unfinished_dp, v1_process_validate_sampling_params, _verify_args_spec)
 
 vllm.config.ModelConfig._verify_quantization = _verify_quantization
 vllm.config.VllmConfig.__post_init__ = vllm_config_post_init
@@ -293,6 +293,7 @@ vllm.config.CompilationConfig.model_post_init = model_post_init
 vllm.config._get_and_verify_dtype = _get_and_verify_dtype
 vllm.config.ParallelConfig.stateless_init_dp_group = stateless_init_dp_group
 vllm.config.ParallelConfig.has_unfinished_dp = has_unfinished_dp
+vllm.config.SpeculativeConfig._verify_args = _verify_args_spec
 
 from .utils import update_modules
 from vllm_mindspore.attention.backends import ms_attn
@@ -381,6 +382,19 @@ vllm.model_executor.layers.rotary_embedding.MRotaryEmbedding = (
     InferMRotaryEmbedding)
 
 # patch for V1
+from vllm_mindspore.v1.spec_decode import eagle
+
+update_modules("vllm.v1.spec_decode.eagle", eagle)
+
+from vllm_mindspore.v1.sample import rejection_sampler
+
+update_modules("vllm.v1.sample.rejection_sampler", rejection_sampler)
+
+from vllm_mindspore.v1.worker.gpu_model_runner import _update_states, _calc_spec_decode_metadata
+
+vllm.v1.worker.gpu_model_runner.GPUModelRunner._update_states = _update_states
+vllm.v1.worker.gpu_model_runner.GPUModelRunner._calc_spec_decode_metadata = _calc_spec_decode_metadata
+
 from vllm_mindspore.v1.attention.backends import ms_attn
 
 update_modules("vllm.v1.attention.backends.flash_attn", ms_attn)
@@ -415,11 +429,11 @@ vllm.v1.worker.gpu_model_runner.GPUModelRunner._reshape_kv_cache_tensors = (
     _reshape_kv_cache_tensors)
 
 from vllm_mindspore.v1.worker.gpu_model_runner import (
-    wrapper_gpu_model_runner_execute_model, )
+    wrapper_gpu_model_runner_execute_model, execute_model)
 from vllm.v1.worker.gpu_model_runner import GPUModelRunner
 
 vllm.v1.worker.gpu_model_runner.GPUModelRunner.execute_model = (
-    wrapper_gpu_model_runner_execute_model(GPUModelRunner.execute_model))
+    wrapper_gpu_model_runner_execute_model(execute_model))
 
 from vllm_mindspore.v1.worker.gpu_model_runner import get_dp_padding
 
