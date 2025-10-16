@@ -149,6 +149,7 @@ void Builder::CreateOpRunners() {
       LOG_EXCEPTION << "Create operator for: " << ops::ToStr(node->op)
                     << " failed, please register it on platform: " << hardware::GetDeviceNameByType(device.type);
     }
+    operatorPtr->Init(node->inputs, node->output);
 
     device::DeviceContext *deviceContext;
     if (auto iter = deviceContexts_.find(device.type); iter != deviceContexts_.end()) {
