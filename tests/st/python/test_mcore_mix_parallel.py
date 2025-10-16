@@ -32,7 +32,7 @@ def teardown_function():
 env_manager = utils.EnvVarManager()
 env_vars = {
     "ASCEND_CUSTOM_PATH": os.path.expandvars("$ASCEND_HOME_PATH/../"),
-    "vLLM_MODEL_BACKEND": "MindFormers",
+    "vLLM_MS_MODEL_BACKEND": "MindFormers",
     "MS_ENABLE_LCCL": "off",
     "MS_ENABLE_TRACE_MEMORY": "off",
     "HCCL_OP_EXPANSION_MODE": "AIV",
