@@ -593,4 +593,11 @@ DPAsyncMPClient.get_core_engine_for_request = get_core_engine_for_request
 DPAsyncMPClient.add_request_async = add_request_async
 DPAsyncMPClient.process_engine_outputs = staticmethod(process_engine_outputs)
 
+from vllm_mindspore.v1.engine.processor import (
+    v1_process_validate_sampling_params, v1_process_validate_structured_output)
+from vllm.v1.engine.processor import Processor
+
+Processor._validate_sampling_params = v1_process_validate_sampling_params
+Processor._validate_structured_output = v1_process_validate_structured_output
+
 check_ready()
