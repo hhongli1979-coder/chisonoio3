@@ -391,6 +391,10 @@ from vllm_mindspore.v1.worker.gpu_model_runner import _prepare_inputs
 
 vllm.v1.worker.gpu_model_runner.GPUModelRunner._prepare_inputs = _prepare_inputs
 
+from vllm_mindspore.v1.worker.gpu_model_runner import _dummy_run as v1_dummy_run
+
+vllm.v1.worker.gpu_model_runner.GPUModelRunner._dummy_run = v1_dummy_run
+
 from vllm_mindspore.v1.worker.gpu_model_runner import _calc_mrope_positions
 
 vllm.v1.worker.gpu_model_runner.GPUModelRunner._calc_mrope_positions = \
@@ -429,6 +433,10 @@ from vllm_mindspore.forward_context import set_forward_context
 
 vllm.v1.worker.gpu_model_runner.GPUModelRunner.set_forward_context = (
     set_forward_context)
+
+from vllm_mindspore.forward_context import make as dp_metadata_make
+
+vllm.forward_context.DPMetadata.make = staticmethod(dp_metadata_make)
 
 import vllm.v1.worker.block_table
 from vllm_mindspore.v1.worker.block_table import BlockTable

@@ -1,11 +1,11 @@
 mindspore:
-  'https://repo.mindspore.cn/mindspore/mindspore/version/202509/20250927/master_20250927010016_1bd70be392807891ccb1c5f247beff2e7c3403a4_newest/'
+  'https://repo.mindspore.cn/mindspore/mindspore/version/202510/20251011/master_20251011121011_b98662acda7a876f70f117c237ab47cb125ec9ab_newest/'
 
 mindspore_gs:
   'https://repo.mindspore.cn/mindspore/golden-stick/version/202509/20250901/master_20250901221800_3e34fd43040b0c5d296e6bc1a82212deae3ee041_newest/'
 
 msadapter:
-  'https://repo.mindspore.cn/mindspore/msadapter/version/202509/20250929/master_20250929203817_1b4f3bc61383eab75bd823ba591e15fd09afa24a_newest/'
+  'https://repo.mindspore.cn/mindspore/msadapter/version/202510/20251011/master_20251011010017_2e481ca185a5fefc603873d35d09a786f4077a2b_newest/'
 
 vllm:
   'https://repo.mindspore.cn/mirrors/vllm/version/202507/20250715/v0.9.1/'
