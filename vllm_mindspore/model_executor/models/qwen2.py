@@ -35,6 +35,8 @@ if TYPE_CHECKING:
 else:
     Qwen2Config = None
 
+import torch
+from mindspore import dtype as mstype
 from mindspore import Parameter, Tensor, mint, nn
 
 from vllm.attention.backends.abstract import AttentionType
@@ -61,6 +63,8 @@ from vllm_mindspore.model_executor.models.model_base import (NativeModel)
 from vllm_mindspore.model_executor.models.utils import (
     PPMissingLayer, make_empty_intermediate_tensors_factory, make_layers,
     maybe_prefix)
+
+from vllm_mindspore.external.tensor_convert import tensor_ms2torch
 
 
 class Qwen2MLP(nn.Cell):
@@ -492,6 +496,6 @@ class Qwen2ForCausalLM(NativeModel, SupportsLoRA):
                                        sampling_metadata)
         ##########
         # logits = tensor_ms2torch(logits).npu()
-        logits = torch.tensor(logits.contiguous().asnumpy()).npu()
+        logits = torch.tensor(logits.astype(mstype.float32).asnumpy(), dtype=torch.bfloat16).npu()
         ##########
         return logits
