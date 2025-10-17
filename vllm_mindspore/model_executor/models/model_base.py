@@ -524,7 +524,7 @@ class NativeModel(MsModelBase):
             token_num_total_cumsum = token_num_total_cumsum.numpy()
 
             token_num_total = np.diff(token_num_total_cumsum, prepend=0)
-            tokens_across_dp = ms.from_numpy(token_num_total.astype(np.int64))
+            tokens_across_dp = convert_pin(ms.from_numpy(token_num_total.astype(np.int64)))
         else:
             tokens_across_dp = None
 

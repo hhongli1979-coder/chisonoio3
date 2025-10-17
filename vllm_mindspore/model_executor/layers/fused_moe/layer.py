@@ -386,7 +386,6 @@ class FusedMoE(nn.Cell):
 
         if (self.pure_tp or self.tp_ep) and self.dp_size > 1:
             self.all_gather_from_dp_group = ops.AllGatherV(group=self.dp_group)
-            self.all_reduce_from_dp_group = ops.AllReduce(group=self.dp_group)
             self.reduce_scatter_from_dp_group = ops.ReduceScatterV(group=self.dp_group)
 
     @property
