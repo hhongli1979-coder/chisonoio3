@@ -89,7 +89,6 @@ from vllm_mindspore.model_executor.models.qwen2_5_vl import _qwen2vl_field_confi
 import mindspore as ms
 from mindspore import mint, ops
 from mindspore.ops.operations.nn_ops import FlashAttentionScore
-import ms_custom_ops
 from vllm_mindspore.utils import is_310p
 from mindspore.common.api import _pynative_executor
 _pynative_executor.set_enable_grad(False)
@@ -250,6 +249,9 @@ class Glm4vVisionAttention(nn.Cell):
                                                          input_layout="TH")
         self.dtype = get_current_vllm_config().model_config.dtype
 
+        import ms_custom_ops
+        self.apply_rotary_pos_emb_ext = ms_custom_ops.apply_rotary_pos_emb_ext
+
     def construct(
             self,
             x: Tensor,
@@ -272,9 +274,9 @@ class Glm4vVisionAttention(nn.Cell):
 
         cos, sin = position_embeddings
         origin_dtype = q.dtype
-        q, k = ms_custom_ops.apply_rotary_pos_emb_ext(q.astype(ms.float32),
-                                                      k.astype(ms.float32),
-                                                      cos, sin, "BSND", "half")
+        q, k = self.apply_rotary_pos_emb_ext(q.astype(ms.float32),
+                                             k.astype(ms.float32),
+                                             cos, sin, "BSND", "half")
 
         # q/k reshape to TH
         q = q.astype(origin_dtype)
@@ -435,6 +437,9 @@ class Glm4vVisionEmbeddings(nn.Cell):
         self.position_embedding = mint.nn.Embedding(self.num_positions,
                                                self.embed_dim, dtype=self.dtype)  # (576, 1536)
 
+        import ms_custom_ops
+        self.grid_sample = ms_custom_ops.grid_sample
+
     def construct(self, embeddings, lengths, image_shapes, h_coords,
                 w_coords) -> Tensor:
         pos_embed_weight = self.position_embedding.weight
@@ -480,7 +485,7 @@ class Glm4vVisionEmbeddings(nn.Cell):
                                 dim=-1).unsqueeze(0).unsqueeze(2))
 
             # Perform bicubic interpolation
-            interpolated_embed_fp32 = ms_custom_ops.grid_sample(
+            interpolated_embed_fp32 = self.grid_sample(
                 pos_embed_2d,
                 grid,
                 # mode="bicubic",

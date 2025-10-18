@@ -37,11 +37,6 @@ from transformers import PretrainedConfig
 from vllm.config import get_current_vllm_config
 
 from vllm_mindspore.model_executor.utils import get_model_context
-try:
-    import ms_custom_ops
-    ms_custom_ops_avail = True
-except ImportError:
-    ms_custom_ops_avail = False
 
 def _apply_rotary_emb(
     x: Tensor,
@@ -283,6 +278,14 @@ class MRotaryEmbedding(RotaryEmbedding):
         if self.mrope_section:
             assert sum(self.mrope_section) == rotary_dim // 2
 
+        try:
+            import ms_custom_ops
+            self.ms_custom_ops_avail = True
+            self.apply_rotary_pos_emb_v3 = ms_custom_ops.apply_rotary_pos_emb_v3
+        except ImportError:
+            self.ms_custom_ops_avail = False
+            self.apply_rotary_pos_emb_v3 = None
+
     def construct(
         self,
         positions: mindspore.Tensor,
@@ -322,7 +325,7 @@ class MRotaryEmbedding(RotaryEmbedding):
         query = query.view(num_tokens, -1, self.head_size)
         key_shape = key.shape
         key = key.view(num_tokens, -1, self.head_size)
-        if ms_custom_ops_avail is False:
+        if self.ms_custom_ops_avail is False:
             query_rot = query[..., :self.rotary_dim]
             query_pass = query[..., self.rotary_dim:]
             query_rot = _apply_rotary_emb(query_rot, cos, sin, self.is_neox_style)
@@ -333,7 +336,7 @@ class MRotaryEmbedding(RotaryEmbedding):
             key_rot = _apply_rotary_emb(key_rot, cos, sin, self.is_neox_style)
             key = mint.cat((key_rot, key_pass), dim=-1).view(key_shape)
         else:
-            query, key = ms_custom_ops.apply_rotary_pos_emb_v3(query, key, cos, sin, "BSH", "interleave")
+            query, key = self.apply_rotary_pos_emb_v3(query, key, cos, sin, "BSH", "interleave")
             query = query.view(query_shape)
             key = key.view(key_shape)
         return query, key
