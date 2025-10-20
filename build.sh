@@ -159,6 +159,11 @@ else
     MOPT_CMAKE_ARGS=""
 fi
 
+# Generate ops code
+if [[ $ENABLE_ASCEND == 1 && $BUILD_OPT == 1 ]]; then
+    bash "${CURRENT_PATH}/scripts/gen_code.sh"
+fi
+
 ##################################################
 # Make da & dapy execution and shared library
 ##################################################
