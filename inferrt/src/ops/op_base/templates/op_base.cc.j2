@@ -1,0 +1,16 @@
+{% import "common.j2" as common %}
+{{ common.license }}
+{% set upper_case_op_name = op_name|to_upper_case %}
+{% set capitalize_op_name = op_name|to_capitalize_case -%}
+
+#include <vector>
+
+#include "ops/op_base/auto_gen/{{ op_name|to_snake_case }}.h"
+
+namespace mrt {
+namespace ops {
+OpsErrorCode Op{{ capitalize_op_name }}::InferShape(const std::vector<const ir::Value *> &input, ir::Value *output) {
+  return SUCCESS;
+}
+}  // namespace ops
+}  // namespace mrt
