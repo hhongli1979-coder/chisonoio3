@@ -131,7 +131,7 @@ class CustomBuildExt(build_ext):
         opp_path = os.environ.get("ASCEND_OPP_PATH", "")
         if not opp_path:
             raise RuntimeError(
-                "Environment variable ASCEND_OPP_PATH is not detected. "
+                "Environment  variable ASCEND_OPP_PATH is not detected. "
                 "Please manually source the Ascend environment script before building, for example:\n"
                 "  source /usr/local/Ascend/ascend-toolkit/latest/set_env.sh\n"
                 "If you are building via pip in an isolated environment (PEP 517 build isolation), "
