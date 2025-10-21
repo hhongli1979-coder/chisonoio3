@@ -131,7 +131,7 @@ class CustomBuildExt(build_ext):
         # Combine all cmake commands into one string
         cmake_cmd = (
             f"source {env_script_path} && "
-            f"cmake -S {OPS_DIR} -B {BUILD_OPS_DIR}"
+            f" cmake -S {OPS_DIR} -B {BUILD_OPS_DIR}"
             f"  -DCMAKE_BUILD_TYPE=Release"
             f"  -DCMAKE_INSTALL_PREFIX={os.path.join(BUILD_OPS_DIR, 'install')}"
             f"  -DBUILD_EXTENSION_DIR={build_extension_dir}"
