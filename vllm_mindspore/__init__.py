@@ -459,16 +459,77 @@ vllm.v1.worker.gpu_input_batch.copy_slice = copy_slice
 vllm.v1.utils.CoreEngineActorManager.create_dp_placement_groups = staticmethod(
     create_dp_placement_groups)
 
-from vllm_mindspore.model_executor.layers.sampler import (
-    _apply_top_k_top_p,
-    _apply_min_p,
-    _random_sample,
-)
-import vllm.model_executor.layers
+# === 合并：在社区基础上加入 Beam Search / Sampler 的增强 ===
 
+# 引入开发版里用于 beam search / wrapper / logprob 的扩展函数
+from vllm_mindspore.model_executor.layers.sampler import (
+    sampler_forward_with_conversion,
+    _apply_top_k_top_p as _ms_apply_top_k_top_p,
+    _apply_min_p as _ms_apply_min_p,
+    _random_sample as _ms_random_sample,
+    _greedy_sample,
+    _multinomial,
+    _get_ranks,
+    get_logprobs,
+    get_pythonized_sample_results,
+    _build_sampler_output,
+    _get_prompt_logprob_if_needed,
+    _get_sampled_logprob_if_needed,
+)
+
+# 从 mindspore sampling metadata 导入转换/metadata 实现
+from vllm_mindspore.model_executor.sampling_metadata import (
+    MindSporeSamplingMetadata,
+    SamplingTensors as MsSamplingTensors,
+    TensorConverter,
+    create_mindspore_sampling_metadata,
+)
+
+# 设置 conversion wrapper：替换 Sampler.forward 为带 conversion 的版本
+def _setup_sampler_conversion():
+    """Setup conversion wrappers for critical sampler methods."""
+    # Store original forward method
+    original_forward = vllm.model_executor.layers.sampler.Sampler.forward
+
+    # Apply conversion wrapper
+    vllm.model_executor.layers.sampler.Sampler.forward = sampler_forward_with_conversion(original_forward)
+
+    # Log to help debugging/CI
+    print("INFO: Sampler conversion wrappers initialized")
+
+# Apply conversion setup
+_setup_sampler_conversion()
+
+# 将更完整的采样相关函数注入 vllm
 vllm.model_executor.layers.sampler._apply_top_k_top_p = _apply_top_k_top_p
 vllm.model_executor.layers.sampler._apply_min_p = _apply_min_p
 vllm.model_executor.layers.sampler._random_sample = _random_sample
+
+# 用于 beam search 的增强实现
+vllm.model_executor.layers.sampler._greedy_sample = _greedy_sample
+vllm.model_executor.layers.sampler._multinomial = _multinomial
+
+# logprob / ranking / result 构造函数（Beam Search 依赖）
+vllm.model_executor.layers.sampler.get_logprobs = get_logprobs
+vllm.model_executor.layers.sampler._get_ranks = _get_ranks
+
+# Result processing functions
+vllm.model_executor.layers.sampler.get_pythonized_sample_results = get_pythonized_sample_results
+vllm.model_executor.layers.sampler._build_sampler_output = _build_sampler_output
+vllm.model_executor.layers.sampler._get_prompt_logprob_if_needed = _get_prompt_logprob_if_needed
+vllm.model_executor.layers.sampler._get_sampled_logprob_if_needed = _get_sampled_logprob_if_needed
+
+# 把 mindspore 侧的 sampling metadata / converter 注入到 vllm 命名空间，供采样流程使用
+vllm.model_executor.sampling_metadata.MindSporeSamplingMetadata = MindSporeSamplingMetadata
+vllm.model_executor.sampling_metadata.TensorConverter = TensorConverter
+vllm.model_executor.sampling_metadata.create_mindspore_sampling_metadata = create_mindspore_sampling_metadata
+
+# 更新 SamplingTensors.from_lists（确保使用 MindSpore 侧实现）
+vllm.model_executor.sampling_metadata.SamplingTensors.from_lists = MsSamplingTensors.from_lists
+
+print("INFO: vLLM-MindSpore cross-framework tensor conversion initialized")
+
+# === 继续社区版原有的 patches（不变） ===
 
 from vllm_mindspore.v1.sample.ops.penalties import _convert_to_tensors
 import vllm.v1.sample.ops.penalties
