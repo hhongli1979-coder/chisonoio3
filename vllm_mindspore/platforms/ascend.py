@@ -19,6 +19,7 @@
 # limitations under the License.
 """Ascend platform."""
 
+import os
 from typing import TYPE_CHECKING, Optional, Union
 
 import torch
@@ -177,7 +178,16 @@ class AscendPlatform(Platform):
             quant_action = parser._option_string_actions.get('--quantization')
             if quant_action and hasattr(quant_action,
                                         'choices') and quant_action.choices:
-                ASCEND_QUANTIZATION_METHOD = ['ascend', 'golden-stick']
+                backend = os.environ.get("VLLM_MS_MODEL_BACKEND")
+                if backend == "MindFormers":
+                    ASCEND_QUANTIZATION_METHOD = ['ascend', 'golden-stick']
+                    logger.debug("--quantization support "
+                                 "'ascend/golden-stick'.")
+                elif backend == "Native":
+                    ASCEND_QUANTIZATION_METHOD = ['smoothquant', 'sparsequant']
+                    logger.debug("--quantization support "
+                                 "'smoothquant/sparsequant'.")
+                else:
+                    ASCEND_QUANTIZATION_METHOD = []
                 if ASCEND_QUANTIZATION_METHOD not in quant_action.choices:
                     quant_action.choices.extend(ASCEND_QUANTIZATION_METHOD)
-                    logger.debug("--quantization support ascend/golden-stick.")
