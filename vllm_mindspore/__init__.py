@@ -251,6 +251,7 @@ from .config import (
     _get_and_verify_dtype,
     stateless_init_dp_group,
     has_unfinished_dp,
+    _verify_args_spec,
 )
 
 vllm.config.ModelConfig._verify_quantization = _verify_quantization
@@ -260,6 +261,7 @@ vllm.config.CompilationConfig.model_post_init = model_post_init
 vllm.config._get_and_verify_dtype = _get_and_verify_dtype
 vllm.config.ParallelConfig.stateless_init_dp_group = stateless_init_dp_group
 vllm.config.ParallelConfig.has_unfinished_dp = has_unfinished_dp
+vllm.config.SpeculativeConfig._verify_args = _verify_args_spec
 
 from .utils import update_modules
 from vllm_mindspore.attention.backends import ms_attn
@@ -388,11 +390,11 @@ vllm.v1.worker.gpu_model_runner.GPUModelRunner._reshape_kv_cache_tensors = (
     _reshape_kv_cache_tensors)
 
 from vllm_mindspore.v1.worker.gpu_model_runner import (
-    wrapper_gpu_model_runner_execute_model, )
+    wrapper_gpu_model_runner_execute_model, execute_model)
 from vllm.v1.worker.gpu_model_runner import GPUModelRunner
 
 vllm.v1.worker.gpu_model_runner.GPUModelRunner.execute_model = (
-    wrapper_gpu_model_runner_execute_model(GPUModelRunner.execute_model))
+    wrapper_gpu_model_runner_execute_model(execute_model))
 
 from vllm_mindspore.v1.worker.gpu_model_runner import get_dp_padding
 
@@ -543,10 +545,11 @@ from vllm_mindspore.engine.arg_utils import get_kwargs
 vllm.engine.arg_utils.get_kwargs = get_kwargs
 
 from vllm_mindspore.model_executor.model_loader.default_loader import (
-    _prepare_weights)
+    _prepare_weights, load_weights)
 from vllm.model_executor.model_loader.default_loader import DefaultModelLoader
 
 DefaultModelLoader._prepare_weights = _prepare_weights
++DefaultModelLoader.load_weights = load_weights
 
 patch_server_run_api_server_worker_proc()
 
@@ -556,3 +559,7 @@ from vllm_mindspore.utils import view
 from mindspore import Tensor
 
 Tensor.view = view
+
+from vllm_mindspore.v1.sample import rejection_sampler
+
+update_modules("vllm.v1.sample.rejection_sampler", rejection_sampler)
