@@ -34,8 +34,10 @@ from vllm_mindspore.model_executor.models.attention_mask import (
     LowerTriangularMask)
 from vllm_mindspore.model_executor.models.utils import (convert_pin,
                                                         is_use_ringmla)
-from vllm_mindspore.model_executor.utils import set_model_context
-from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE, create_kv_cache
+from vllm_mindspore.model_executor.utils import (get_model_context,
+                                                 set_model_context)
+from vllm_mindspore.utils import (STR_DTYPE_TO_MS_DTYPE, create_kv_cache,
+                                  is_310p)
 from vllm_mindspore.v1.attention.backends.ms_attn import MsAttentionMetadata
 
 
@@ -379,12 +381,13 @@ class NativeModel(MsModelBase):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
         super().__init__(vllm_config=vllm_config, prefix=prefix)
         self.quant_config = vllm_config.quant_config
-        if vllm_config.lora_config is not None:
-            # native model lora only support pynative mode now
-            vllm_config.model_config.enforce_eager = True
         self.is_eager_mode = vllm_config.model_config.enforce_eager
+        if not self.is_eager_mode and vllm_config.lora_config is not None:
+            self.lora_prefill_graph = None
+            self.lora_decode_graph = None
         self.prefill_graph = None
         self.decode_graph = None
+        set_model_context("enforce_eager", self.is_eager_mode)
 
     @property
     def ready_model(self) -> nn.Cell:
@@ -448,7 +451,8 @@ class NativeModel(MsModelBase):
         block_size = self.cache_config.block_size
         num_kv_heads = self.model_config.get_num_kv_heads(self.parallel_config)
         head_size = self.model_config.get_head_size()
-        kv_cache_shape = (None, block_size, num_kv_heads, head_size)
+        kv_cache_shape = (None, block_size, num_kv_heads * head_size) \
+            if is_310p() else (None, block_size, num_kv_heads, head_size)
 
         kv_cache_dtype = (self.model_config.dtype
                           if self.cache_config.cache_dtype == "auto" else
@@ -521,6 +525,30 @@ class NativeModel(MsModelBase):
         if self.is_eager_mode:
             set_model_context("is_prefill", is_prefill)
             model_output = self.model(**model_inputs)
+            return model_output
+
+        if not get_model_context("no_lora"):
+            # graph mode with lora
+            if is_prefill:
+                self.model.phase = "prefill_for_lora"
+                if self.lora_prefill_graph is None:
+                    set_model_context("is_prefill", True)
+                    self.model._set_jit_graph_name("prefill_for_lora")
+                    self.set_model_inputs(input_ids, positions,
+                                          intermediate_tensors, inputs_embeds)
+                    self.lora_prefill_graph = ms.jit(function=self.model,
+                                                     jit_level="O0")
+                model_output = self.lora_prefill_graph(**model_inputs)
+            else:
+                self.model.phase = "increment_for_lora"
+                if self.lora_decode_graph is None:
+                    set_model_context("is_prefill", False)
+                    self.model._set_jit_graph_name("decode_for_lora")
+                    self.set_model_inputs(input_ids, positions,
+                                          intermediate_tensors, inputs_embeds)
+                    self.lora_decode_graph = ms.jit(function=self.model,
+                                                    jit_level="O0")
+                model_output = self.lora_decode_graph(**model_inputs)
             return model_output
 
         # graph mode
