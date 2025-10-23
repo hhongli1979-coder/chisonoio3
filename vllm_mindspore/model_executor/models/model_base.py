@@ -41,8 +41,9 @@ from vllm_mindspore.v1.attention.backends.ms_attn import MsAttentionMetadata
 
 #####
 from vllm.attention.layer import Attention
-from vllm_mindspore.external.tensor_convert import (tensor_ms2torch, 
-    tensor_torch2ms, get_ms_dtype)
+from vllm_mindspore.external.tensor_convert import (tensor_torch2ms,
+    get_ms_dtype)
+from omni.layers.attention.backend.attention import AscendAttentionState
 #####
 
 #class AttentionWrapper:
@@ -75,14 +76,6 @@ class AttentionWrapper(Attention):
         self.sliding_window = None
         self.kv_sharing_target_layer_name = None
 
-    ###############
-    def kvcache_torch2ms(self):
-        new_kv_cache = []
-        for kv_pt in self.kv_cache:
-            kv_ms = tensor_torch2ms(kv_pt)
-            new_kv_cache.append(kv_ms)
-        self.ms_kv_cache = new_kv_cache
-    ###############
 
 class MLAAttentionWrapper(AttentionWrapper):
 
@@ -173,6 +166,11 @@ class MsModelBase:
             max_model_len=self.model_config.max_model_len)
         self.model: Optional[nn.Cell] = None
         self.lm_head: Optional[nn.Cell] = None
+
+        ############
+        self.key_cache = []
+        self.value_cache = []
+        #############
 
     def get_model_path(self):
         model_name_or_path = self.model_config.model
@@ -286,7 +284,11 @@ class MsModelBase:
                 **kwargs) -> Union[Tensor, IntermediateTensors]:
         raise NotImplementedError
 
+    ##############
     def get_kvcache(self):
+        if self.key_cache and self.value_cache:
+            return mutable(self.key_cache), mutable(self.value_cache)
+
         key_cache = []
         value_cache = []
         forward_context = get_forward_context()
@@ -295,9 +297,16 @@ class MsModelBase:
                 forward_context.virtual_engine][0]
             v_cache = self.kv_caches[i].kv_cache[
                 forward_context.virtual_engine][1]
-            key_cache.append(k_cache)
-            value_cache.append(v_cache)
-        return mutable(key_cache), mutable(value_cache)
+            key_cache.append(tensor_torch2ms(k_cache))
+            value_cache.append(tensor_torch2ms(v_cache))
+
+        if not self.has_prefill_warmup:
+            return mutable(key_cache), mutable(value_cache)
+        else:
+            self.key_cache = key_cache
+            self.value_cache = value_cache
+            return mutable(self.key_cache), mutable(self.value_cache)
+    ###############
 
     @abstractmethod
     def compute_logits(
@@ -355,7 +364,10 @@ class MsModelBase:
         # so we just take one by default
         if isinstance(attn_metadata, dict) and '1' in attn_metadata:
             attn_metadata = attn_metadata['1']
+        
+        is_warm_up = False
         if attn_metadata is None:
+            is_warm_up = True
             attn_metadata = self._dummy_attention_metadata(
                 input_ids, positions)
         key_cache, value_cache = self.get_kvcache()
@@ -381,10 +393,18 @@ class MsModelBase:
                 is_prefill = False
         else:
             # V1
-            is_prefill = attn_metadata.max_context_lens == 0
-            query_lens_np = attn_metadata.q_seq_lens_np
-            seq_lens_np = attn_metadata.seq_lens_np
-
+            if is_warm_up is True:
+                is_prefill = attn_metadata.max_context_lens == 0
+                query_lens_np = attn_metadata.q_seq_lens_np
+                seq_lens_np = attn_metadata.seq_lens_np
+            else:
+                if attn_metadata.attn_state == AscendAttentionState.PrefillNoCache:
+                    is_prefill = True
+                else:
+                    is_prefill = False
+                # TODO
+                query_lens_np = attn_metadata.query_lens.cpu().numpy()
+                seq_lens_np = attn_metadata.seq_lens.cpu().numpy()
         if input_ids is not None:
             input_ids = input_ids.astype(ms.int32)
         q_seq_lens = ms.Tensor(query_lens_np, dtype=ms.int32)
@@ -395,12 +415,12 @@ class MsModelBase:
         model_inputs = {}
         model_inputs["input_ids"] = convert_pin(input_ids)
         model_inputs["batch_valid_length"] = convert_pin(
-            ms.from_numpy(seq_lens_np))
+            ms.from_numpy(seq_lens_np).astype(mstype.int32))
         # model_inputs["block_tables"] = convert_pin(attn_metadata.block_tables)
         # model_inputs["slot_mapping"] = convert_pin(attn_metadata.slot_mapping)
         ###########
         model_inputs["block_tables"] = tensor_torch2ms(attn_metadata.block_tables)
-        model_inputs["slot_mapping"] = tensor_torch2ms(attn_metadata.slot_mapping)
+        model_inputs["slot_mapping"] = tensor_torch2ms(attn_metadata.slot_mapping).astype(mstype.int32)
         ###########
         model_inputs["position_ids"] = convert_pin(position_ids)
         model_inputs["q_seq_lens"] = convert_pin(q_seq_lens)

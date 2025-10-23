@@ -19,7 +19,7 @@
 
 import os
 
-external_mode = bool(int(os.getenv("USE_MS_BACKEND", '0')))
+external_mode = bool(int(os.getenv("ENABLE_MS_MODELS", '0')))
 if not external_mode:
     import msadapter
 
