@@ -33,7 +33,7 @@ class ReduceFromModelParallelRegion(nn.Cell):
         super().__init__()
         self.world_size = get_tensor_model_parallel_world_size()
         if self.world_size > 1:
-            self.tp_group = get_tp_group().device_group._name
+            self.tp_group = get_tp_group().unique_name
             self.all_reduce = ops.AllReduce(group=self.tp_group)
 
     def construct(self, input_):
@@ -53,7 +53,7 @@ class AllGatherFromModelParallelRegion(nn.Cell):
         super().__init__()
         self.world_size = get_tensor_model_parallel_world_size()
         if self.world_size > 1:
-            self.tp_group = get_tp_group().device_group._name
+            self.tp_group = get_tp_group().unique_name
             self.all_gather_into_tensor = ops.AllGather(group=self.tp_group)
 
     def construct(self, input_):
