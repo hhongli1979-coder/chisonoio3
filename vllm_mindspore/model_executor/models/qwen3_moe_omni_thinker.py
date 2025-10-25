@@ -103,6 +103,10 @@ from vllm_mindspore.model_executor.models.qwen2_5_vl import (
     Qwen2_5_VisionRotaryEmbedding,
     Qwen2_5_VLProcessingInfo,
 )
+from vllm_mindspore.model_executor.models.qwen2_audio import (
+    Qwen2AudioProcessingInfo,
+    Qwen2AudioFeatureInputs
+)
 from vllm_mindspore.utils import is_310p
 from vllm_mindspore.model_executor.layers.logits_processor import (
     LogitsProcessor)
@@ -1100,6 +1104,30 @@ class Qwen3OmniMoeConditionalGenerationMixin(Qwen2_5OmniConditionalGenerationMix
         audio_features = audio_outputs.last_hidden_state
         return audio_features.split(audio_output_lengths.tolist())
 
+    def _process_image_input(
+        self, image_input
+    ) -> tuple[Tensor, ...]:
+        if image_input["type"] == "image_embeds":
+            return image_input["image_embeds"].type(self.visual.dtype)
+
+        grid_thw = image_input["image_grid_thw"]
+        assert grid_thw.ndim == 2
+
+        rotary_pos_emb = self.rot_pos_emb(grid_thw)
+
+        pixel_values = image_input["pixel_values"].type(self.visual.dtype)
+        grid_thw_1 = grid_thw.index_select(1, ms.Tensor([1])).reshape(-1)
+        grid_thw_2 = grid_thw.index_select(1, ms.Tensor([2])).reshape(-1)
+        grid_thw_0 = grid_thw.index_select(1, ms.Tensor([0])).reshape(-1)
+        batch_valid_length = mint.repeat_interleave(grid_thw_1 * grid_thw_2, grid_thw_0).astype(ms.int32)
+        image_embeds = self.visual(pixel_values, grid_thw, rotary_pos_emb,
+                                   batch_valid_length, batch_valid_length)
+        # Split concatenated embeddings for each image item.
+        merge_size = self.visual.spatial_merge_size
+        sizes = grid_thw.prod(-1) // merge_size // merge_size
+
+        return image_embeds.split(sizes.tolist())
+
 
 @MULTIMODAL_REGISTRY.register_processor(
     Qwen3OmniMoeThinkerMultiModalProcessor,
@@ -1766,4 +1794,4 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
         max_grid_size = int(grid_thw[:, 1:].max().item())
         rotary_pos_emb_full = self.rotary_pos_emb_total(max_grid_size)
         rotary_pos_emb = rotary_pos_emb_full[pos_ids].flatten(1)
-        return rotary_pos_emb, pos_ids
+        return rotary_pos_emb

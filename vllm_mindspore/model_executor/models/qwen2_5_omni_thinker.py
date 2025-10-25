@@ -1,4 +1,7 @@
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import Annotated, Any, Literal
+
+from mindspore import Tensor, mint
 
 from transformers.models.qwen2_5_omni.configuration_qwen2_5_omni import (
     Qwen2_5OmniConfig,
@@ -10,13 +13,40 @@ from transformers.models.qwen2_5_omni.processing_qwen2_5_omni import (
 from transformers.models.whisper import WhisperFeatureExtractor
 
 from vllm_mindspore.model_executor.models.qwen2_5_vl import (
-    Qwen2_5_VLProcessingInfo
+    Qwen2_5_VLProcessingInfo,
+    Qwen2_5_VLImageInputs,
+    Qwen2_5_VLImagePixelInputs,
+    Qwen2_5_VLImageEmbeddingInputs,
+    Qwen2_5_VLVideoInputs,
+    Qwen2_5_VLVideoPixelInputs,
+    Qwen2_5_VLVideoEmbeddingInputs
 )
 from vllm_mindspore.model_executor.models.qwen2_audio import (
     Qwen2AudioProcessingInfo
 )
 from vllm.multimodal.profiling import BaseDummyInputsBuilder
 from vllm.multimodal.inputs import MultiModalDataDict
+from vllm.utils.tensor_schema import TensorSchema, TensorShape
+
+class Qwen2_5OmniAudioFeatureInputs(TensorSchema):
+    """
+    Dimensions:
+        - na: Number of audios
+        - nmb: Number of mel bins
+        - msl: Maximum sequence length
+        - tsl: Total sequence length
+    """
+
+    type: Literal["audio_features"]
+    input_features: Annotated[
+        Tensor | list[Tensor],
+        TensorShape("nmb", "tsl"),
+    ]
+
+    feature_attention_mask: Annotated[
+        Tensor,
+        TensorShape("na", "msl"),
+    ]
 
 
 class Qwen2_5OmniThinkerProcessingInfo(
@@ -109,15 +139,15 @@ class Qwen2_5OmniThinkerDummyInputsBuilder(
 class Qwen2_5OmniConditionalGenerationMixin:
     def _validate_and_reshape_mm_tensor(
         self, mm_input: object, name: str, dim: int = 0
-    ) -> torch.Tensor:
-        if not isinstance(mm_input, (torch.Tensor, list)):
+    ) -> Tensor:
+        if not isinstance(mm_input, (Tensor, list)):
             raise ValueError(f"Incorrect type of {name}. Got type: {type(mm_input)}")
-        if isinstance(mm_input, torch.Tensor):
+        if isinstance(mm_input, Tensor):
             if dim == 0:
                 return mm_input.reshape(-1, *mm_input.shape[2:])
-            return torch.concat(list(mm_input), dim=dim)
+            return mint.concat(list(mm_input), dim=dim)
         else:
-            return torch.concat(mm_input, dim=dim)
+            return mint.concat(mm_input, dim=dim)
 
     def _parse_and_validate_audio_input(
         self, **kwargs: object
@@ -134,7 +164,7 @@ class Qwen2_5OmniConditionalGenerationMixin:
             feature_attention_mask = self._validate_and_reshape_mm_tensor(
                 feature_attention_mask, "feature_attention_mask"
             )
-        if not isinstance(input_audio_features, (torch.Tensor, list)):
+        if not isinstance(input_audio_features, (Tensor, list)):
             raise ValueError(
                 "Incorrect type of audio input features. "
                 f"Got type: {type(input_audio_features)}"
@@ -165,7 +195,7 @@ class Qwen2_5OmniConditionalGenerationMixin:
                 image_grid_thw, "image grid_thw"
             )
 
-            if not isinstance(pixel_values, (torch.Tensor, list)):
+            if not isinstance(pixel_values, (Tensor, list)):
                 raise ValueError(
                     "Incorrect type of image pixel values. "
                     f"Got type: {type(pixel_values)}"
@@ -185,7 +215,7 @@ class Qwen2_5OmniConditionalGenerationMixin:
                 image_grid_thw, "image grid_thw"
             )
 
-            if not isinstance(image_embeds, torch.Tensor):
+            if not isinstance(image_embeds, Tensor):
                 raise ValueError(
                     "Incorrect type of image embeddings. "
                     f"Got type: {type(image_embeds)}"
@@ -229,7 +259,7 @@ class Qwen2_5OmniConditionalGenerationMixin:
                 video_grid_thw, "video grid_thw"
             )
 
-            if not isinstance(video_embeds, torch.Tensor):
+            if not isinstance(video_embeds, Tensor):
                 raise ValueError(
                     "Incorrect type of video embeddings. "
                     f"Got type: {type(video_embeds)}"
@@ -244,8 +274,8 @@ class Qwen2_5OmniConditionalGenerationMixin:
         self,
         audio_input: Qwen2_5OmniAudioFeatureInputs,
         audio_hashes: list[str] = None,
-        cached_audio_features: torch.Tensor = None,
-    ) -> torch.Tensor:
+        cached_audio_features: Tensor = None,
+    ) -> Tensor:
         input_features = audio_input["input_features"]
         audio_feature_lengths = audio_input["audio_feature_lengths"]
         if input_features.ndim == 3:
@@ -274,7 +304,7 @@ class Qwen2_5OmniConditionalGenerationMixin:
 
     def _process_image_input(
         self, image_input: Qwen2_5_VLImageInputs
-    ) -> tuple[torch.Tensor, ...]:
+    ) -> tuple[Tensor, ...]:
         if image_input["type"] == "image_embeds":
             return image_input["image_embeds"].type(self.visual.dtype)
 
@@ -293,8 +323,8 @@ class Qwen2_5OmniConditionalGenerationMixin:
         self,
         video_input: Qwen2_5_VLVideoInputs,
         video_hashes: list[str] = None,
-        cached_video_embeds: torch.Tensor = None,
-    ) -> torch.Tensor:
+        cached_video_embeds: Tensor = None,
+    ) -> Tensor:
         if video_input["type"] == "video_embeds":
             return video_input["video_embeds"].type(self.visual.dtype)
 

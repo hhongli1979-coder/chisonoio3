@@ -1,4 +1,5 @@
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import Annotated, Any, Literal
 
 from transformers.models.qwen2_audio import (
     Qwen2AudioConfig,
@@ -15,6 +16,9 @@ from vllm.multimodal.processing import (
     PromptUpdate,
     PromptUpdateDetails,
 )
+from vllm.utils.tensor_schema import TensorSchema, TensorShape
+
+from mindspore import Tensor
 
 class Qwen2AudioProcessingInfo(BaseProcessingInfo):
     def get_hf_config(self):
@@ -31,3 +35,22 @@ class Qwen2AudioProcessingInfo(BaseProcessingInfo):
 
     def get_supported_mm_limits(self) -> Mapping[str, int | None]:
         return {"audio": None}
+
+
+class Qwen2AudioFeatureInputs(TensorSchema):
+    """
+    Dimensions:
+        - na: Number of audios
+        - nmb: Number of mel bins
+    """
+
+    type: Literal["audio_features"]
+    input_features: Annotated[
+        Tensor | list[Tensor],
+        TensorShape("na", "nmb", 3000),
+    ]
+
+    feature_attention_mask: Annotated[
+        Tensor,
+        TensorShape("na", 3000),
+    ]
