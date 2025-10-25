@@ -67,7 +67,7 @@ from vllm_mindspore.model_executor.layers.activation import SiluAndMul
 from vllm_mindspore.model_executor.model_loader.weight_utils import default_weight_loader
 from vllm.model_executor.models.module_mapping import MultiModelKeys
 from vllm.multimodal import MULTIMODAL_REGISTRY
-from vllm.multimodal.inputs import MultiModalKwargsItems
+from vllm.multimodal.inputs import MultiModalKwargs
 from vllm.multimodal.parse import AudioProcessorItems, MultiModalDataItems
 from vllm.multimodal.processing import (
     BaseMultiModalProcessor,
@@ -85,6 +85,7 @@ from vllm.multimodal.processing import (BaseMultiModalProcessor,
                                         PromptUpdate, PromptUpdateDetails,
                                         BaseDummyInputsBuilder,
                                         BaseDummyOptions)
+vllm.transformers_utils.tokenizer import decode_tokens, encode_tokens
 
 from vllm_mindspore.model_executor.models.interfaces import (
     MultiModalEmbeddings,
@@ -712,7 +713,7 @@ class Qwen3OmniMoeThinkerMultiModalProcessor(
         prompt: str,
         mm_data: Mapping[str, object],
         mm_kwargs: Mapping[str, object],
-        tok_kwargs: Mapping[str, object],
+        # tok_kwargs: Mapping[str, object],
     ) -> BatchFeature:
         mm_data = dict(mm_data)
         audios = mm_data.pop("audios", [])
@@ -753,7 +754,7 @@ class Qwen3OmniMoeThinkerMultiModalProcessor(
             prompt=prompt,
             mm_data=mm_data,
             mm_kwargs=mm_kwargs,
-            tok_kwargs=tok_kwargs,
+            # tok_kwargs=tok_kwargs,
         )
 
         if (
@@ -780,17 +781,82 @@ class Qwen3OmniMoeThinkerMultiModalProcessor(
             hf_inputs["audio_feature_lengths"] = ms.Tensor(audio_num_frames)
         return hf_inputs
 
+    # def _maybe_apply_prompt_updates(
+    #     self,
+    #     mm_items: MultiModalDataItems,
+    #     prompt_ids: list[int],
+    #     mm_kwargs: MultiModalKwargs,
+    #     mm_prompt_updates: MultiModalPromptUpdates,
+    #     is_update_applied: bool,
+    # ) -> tuple[list[int], str, Mapping[str, list[PlaceholderFeaturesInfo]]]:
+    #     """
+    #     Qwen3-Omni reimplements this function to handle `use_audio_in_video`.
+    #     """
+    #     mm_item_counts = mm_items.get_all_counts()
+    #     self._validate_mm_kwargs(mm_kwargs, mm_item_counts)
+
+    #     use_audio_in_video = False
+    #     if "video" in mm_kwargs:
+    #         for item in mm_kwargs["video"]:
+    #             if item and item["use_audio_in_video"].data:
+    #                 use_audio_in_video = True
+    #             else:
+    #                 use_audio_in_video = False
+
+    #     if use_audio_in_video and "video" in mm_item_counts:
+    #         assert "audio" in mm_item_counts
+    #         mm_item_counts["audio"] -= mm_item_counts["video"]
+
+    #     # Special case with `use_audio_in_video=True`
+    #     if use_audio_in_video:
+    #         if is_update_applied:
+    #             prompt_ids = self._get_raw_input_ids(prompt_ids, use_audio_in_video)
+    #         (
+    #             prompt_ids,
+    #             mm_placeholders,
+    #         ) = self._apply_prompt_updates(
+    #             prompt_ids,
+    #             mm_prompt_updates,
+    #         )
+    #         self._validate_mm_placeholders(mm_placeholders, mm_item_counts)
+    #     # normal case with `use_audio_in_video=False`
+    #     elif is_update_applied:
+    #         mm_placeholders = self._find_mm_placeholders(
+    #             prompt_ids,
+    #             mm_prompt_updates,
+    #         )
+    #         self._validate_mm_placeholders(
+    #             mm_placeholders,
+    #             mm_item_counts,
+    #         )
+    #     else:
+    #         prompt_ids, mm_placeholders = self._apply_prompt_updates(
+    #             prompt_ids,
+    #             mm_prompt_updates,
+    #         )
+    #         self._validate_mm_placeholders(
+    #             mm_placeholders,
+    #             mm_item_counts,
+    #         )
+
+    #     return prompt_ids, mm_placeholders
+
     def _maybe_apply_prompt_updates(
         self,
         mm_items: MultiModalDataItems,
+        hf_processor_mm_kwargs: Mapping[str, object],
         prompt_ids: list[int],
-        mm_kwargs: MultiModalKwargsItems,
-        mm_prompt_updates: MultiModalPromptUpdates,
+        mm_kwargs: MultiModalKwargs,
         is_update_applied: bool,
     ) -> tuple[list[int], str, Mapping[str, list[PlaceholderFeaturesInfo]]]:
-        """
-        Qwen3-Omni reimplements this function to handle `use_audio_in_video`.
-        """
+        unbound_prompt_updates = self._get_prompt_updates(
+            mm_items,
+            hf_processor_mm_kwargs,
+            mm_kwargs,
+        )
+        mm_prompt_updates = self._bind_and_group_updates(
+            unbound_prompt_updates)
+
         mm_item_counts = mm_items.get_all_counts()
         self._validate_mm_kwargs(mm_kwargs, mm_item_counts)
 
@@ -812,17 +878,20 @@ class Qwen3OmniMoeThinkerMultiModalProcessor(
                 prompt_ids = self._get_raw_input_ids(prompt_ids, use_audio_in_video)
             (
                 prompt_ids,
+                prompt,
                 mm_placeholders,
             ) = self._apply_prompt_updates(
                 prompt_ids,
                 mm_prompt_updates,
+                mm_item_counts
             )
             self._validate_mm_placeholders(mm_placeholders, mm_item_counts)
         # normal case with `use_audio_in_video=False`
         elif is_update_applied:
             mm_placeholders = self._find_mm_placeholders(
-                prompt_ids,
                 mm_prompt_updates,
+                prompt_ids,
+                mm_item_counts
             )
             self._validate_mm_placeholders(
                 mm_placeholders,
@@ -832,13 +901,15 @@ class Qwen3OmniMoeThinkerMultiModalProcessor(
             prompt_ids, mm_placeholders = self._apply_prompt_updates(
                 prompt_ids,
                 mm_prompt_updates,
+                mm_item_counts
             )
             self._validate_mm_placeholders(
                 mm_placeholders,
                 mm_item_counts,
             )
-
-        return prompt_ids, mm_placeholders
+        tokenizer = self.info.get_tokenizer()
+        prompt = decode_tokens(tokenizer, prompt_ids)
+        return prompt_ids, prompt, mm_placeholders
 
     def get_updates_use_audio_in_video(
         self,
@@ -892,7 +963,7 @@ class Qwen3OmniMoeThinkerMultiModalProcessor(
         self,
         mm_items: MultiModalDataItems,
         hf_processor_mm_kwargs: Mapping[str, Any],
-        out_mm_kwargs: MultiModalKwargsItems,
+        out_mm_kwargs: MultiModalKwargs,
     ) -> Sequence[PromptUpdate]:
         processor = self.info.get_hf_processor(**hf_processor_mm_kwargs)
         tokenizer = self.info.get_tokenizer()
