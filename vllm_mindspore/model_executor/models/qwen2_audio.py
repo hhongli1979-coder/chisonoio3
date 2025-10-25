@@ -16,7 +16,6 @@ from vllm.multimodal.processing import (
     PromptUpdate,
     PromptUpdateDetails,
 )
-from vllm.utils.tensor_schema import TensorSchema, TensorShape
 
 from mindspore import Tensor
 

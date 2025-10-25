@@ -71,7 +71,6 @@ from vllm.multimodal.inputs import MultiModalKwargs
 from vllm.multimodal.parse import AudioProcessorItems, MultiModalDataItems
 from vllm.multimodal.processing import (
     BaseMultiModalProcessor,
-    MultiModalPromptUpdates,
     PlaceholderFeaturesInfo,
     PromptReplacement,
     PromptUpdate,
@@ -82,10 +81,9 @@ from vllm.model_executor.models.utils import init_vllm_registered_model
 from vllm.config import get_current_vllm_config
 from vllm.multimodal.processing import (BaseMultiModalProcessor,
                                         BaseProcessingInfo, PromptReplacement,
-                                        PromptUpdate, PromptUpdateDetails,
-                                        BaseDummyInputsBuilder,
-                                        BaseDummyOptions)
-vllm.transformers_utils.tokenizer import decode_tokens, encode_tokens
+                                        PromptUpdate, PromptUpdateDetails)
+from vllm.multimodal.profiling import BaseDummyInputsBuilder
+from vllm.transformers_utils.tokenizer import decode_tokens, encode_tokens
 
 from vllm_mindspore.model_executor.models.interfaces import (
     MultiModalEmbeddings,
@@ -106,7 +104,7 @@ from vllm_mindspore.model_executor.models.qwen2_5_vl import (
 )
 from vllm_mindspore.model_executor.models.qwen2_audio import (
     Qwen2AudioProcessingInfo,
-    Qwen2AudioFeatureInputs
+    Qwen2AudioInputs,
 )
 from vllm_mindspore.utils import is_310p
 from vllm_mindspore.model_executor.layers.logits_processor import (
@@ -1147,7 +1145,7 @@ class Qwen3OmniMoeConditionalGenerationMixin(Qwen2_5OmniConditionalGenerationMix
 
     def _process_audio_input(
         self,
-        audio_input: Qwen2AudioFeatureInputs,
+        audio_input: Qwen2AudioInputs,
         audio_hashes: list[str] = None,
         cached_audio_features: ms.Tensor = None,
     ) -> ms.Tensor:

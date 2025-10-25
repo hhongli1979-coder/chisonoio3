@@ -1,4 +1,4 @@
-from mindpsore import Tensor, mint
+from mindspore import Tensor, mint
 
 def get_llm_pos_ids_for_vision(
     start_idx: int,

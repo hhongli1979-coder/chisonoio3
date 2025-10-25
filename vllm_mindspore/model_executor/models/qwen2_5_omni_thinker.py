@@ -16,7 +16,6 @@ from transformers.models.whisper import WhisperFeatureExtractor
 from transformers.feature_extraction_utils import BatchFeature
 
 from vllm.multimodal.profiling import BaseDummyInputsBuilder
-from vllm.utils.tensor_schema import TensorSchema, TensorShape
 from vllm.multimodal.processing import (
     BaseMultiModalProcessor,
 )
@@ -41,7 +40,8 @@ from vllm_mindspore.model_executor.models.qwen2_5_vl import (
     Qwen2_5_VLVideoEmbeddingInputs
 )
 from vllm_mindspore.model_executor.models.qwen2_audio import (
-    Qwen2AudioProcessingInfo
+    Qwen2AudioProcessingInfo,
+    Qwen2AudioInputs
 )
 from vllm_mindspore.model_executor.models.qwen2_5_vl import Qwen2VLMultiModalDataParser
 from vllm_mindspore.model_executor.models.qwen2_audio import (
@@ -75,28 +75,6 @@ def _qwen2_5_omni_thinker_field_config(hf_inputs: Mapping[str, Tensor]):
         video_grid_thw=MultiModalFieldConfig.batched("video"),
         second_per_grid_ts=MultiModalFieldConfig.batched("video"),
     )
-
-
-class Qwen2_5OmniAudioFeatureInputs(TensorSchema):
-    """
-    Dimensions:
-        - na: Number of audios
-        - nmb: Number of mel bins
-        - msl: Maximum sequence length
-        - tsl: Total sequence length
-    """
-
-    type: Literal["audio_features"]
-    input_features: Annotated[
-        Tensor | list[Tensor],
-        TensorShape("nmb", "tsl"),
-    ]
-
-    feature_attention_mask: Annotated[
-        Tensor,
-        TensorShape("na", "msl"),
-    ]
-
 
 class Qwen2_5OmniThinkerProcessingInfo(
     Qwen2AudioProcessingInfo, Qwen2_5_VLProcessingInfo
@@ -200,7 +178,7 @@ class Qwen2_5OmniConditionalGenerationMixin:
 
     def _parse_and_validate_audio_input(
         self, **kwargs: object
-    ) -> Qwen2_5OmniAudioFeatureInputs | None:
+    ) -> Qwen2AudioInputs | None:
         input_audio_features = kwargs.pop("input_audio_features", None)
         audio_feature_lengths = kwargs.pop("audio_feature_lengths", None)
         feature_attention_mask = kwargs.pop("feature_attention_mask", None)
@@ -218,7 +196,7 @@ class Qwen2_5OmniConditionalGenerationMixin:
                 "Incorrect type of audio input features. "
                 f"Got type: {type(input_audio_features)}"
             )
-        return Qwen2_5OmniAudioFeatureInputs(
+        return Qwen2AudioInputs(
             type="audio_features",
             input_features=input_audio_features,
             audio_feature_lengths=audio_feature_lengths,
@@ -321,7 +299,7 @@ class Qwen2_5OmniConditionalGenerationMixin:
 
     def _process_audio_input(
         self,
-        audio_input: Qwen2_5OmniAudioFeatureInputs,
+        audio_input: Qwen2AudioInputs,
         audio_hashes: list[str] = None,
         cached_audio_features: Tensor = None,
     ) -> Tensor:
