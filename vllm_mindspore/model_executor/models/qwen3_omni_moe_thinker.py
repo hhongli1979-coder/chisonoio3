@@ -26,6 +26,8 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import partial
 from typing import Any
 
+import vllm_mindspore
+
 import math
 import numpy as np
 # import torch
@@ -194,7 +196,8 @@ class Qwen3_VisionPatchEmbed(nn.Cell):
         self.patch_size = patch_size
         self.temporal_patch_size = temporal_patch_size
         self.hidden_size = hidden_size
-        self.dtype = get_current_vllm_config().model_config.dtype
+        # self.dtype = get_current_vllm_config().model_config.dtype
+        self.dtype = ms.bfloat16
 
         # Use Dense layer instead of Conv3d for MindSpore compatibility
         self.proj = ms.nn.Dense(temporal_patch_size * patch_size * patch_size * in_channels,
@@ -225,6 +228,7 @@ class Qwen3_VisionMLP(nn.Cell):
             quant_config=quant_config,
             return_bias=False,
             prefix=f"{prefix}.linear_fc1",
+            params_dtype=ms.bfloat16
         )
         self.linear_fc2 = RowParallelLinear(
             hidden_features,
@@ -233,6 +237,7 @@ class Qwen3_VisionMLP(nn.Cell):
             quant_config=quant_config,
             return_bias=False,
             prefix=f"{prefix}.linear_fc2",
+            params_dtype=ms.bfloat16
         )
         self.act_fn = act_fn
 
@@ -254,7 +259,7 @@ class Qwen3_VisionBlock(nn.Cell):
     ) -> None:
         super().__init__()
         if norm_layer is None:
-            norm_layer = partial(nn.LayerNorm, eps=1e-6)
+            norm_layer = partial(mint.nn.LayerNorm, eps=1e-6)
         self.norm1 = norm_layer(dim)
         self.norm2 = norm_layer(dim)
         self.attn = Qwen3_VisionAttention(
@@ -310,7 +315,7 @@ class Qwen3_VisionPatchMerger(nn.Cell):
             context_dim = self.hidden_size
 
         if norm_layer is None:
-            norm_layer = partial(nn.LayerNorm, eps=1e-6)
+            norm_layer = partial(mint.nn.LayerNorm, eps=1e-6)
         self.use_postshuffle_norm = use_postshuffle_norm
         self.ln_q = norm_layer(
             self.hidden_size if use_postshuffle_norm else context_dim
@@ -323,6 +328,7 @@ class Qwen3_VisionPatchMerger(nn.Cell):
                     bias=True,
                     quant_config=quant_config,
                     prefix=f"{prefix}.mlp.0",
+                    params_dtype=ms.bfloat16
                 ),
                 nn.GELU(),
                 RowParallelLinear(
@@ -331,6 +337,7 @@ class Qwen3_VisionPatchMerger(nn.Cell):
                     bias=True,
                     quant_config=quant_config,
                     prefix=f"{prefix}.mlp.2",
+                    params_dtype=ms.bfloat16
                 ),
             ]
         )
@@ -358,6 +365,7 @@ class Qwen3Omni_VisionTransformer(nn.Cell):
         attn_backend_override=None,
     ) -> None:
         super().__init__()
+        self.vision_config = vision_config
         self.hidden_size = vision_config.hidden_size
         self.num_heads = vision_config.num_heads
         self.image_size = vision_config.image_size
@@ -368,7 +376,8 @@ class Qwen3Omni_VisionTransformer(nn.Cell):
         self.num_grid_per_side = self.image_size // self.patch_size
         self.apply_vit_abs_pos_embed = vision_config.apply_vit_abs_pos_embed
         self.deepstack_visual_indexes = vision_config.deepstack_visual_indexes
-        self.dtype = get_current_vllm_config().model_config.dtype
+        # self.dtype = get_current_vllm_config().model_config.dtype
+        self.dtype = ms.bfloat16
 
         self.patch_embed = Qwen3_VisionPatchEmbed(
             patch_size=self.patch_size,
@@ -385,7 +394,7 @@ class Qwen3Omni_VisionTransformer(nn.Cell):
                 mint.empty([1, self.num_grid_per_side**2, self.hidden_size], dtype=self.dtype)
             )
 
-        norm_layer = partial(nn.LayerNorm, eps=norm_eps)
+        norm_layer = partial(mint.nn.LayerNorm, eps=norm_eps)
         head_dim = self.hidden_size // self.num_heads
         self.rotary_pos_emb = Qwen2_5_VisionRotaryEmbedding(head_dim // 2)
 
@@ -427,9 +436,9 @@ class Qwen3Omni_VisionTransformer(nn.Cell):
                 ]
             )
 
-    @property
-    def dtype(self) -> ms.dtype:
-        return self.patch_embed.proj.weight.dtype
+    # @property
+    # def dtype(self) -> ms.dtype:
+    #     return self.patch_embed.proj.weight.dtype
 
     @property
     def device(self) -> str:
@@ -504,16 +513,15 @@ class Qwen3Omni_VisionTransformer(nn.Cell):
     def construct(
         self,
         x: ms.Tensor,
-        grid_thw: list[list[int]],
-        rotary_pos_emb: ms.Tensor,
         batch_valid_length: ms.Tensor,
-        q_seq_lens: ms.Tensor
+        q_seq_lens: ms.Tensor,
+        rotary_pos_emb: ms.Tensor,
+        pos_embeds=None,
     ) -> ms.Tensor:
         hidden_states = x.astype(self.dtype)
         hidden_states = self.patch_embed(hidden_states)
 
         if self.apply_vit_abs_pos_embed:
-            pos_embeds = self.fast_pos_embed_interpolate(grid_thw)
             hidden_states = hidden_states + pos_embeds
         # rotary_pos_emb = self.rot_pos_emb(grid_thw)
 
@@ -579,6 +587,34 @@ class Qwen3Omni_VisionTransformer(nn.Cell):
             loaded_params.add(name)
         return loaded_params
 
+    def rot_pos_emb(self, grid_thw: ms.Tensor) -> ms.Tensor:
+        spatial_merge_size = vision_config.spatial_merge_size
+        pos_ids = []
+        for t, h, w in grid_thw:
+            t, h, w = int(t.item()), int(h.item()), int(w.item())
+            hpos_ids = mint.arange(h).unsqueeze(1).expand((-1, w))
+            wpos_ids = mint.arange(w).unsqueeze(0).expand((h, -1))
+
+            hpos_ids = hpos_ids.reshape(
+                h // spatial_merge_size,
+                spatial_merge_size,
+                w // spatial_merge_size,
+                spatial_merge_size,
+            ).permute(0, 2, 1, 3).flatten()
+            wpos_ids = wpos_ids.reshape(
+                h // spatial_merge_size,
+                spatial_merge_size,
+                w // spatial_merge_size,
+                spatial_merge_size,
+            ).permute(0, 2, 1, 3).flatten()
+            pos_ids.append(
+                mint.tile(mint.stack([hpos_ids, wpos_ids], dim=-1), (t, 1)))
+        pos_ids = mint.cat(pos_ids, dim=0)
+        max_grid_size = int(grid_thw[:, 1:].max().item())
+        rotary_pos_emb_full =self.rotary_pos_emb(max_grid_size)
+        rotary_pos_emb = rotary_pos_emb_full[pos_ids].flatten(1)
+        return rotary_pos_emb
+    
 
 from dataclasses import dataclass
 @dataclass
@@ -618,47 +654,6 @@ vision_config = VisionConfig(
 )
 
 network = Qwen3Omni_VisionTransformer(vision_config)
-# x = ms.Tensor(shape=[(336 / 14) * (336 / 14), 2 * 3 * 14 * 14], dtype=ms.bfloat16) # 336 * 336 
-# grid_thw = ms.Tensor(shape=[1, 3], dtype=ms.int64)
-# grid_thw[0, 0] = 1
-# grid_thw[0, 1] = 24
-# grid_thw[0, 2] = 24
-
-x = ms.Tensor(shape=[(1920 / 16) * (1088 / 16), 2 * 3 * 16 * 16], dtype=ms.bfloat16) # 1932 * 1092 
-grid_thw = ms.Tensor(shape=[1, 3], dtype=ms.int64)
-grid_thw[0, 0] = 1
-grid_thw[0, 1] = 120
-grid_thw[0, 2] = 68
-
-head_dim = vision_config.hidden_size // vision_config.num_heads
-
-def rot_pos_emb(self, grid_thw: ms.Tensor) -> ms.Tensor:
-    spatial_merge_size = self.vision_config.spatial_merge_size
-    pos_ids = []
-    for t, h, w in grid_thw:
-        t, h, w = int(t.item()), int(h.item()), int(w.item())
-        hpos_ids = mint.arange(h).unsqueeze(1).expand((-1, w))
-        wpos_ids = mint.arange(w).unsqueeze(0).expand((h, -1))
-
-        hpos_ids = hpos_ids.reshape(
-            h // spatial_merge_size,
-            spatial_merge_size,
-            w // spatial_merge_size,
-            spatial_merge_size,
-        ).permute(0, 2, 1, 3).flatten()
-        wpos_ids = wpos_ids.reshape(
-            h // spatial_merge_size,
-            spatial_merge_size,
-            w // spatial_merge_size,
-            spatial_merge_size,
-        ).permute(0, 2, 1, 3).flatten()
-        pos_ids.append(
-            mint.tile(mint.stack([hpos_ids, wpos_ids], dim=-1), (t, 1)))
-    pos_ids = mint.cat(pos_ids, dim=0)
-    max_grid_size = int(grid_thw[:, 1:].max().item())
-    rotary_pos_emb_full = self.rotary_pos_emb_total(max_grid_size)
-    rotary_pos_emb = rotary_pos_emb_full[pos_ids].flatten(1)
-    return rotary_pos_emb
 
 import os
 
@@ -666,22 +661,30 @@ import os
 
 dyn_x = ms.Tensor(shape=[None, None], dtype=ms.bfloat16) # 1932 * 1092
 dyn_grid_thw = ms.Tensor(shape=[None, None], dtype=ms.int64)
-dyn_rotary_pos_emb = ms.Tensor(shape=[None, None], dtype=ms.float32)
 dyn_batch_valid_length = ms.Tensor(shape=[None], dtype=ms.int32)
 dyn_q_seq_lens = ms.Tensor(shape=[None], dtype=ms.int32)
+dyn_rotary_pos_emb = ms.Tensor(shape=[None, None], dtype=ms.float32)
+dyn_pos_emb = ms.Tensor(shape=[None, None], dtype=ms.bfloat16)
 
-network.set_inputs(dyn_x, dyn_grid_thw, dyn_rotary_pos_emb,
-                   dyn_batch_valid_length, dyn_q_seq_lens)
-network = ms.jit(network, jit_level='O0')
+network.set_inputs(dyn_x, dyn_grid_thw, dyn_batch_valid_length, dyn_q_seq_lens,
+                   dyn_rotary_pos_emb, dyn_pos_emb)
+network_graph = ms.jit(network, jit_level='O0')
 
-rotary_pos_emb = rot_pos_emb(grid_thw)
+x = ms.Tensor(shape=[(1920 / 16) * (1088 / 16), 2 * 3 * 16 * 16], dtype=ms.bfloat16) # 1932 * 1092 
+grid_thw = ms.Tensor(shape=[1, 3], dtype=ms.int64)
+grid_thw[0, 0] = 1
+grid_thw[0, 1] = 120
+grid_thw[0, 2] = 68
+
 grid_thw_1 = grid_thw.index_select(1, ms.Tensor([1])).reshape(-1)
 grid_thw_2 = grid_thw.index_select(1, ms.Tensor([2])).reshape(-1)
 grid_thw_0 = grid_thw.index_select(1, ms.Tensor([0])).reshape(-1)
 batch_valid_length = mint.repeat_interleave(grid_thw_1 * grid_thw_2, grid_thw_0).astype(ms.int32)
 
+rotary_pos_emb = network.rot_pos_emb(grid_thw)
+pos_emb = network.fast_pos_embed_interpolate(grid_thw.tolist())
 
-output = network(x, grid_thw, rotary_pos_emb, batch_valid_length,
-                 batch_valid_length)
+output = network_graph(x, grid_thw, batch_valid_length,
+                       batch_valid_length, rotary_pos_emb, pos_emb)
 
 print(output.shape)
