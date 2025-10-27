@@ -282,13 +282,13 @@ class Qwen3_VisionBlock(nn.Cell):
         self,
         x: ms.Tensor,
         batch_valid_length: ms.Tensor,
-        rotary_pos_emb: ms.Tensor,
+        position_embeddings: ms.Tensor,
         q_seq_lens: list[int] | None = None,  # Only used for xFormers
     ) -> ms.Tensor:
         x = x + self.attn(
             self.norm1(x),
             batch_valid_length,
-            rotary_pos_emb,
+            position_embeddings,
             q_seq_lens
         )
 
@@ -516,7 +516,7 @@ class Qwen3Omni_VisionTransformer(nn.Cell):
         batch_valid_length: ms.Tensor,
         q_seq_lens: ms.Tensor,
         rotary_pos_emb: ms.Tensor,
-        pos_embeds=None,
+        pos_embeds: ms.Tensor,
     ) -> ms.Tensor:
         hidden_states = x.astype(self.dtype)
         hidden_states = self.patch_embed(hidden_states)
@@ -527,6 +527,8 @@ class Qwen3Omni_VisionTransformer(nn.Cell):
 
         hidden_states = hidden_states.unsqueeze(1)
         rotary_pos_emb = rotary_pos_emb.astype(hidden_states.dtype)
+        emb = mint.cat((rotary_pos_emb, rotary_pos_emb), dim=-1)
+        position_embeddings = (mint.cos(emb), mint.sin(emb))
 
         hidden_states_list = []
         deepstack_visual_indexes = self.deepstack_visual_indexes
@@ -535,7 +537,7 @@ class Qwen3Omni_VisionTransformer(nn.Cell):
             hidden_states = blk(
                 hidden_states,
                 batch_valid_length,
-                rotary_pos_emb,
+                position_embeddings,
                 q_seq_lens
             )
             if (
@@ -660,13 +662,12 @@ import os
 # os.environ["MS_DISABLE_INTERNAL_KERNELS_LIST"] = "FlashAttentionScore"
 
 dyn_x = ms.Tensor(shape=[None, None], dtype=ms.bfloat16) # 1932 * 1092
-dyn_grid_thw = ms.Tensor(shape=[None, None], dtype=ms.int64)
 dyn_batch_valid_length = ms.Tensor(shape=[None], dtype=ms.int32)
 dyn_q_seq_lens = ms.Tensor(shape=[None], dtype=ms.int32)
 dyn_rotary_pos_emb = ms.Tensor(shape=[None, None], dtype=ms.float32)
 dyn_pos_emb = ms.Tensor(shape=[None, None], dtype=ms.bfloat16)
 
-network.set_inputs(dyn_x, dyn_grid_thw, dyn_batch_valid_length, dyn_q_seq_lens,
+network.set_inputs(dyn_x, dyn_batch_valid_length, dyn_q_seq_lens,
                    dyn_rotary_pos_emb, dyn_pos_emb)
 network_graph = ms.jit(network, jit_level='O0')
 
@@ -684,7 +685,7 @@ batch_valid_length = mint.repeat_interleave(grid_thw_1 * grid_thw_2, grid_thw_0)
 rotary_pos_emb = network.rot_pos_emb(grid_thw)
 pos_emb = network.fast_pos_embed_interpolate(grid_thw.tolist())
 
-output = network_graph(x, grid_thw, batch_valid_length,
+output = network_graph(x, batch_valid_length,
                        batch_valid_length, rotary_pos_emb, pos_emb)
 
 print(output.shape)
