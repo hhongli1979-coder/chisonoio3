@@ -31,7 +31,8 @@ class ReduceFromModelParallelRegion(nn.Cell):
 
     def __init__(self):
         super().__init__()
-        self.world_size = get_tensor_model_parallel_world_size()
+        # self.world_size = get_tensor_model_parallel_world_size()
+        self.world_size = 1
         if self.world_size > 1:
             self.tp_group = get_tp_group().device_group._name
             self.all_reduce = ops.AllReduce(group=self.tp_group)
