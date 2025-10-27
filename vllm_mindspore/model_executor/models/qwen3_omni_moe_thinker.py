@@ -525,8 +525,10 @@ class Qwen3Omni_VisionTransformer(nn.Cell):
             hidden_states = hidden_states + pos_embeds
         # rotary_pos_emb = self.rot_pos_emb(grid_thw)
 
-        hidden_states = hidden_states.unsqueeze(1)
+        # hidden_states = hidden_states.unsqueeze(1)
+        seq_len, _ = x.shape
         rotary_pos_emb = rotary_pos_emb.astype(hidden_states.dtype)
+        rotary_pos_emb = rotary_pos_emb.reshape(1, seq_len, 1, -1)
         emb = mint.cat((rotary_pos_emb, rotary_pos_emb), dim=-1)
         position_embeddings = (mint.cos(emb), mint.sin(emb))
 
