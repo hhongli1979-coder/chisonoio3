@@ -633,7 +633,8 @@ class Qwen3OmniMoeThinkerProcessingInfo(
     def get_hf_processor(self, **kwargs: object) -> Qwen3OmniMoeProcessor:
         processor = self.ctx.get_hf_processor(
             Qwen3OmniMoeProcessor,
-            use_fast=kwargs.pop("use_fast", True),
+            # use_fast=kwargs.pop("use_fast", True),
+            use_fast=False,
             **kwargs,
         )
         if not hasattr(processor, "audio_token"):
