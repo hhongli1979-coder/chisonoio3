@@ -1258,9 +1258,9 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
         head_dim = (self.vision_config.hidden_size // 
                    self.vision_config.num_heads)
         self.rotary_pos_emb_full = Qwen2_5_VisionRotaryEmbedding(head_dim // 2)
-        self.num_grid_per_side = (self.vision_config.image_size // 
-                                  self.vision_config.patch_size)
-        self.spatial_merge_size = self.vision_config.spatial_merge_size
+        # self.num_grid_per_side = (self.vision_config.image_size // 
+        #                           self.vision_config.patch_size)
+        # self.spatial_merge_size = self.vision_config.spatial_merge_size
 
     def common_preprocess(self, vllm_config, prefix=""):
         self.set_modules({
@@ -1855,8 +1855,8 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
         return rotary_pos_emb
 
     def fast_pos_embed_interpolate(self, grid_thw: list[list[int]]) -> ms.Tensor:
-        num_grid_per_side = self.num_grid_per_side
-        m_size = self.spatial_merge_size
+        num_grid_per_side = self.visual.num_grid_per_side
+        m_size = self.visual.spatial_merge_size
         hidden_dim = self.visual.pos_embed.embedding_dim
 
         outputs = []
@@ -1902,9 +1902,9 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
 
             indices = mint.stack([idx00, idx01, idx10, idx11], dim=0).reshape(4, -1)
             weights = mint.stack([w00, w01, w10, w11], dim=0).reshape(4, -1, 1)
-            weights = weights.astype(self.dtype)
+            weights = weights.astype(self.visual.dtype)
 
-            embeds = self.pos_embed(indices)
+            embeds = self.visual.pos_embed(indices)
             weighted_embeds = embeds * weights
             p0, p1, p2, p3 = weighted_embeds.unbind(dim=0)
             combined = p0 + p1 + p2 + p3
