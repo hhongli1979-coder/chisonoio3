@@ -274,10 +274,10 @@ def _allocate_nz_kv_cache_tensors(self, kv_cache_config):
     return kv_caches
 
 
-def _allocate_nz_kv_cache_tensors_fa3(self, kv_cache_config):
+def _allocate_nz_kv_cache_tensors_fa(self, kv_cache_config):
     """
     Initializes and reshape the KV cache buffer with the correct size. 
-    The buffer needs to be convert to nz format for fa3.
+    The buffer needs to be convert to nz format for fa quant.
     Offloading kv_cache memory per layer and combine allocate and reshape
     kv cache together without constructing raw tensors
 
@@ -294,11 +294,11 @@ def _allocate_nz_kv_cache_tensors_fa3(self, kv_cache_config):
         for i, group in enumerate(kv_cache_config.kv_cache_groups)
         for layer_name in group.layer_names
     }
-    # fa3 quant layer target_dtype is int8
-    # no fa3 quant layer target_dtype is bfloat16
-    fa3_quant = self.vllm_config.quant_config.fa3_quant \
+    # fa quant layer target_dtype is int8
+    # no fa quant layer target_dtype is bfloat16
+    fa_quant = self.vllm_config.quant_config.fa_quant \
                     if self.vllm_config.quant_config else False
-    fa3_quant_layer = self.vllm_config.quant_config.fa3_quant_layer \
+    fa_quant_layer = self.vllm_config.quant_config.fa_quant_layer \
                         if self.vllm_config.quant_config else set()
     kv_lora_rank = getattr(self.vllm_config.model_config.hf_text_config,
                            'kv_lora_rank', 0)
@@ -311,23 +311,23 @@ def _allocate_nz_kv_cache_tensors_fa3(self, kv_cache_config):
         rep_layer_name = kv_cache_tensor.shared_by[0]
         _, kv_cache_spec = layer_to_group_info[rep_layer_name]
 
-        is_fa3_quant_layer = fa3_quant and int(rep_layer_name) \
-            in fa3_quant_layer
+        is_fa_quant_layer = fa_quant and int(rep_layer_name) \
+            in fa_quant_layer
         num_blocks = kv_cache_tensor.size // kv_cache_spec.get_page_size(
-            is_fa3_quant_layer)
+            is_fa_quant_layer)
         block_size = kv_cache_spec.block_size
 
         kv_cache_layer = []
         """
-        for fa3_quant_layer, k_cache is int8, v_cache is bfloat16
-        for not_fa3_quant_layer, k_cache and v_cache are bfloat16
+        for fa_quant_layer, k_cache is int8, v_cache is bfloat16
+        for not_fa_quant_layer, k_cache and v_cache are bfloat16
         k_cache shape:
             [num_block, block_size, 1(head_dim), 512(kv_lora_rank)]
         v_cache shape:
             [num_block, block_size, 1(head_dim), 64(qk_rope_head_dim)]
         and target_dtype is int8
         """
-        k_dtype = ms.int8 if is_fa3_quant_layer else \
+        k_dtype = ms.int8 if is_fa_quant_layer else \
                   self.vllm_config.model_config.dtype
         v_dtype = self.vllm_config.model_config.dtype
         head_dim = 1  # head_dim usually = 1
@@ -335,8 +335,8 @@ def _allocate_nz_kv_cache_tensors_fa3(self, kv_cache_config):
         v_shape = (num_blocks, block_size, head_dim, qk_rope_head_dim)
 
         kv_cache_layer.extend([
-            create_kv_cache(k_shape, k_dtype, fa3_quant),
-            create_kv_cache(v_shape, v_dtype, fa3_quant)
+            create_kv_cache(k_shape, k_dtype, fa_quant),
+            create_kv_cache(v_shape, v_dtype, fa_quant)
         ])
         final_kv_tuple = mutable(tuple(kv_cache_layer))
         for layer_name in kv_cache_tensor.shared_by:
@@ -503,11 +503,12 @@ def initialize_kv_cache_tensors(
         Dict[str, torch.Tensor]: A map between layer names to their 
         corresponding memory buffer for KV cache.
     """
+    use_mla = self.vllm_config.model_config.use_mla
     if is_310p():
         kv_caches = _allocate_nz_kv_cache_tensors(self, kv_cache_config)
-    elif getattr(getattr(self.vllm_config, "quant_config", None), \
-                    "fa3_quant", False):
-        kv_caches = _allocate_nz_kv_cache_tensors_fa3(self, kv_cache_config)
+    elif use_mla and getattr(getattr(self.vllm_config, "quant_config", None), \
+                    "fa_quant", False): # mla need use nz kvcache for fa quant
+        kv_caches = _allocate_nz_kv_cache_tensors_fa(self, kv_cache_config)
     else:
         # Initialize the memory buffer for KV cache
         kv_cache_raw_tensors = self._allocate_kv_cache_tensors(kv_cache_config)
@@ -741,9 +742,9 @@ def get_kv_cache_spec(self) -> dict[str, KVCacheSpec]:
     forward_ctx = self.vllm_config.compilation_config.static_forward_context
     block_size = self.vllm_config.cache_config.block_size
     use_mla = self.vllm_config.model_config.use_mla
-    fa3_quant = self.vllm_config.quant_config.fa3_quant \
+    fa_quant = self.vllm_config.quant_config.fa_quant \
                     if self.vllm_config.quant_config else False
-    fa3_quant_layer = self.vllm_config.quant_config.fa3_quant_layer \
+    fa_quant_layer = self.vllm_config.quant_config.fa_quant_layer \
                         if self.vllm_config.quant_config else set()
     kv_cache_spec: dict[str, KVCacheSpec] = {}
     for layer_name, attn_module in forward_ctx.items():
@@ -762,18 +763,18 @@ def get_kv_cache_spec(self) -> dict[str, KVCacheSpec]:
                     use_mla=use_mla)
             else:
                 kv_cache_dtype = self.kv_cache_dtype
-                is_fa3_quant_layer = int(layer_name) in fa3_quant_layer
-                if fa3_quant and not is_fa3_quant_layer:
+                is_fa_quant_layer = int(layer_name) in fa_quant_layer
+                if fa_quant and not is_fa_quant_layer:
                     kv_cache_dtype = self.vllm_config.model_config.dtype
-                if fa3_quant:
+                if fa_quant and use_mla:
                     '''
-                    fa3_quant_layer k_cache is int8, v_cache is bfloat16
+                    fa_quant_layer k_cache is int8, v_cache is bfloat16
                     page_size_bytes is block_size * num_kv_heads *
                     (ctkv_nope_dim * int8(1 bytes)
                     + qk_rope_dim * float16(2 bytes))
                     so need the MLAQuantFullAttentionSpec, which is a new
                     AttentionSpec.
-                    and we also need the MLAQuantFullAttentionSpec for no fa3
+                    and we also need the MLAQuantFullAttentionSpec for no fa
                     quant.
                     if we have two different AttentionSpec, the
                     len(kv_cache_config.kv_cache_groups) is 2, and the
@@ -796,7 +797,7 @@ def get_kv_cache_spec(self) -> dict[str, KVCacheSpec]:
                         head_size=attn_module.head_size,
                         dtype=kv_cache_dtype,
                         use_mla=use_mla,
-                        fa3_quant=is_fa3_quant_layer)
+                        fa_quant=is_fa_quant_layer)
                 else:
                     kv_cache_spec[layer_name] = FullAttentionSpec(
                         block_size=block_size,

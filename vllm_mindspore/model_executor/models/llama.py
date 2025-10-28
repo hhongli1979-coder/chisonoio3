@@ -46,7 +46,7 @@ if TYPE_CHECKING:
 else:
     LlamaConfig = None
 
-from mindspore import Tensor, mint, nn
+from mindspore import Tensor, mint, nn, ops
 from vllm.distributed import get_pp_group, get_tensor_model_parallel_world_size
 from vllm.model_executor.models.interfaces import SupportsPP
 from vllm.model_executor.sampling_metadata import SamplingMetadata
@@ -220,6 +220,8 @@ class LlamaAttention(nn.Cell):
         batch_valid_length: Tensor,
         q_seq_lens: Tensor,
         block_tables: Tensor,
+        q_seq_lens_cpu: Tensor,
+        batch_valid_length_cpu: Tensor,
     ) -> Tensor:
         qkv, _ = self.qkv_proj(hidden_states)
         q, k, v = mint.split(qkv, (self.q_size, self.kv_size, self.kv_size),
@@ -227,7 +229,8 @@ class LlamaAttention(nn.Cell):
         q, k = self.rotary_emb(positions, q, k, batch_valid_length)
         attn_output = self.attn(q, k, v, key_cache, value_cache, slot_mapping,
                                 attn_mask, batch_valid_length, q_seq_lens,
-                                block_tables)
+                                block_tables, q_seq_lens_cpu,
+                                batch_valid_length_cpu)
         output, _ = self.o_proj(attn_output)
         return output
 
@@ -300,6 +303,8 @@ class LlamaDecoderLayer(nn.Cell):
         q_seq_lens: Tensor,
         block_tables: Tensor,
         residual: Optional[Tensor],
+        q_seq_lens_cpu: Tensor,
+        batch_valid_length_cpu: Tensor,
     ) -> tuple[Tensor, Tensor]:
         # Self Attention
         if residual is None:
@@ -312,7 +317,8 @@ class LlamaDecoderLayer(nn.Cell):
         hidden_states = self.self_attn(positions, hidden_states, key_cache,
                                        value_cache, slot_mapping, attn_mask,
                                        batch_valid_length, q_seq_lens,
-                                       block_tables)
+                                       block_tables, q_seq_lens_cpu,
+                                       batch_valid_length_cpu)
 
         # Fully Connected
         hidden_states, residual = self.post_attention_layernorm(
@@ -391,6 +397,12 @@ class LlamaModel(nn.Cell):
         intermediate_tensors: Optional[IntermediateTensors] = None,
         inputs_embeds: Optional[Tensor] = None,
     ) -> Union[Tensor, IntermediateTensors]:
+        if self.is_eager_mode:
+            q_seq_lens_cpu = q_seq_lens.move_to("CPU")
+            batch_valid_length_cpu = batch_valid_length.move_to("CPU")
+        else:
+            q_seq_lens_cpu = ops.move_to(q_seq_lens, "CPU")
+            batch_valid_length_cpu = ops.move_to(batch_valid_length, "CPU")
         if get_pp_group().is_first_rank:
             if inputs_embeds is not None:
                 hidden_states = inputs_embeds
@@ -409,7 +421,8 @@ class LlamaModel(nn.Cell):
                                             value_caches[i - self.start_layer],
                                             slot_mapping, attn_mask,
                                             batch_valid_length, q_seq_lens,
-                                            block_tables, residual)
+                                            block_tables, residual,
+                                            q_seq_lens_cpu, batch_valid_length_cpu)
 
         if not get_pp_group().is_last_rank:
             return IntermediateTensors({

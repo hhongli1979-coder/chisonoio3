@@ -154,8 +154,10 @@ class LinearBase(nn.Cell):
             self.quant_method: Optional[
                 QuantizeMethodBase] = UnquantizedLinearMethod()
         else:
-            self.quant_method = quant_config.get_quant_method(self,
-                                                              prefix=prefix)
+            # self.quant_method = quant_config.get_quant_method(self,
+            #                                                   prefix=prefix)
+            self.quant_method: Optional[
+                QuantizeMethodBase] = UnquantizedLinearMethod()
         self.return_bias = return_bias
 
     def construct(self, x: Tensor) -> Tensor:

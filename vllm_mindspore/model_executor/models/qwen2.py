@@ -35,10 +35,10 @@ if TYPE_CHECKING:
 else:
     Qwen2Config = None
 
-from mindspore import Parameter, Tensor, mint, nn
+from mindspore import Parameter, Tensor, mint, nn, ops
 
 from vllm.attention.backends.abstract import AttentionType
-from vllm.config import CacheConfig, VllmConfig
+from vllm.config import CacheConfig, VllmConfig, get_current_vllm_config
 from vllm.distributed import get_pp_group, get_tensor_model_parallel_world_size
 from vllm.model_executor.layers.quantization import QuantizationConfig
 from vllm.model_executor.models.interfaces import SupportsLoRA
@@ -177,6 +177,8 @@ class Qwen2Attention(nn.Cell):
         batch_valid_length: Tensor,
         q_seq_lens: Tensor,
         block_tables: Tensor,
+        q_seq_lens_cpu: Tensor,
+        batch_valid_length_cpu: Tensor,
     ) -> Tensor:
         qkv, _ = self.qkv_proj(hidden_states)
         q, k, v = mint.split(qkv, (self.q_size, self.kv_size, self.kv_size),
@@ -184,7 +186,8 @@ class Qwen2Attention(nn.Cell):
         q, k = self.rotary_emb(positions, q, k, batch_valid_length)
         attn_output = self.attn(q, k, v, key_cache, value_cache, slot_mapping,
                                 attn_mask, batch_valid_length, q_seq_lens,
-                                block_tables)
+                                block_tables, q_seq_lens_cpu,
+                                batch_valid_length_cpu)
         output, _ = self.o_proj(attn_output)
         return output
 
@@ -253,6 +256,8 @@ class Qwen2DecoderLayer(nn.Cell):
         q_seq_lens: Tensor,
         block_tables: Tensor,
         residual: Optional[Tensor],
+        q_seq_lens_cpu: Tensor,
+        batch_valid_length_cpu: Tensor,
     ) -> tuple[Tensor, Tensor]:
         # Self Attention
         if residual is None:
@@ -264,7 +269,8 @@ class Qwen2DecoderLayer(nn.Cell):
         hidden_states = self.self_attn(positions, hidden_states, key_cache,
                                        value_cache, slot_mapping, attn_mask,
                                        batch_valid_length, q_seq_lens,
-                                       block_tables)
+                                       block_tables, q_seq_lens_cpu,
+                                       batch_valid_length_cpu)
 
         # Fully Connected
         hidden_states, residual = self.post_attention_layernorm(
@@ -309,7 +315,8 @@ class Qwen2Model(nn.Cell):
                                               prefix=prefix),
             prefix=f"{prefix}.layers",
         )
-
+        self.is_eager_mode = (
+            get_current_vllm_config().model_config.enforce_eager)
         self.make_empty_intermediate_tensors = (
             make_empty_intermediate_tensors_factory(
                 ["hidden_states", "residual"], config.hidden_size))
@@ -335,7 +342,12 @@ class Qwen2Model(nn.Cell):
         intermediate_tensors: Optional[IntermediateTensors] = None,
         inputs_embeds: Optional[Tensor] = None,
     ) -> Union[Tensor, IntermediateTensors]:
-
+        if self.is_eager_mode:
+            q_seq_lens_cpu = q_seq_lens.move_to("CPU")
+            batch_valid_length_cpu = batch_valid_length.move_to("CPU")
+        else:
+            q_seq_lens_cpu = ops.move_to(q_seq_lens, "CPU")
+            batch_valid_length_cpu = ops.move_to(batch_valid_length, "CPU")
         if get_pp_group().is_first_rank:
             if inputs_embeds is not None:
                 hidden_states = inputs_embeds
@@ -353,7 +365,9 @@ class Qwen2Model(nn.Cell):
                                             value_caches[i - self.start_layer],
                                             slot_mapping, attn_mask,
                                             batch_valid_length, q_seq_lens,
-                                            block_tables, residual)
+                                            block_tables, residual, q_seq_lens_cpu,
+                                            batch_valid_length_cpu
+                                            )
         if not get_pp_group().is_last_rank:
             return IntermediateTensors({
                 "hidden_states": hidden_states,
@@ -382,17 +396,21 @@ class Qwen2Model(nn.Cell):
                 # Models trained using ColossalAI may include these tensors in
                 # the checkpoint. Skip them.
                 continue
-            if (self.quant_config is not None and
-                (scale_name := self.quant_config.get_cache_scale(name))):
-                # Loading kv cache quantization scales
-                param = params_dict[scale_name]
-                weight_loader = getattr(param, "weight_loader",
-                                        default_weight_loader)
-                loaded_weight = (loaded_weight if loaded_weight.dim() == 0 else
-                                 loaded_weight[0])
-                weight_loader(param, loaded_weight)
-                loaded_params.add(scale_name)
-                continue
+            name = name.replace(".fa_q.scale", ".attn.q_scale")
+            name = name.replace(".fa_k.scale", ".attn.k_scale")
+            name = name.replace(".fa_v.scale", ".attn.v_scale")
+
+            # if (self.quant_config is not None and
+            #     (scale_name := self.quant_config.get_cache_scale(name))):
+            #     # Loading kv cache quantization scales
+            #     param = params_dict[scale_name]
+            #     weight_loader = getattr(param, "weight_loader",
+            #                             default_weight_loader)
+            #     loaded_weight = (loaded_weight if loaded_weight.dim() == 0 else
+            #                      loaded_weight[0])
+            #     weight_loader(param, loaded_weight)
+            #     loaded_params.add(scale_name)
+            #     continue
             for param_name, weight_name, shard_id in stacked_params_mapping:
                 if weight_name not in name:
                     continue

@@ -43,7 +43,7 @@
 from collections.abc import Iterable
 from typing import Any, Optional, Union
 
-from mindspore import Tensor, nn
+from mindspore import Tensor, nn, ops
 from transformers import Qwen3Config
 from vllm.attention import AttentionType
 from vllm.config import CacheConfig, VllmConfig
@@ -160,6 +160,8 @@ class Qwen3Attention(nn.Cell):
         batch_valid_length: Tensor,
         q_seq_lens: Tensor,
         block_tables: Tensor,
+        q_seq_lens_cpu: Tensor,
+        batch_valid_length_cpu: Tensor,
     ) -> Tensor:
         qkv, _ = self.qkv_proj(hidden_states)
         q, k, v = qkv.split([self.q_size, self.kv_size, self.kv_size], dim=-1)
@@ -175,7 +177,8 @@ class Qwen3Attention(nn.Cell):
         q, k = self.rotary_emb(positions, q, k, batch_valid_length)
         attn_output = self.attn(q, k, v, key_cache, value_cache, slot_mapping,
                                 attn_mask, batch_valid_length, q_seq_lens,
-                                block_tables)
+                                block_tables, q_seq_lens_cpu,
+                                batch_valid_length_cpu)
         output, _ = self.o_proj(attn_output)
         return output
 
@@ -243,6 +246,8 @@ class Qwen3DecoderLayer(nn.Cell):
         q_seq_lens: Tensor,
         block_tables: Tensor,
         residual: Optional[Tensor],
+        q_seq_lens_cpu: Tensor,
+        batch_valid_length_cpu: Tensor,
     ) -> tuple[Tensor, Tensor]:
         # Self Attention
         if residual is None:
@@ -254,7 +259,8 @@ class Qwen3DecoderLayer(nn.Cell):
         hidden_states = self.self_attn(positions, hidden_states, key_cache,
                                        value_cache, slot_mapping, attn_mask,
                                        batch_valid_length, q_seq_lens,
-                                       block_tables)
+                                       block_tables, q_seq_lens_cpu,
+                                       batch_valid_length_cpu)
 
         # Fully Connected
         hidden_states, residual = self.post_attention_layernorm(

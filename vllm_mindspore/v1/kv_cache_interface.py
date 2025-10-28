@@ -30,7 +30,7 @@ from vllm.v1.kv_cache_interface import FullAttentionSpec
 @dataclass
 class MLAQuantFullAttentionSpec(FullAttentionSpec):
 
-    fa3_quant: bool = False
+    fa_quant: bool = False
     diff_page_size_merge: bool = False
 
     @property
@@ -42,11 +42,11 @@ class MLAQuantFullAttentionSpec(FullAttentionSpec):
         max_model_len = vllm_config.model_config.max_model_len
         return cdiv(max_model_len, self.block_size) * self.page_size_bytes
 
-    def get_page_size(self, fa3_quant: bool) -> int:
+    def get_page_size(self, fa_quant: bool) -> int:
         """
         The size of a page with `block_size` tokens in bytes.
-        fa3_quant_layer k_cache is int8, v_cache is bfloat16.
-        no_fa3_quant_layer all k_cache and v_cache are bfloat16.
+        fa_quant_layer k_cache is int8, v_cache is bfloat16.
+        no_fa_quant_layer all k_cache and v_cache are bfloat16.
 
         Returns:
             The page size
@@ -55,15 +55,15 @@ class MLAQuantFullAttentionSpec(FullAttentionSpec):
         ctkv_nope_dim = 512
         qk_rope_dim = 64
         return coef * self.block_size * self.num_kv_heads * \
-                ((ctkv_nope_dim if fa3_quant else ctkv_nope_dim * 2) + \
+                ((ctkv_nope_dim if fa_quant else ctkv_nope_dim * 2) + \
                  qk_rope_dim * 2)
 
     @property
     def page_size_bytes(self) -> int:
         """
         The size of a page with `block_size` tokens in bytes.
-        fa3_quant_layer k_cache is int8, v_cache is bfloat16.
-        no_fa3_quant_layer all k_cache and v_cache are bfloat16.
+        fa_quant_layer k_cache is int8, v_cache is bfloat16.
+        no_fa_quant_layer all k_cache and v_cache are bfloat16.
 
         this page_size_bytes is a property in the base class, and property
         can't add function parameters. and if different page_size AttentionSpec
@@ -72,7 +72,7 @@ class MLAQuantFullAttentionSpec(FullAttentionSpec):
         """
         if self.diff_page_size_merge:
             raise ValueError(
-                "after merge, self.fa3_quant is changed, "
+                "after merge, self.fa_quant is changed, "
                 "the function get_page_size maybe incorrect, "
                 "please use get_page_size function or evaluate the "
                 "possible impact of incorrect page_size_bytes.")
@@ -80,7 +80,7 @@ class MLAQuantFullAttentionSpec(FullAttentionSpec):
         ctkv_nope_dim = 512
         qk_rope_dim = 64
         return coef * self.block_size * self.num_kv_heads * \
-                ((ctkv_nope_dim if self.fa3_quant else ctkv_nope_dim * 2) + \
+                ((ctkv_nope_dim if self.fa_quant else ctkv_nope_dim * 2) + \
                  qk_rope_dim * 2)
 
     @classmethod

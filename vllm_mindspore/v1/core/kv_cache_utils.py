@@ -48,10 +48,10 @@ def _get_kv_cache_config_not_uniform(vllm_config: VllmConfig,
                                      available_memory: int) -> KVCacheConfig:
     """
     Generates the KV cache configuration for a model with different page_size
-    of KV cache. now only use for fa3 quant deepseek network, in the case have
+    of KV cache. now only use for fa quant deepseek network, in the case have
     two AttentionSpec:
-        MLAQuantFullAttentionSpec(fa3_quant=True) for fa3 quant layer
-        MLAQuantFullAttentionSpec(fa3_quant=False) for not fa3 quant layer
+        MLAQuantFullAttentionSpec(fa_quant=True) for fa quant layer
+        MLAQuantFullAttentionSpec(fa_quant=False) for not fa quant layer
     Divide the available memory equally among all layers.
 
     Args:
@@ -106,7 +106,7 @@ def _get_kv_cache_config_not_uniform(vllm_config: VllmConfig,
 
 
 # Compared to the native vLLM, the _get_kv_cache_config_not_uniform method
-# is added to support DeepSeek FA3 quant. Since some layers in fa3 quant
+# is added to support DeepSeek FA quant. Since some layers in fa quant
 # DeepSeek network are not quant layers with non-uniform page sizes,
 # and the native vLLM does not support varying page sizes across layers,
 # this new method is implemented to handle such cases.
