@@ -45,7 +45,7 @@ env_manager.setup_ai_environment(dict())
 # from vllm import LLM, SamplingParams  # noqa: E402
 
 
-@patch.dict(env_vars)
+@patch.dict(os.environ, env_vars)
 @pytest.mark.twocards
 def test_vllm_sampling_n_logprobs():
     """

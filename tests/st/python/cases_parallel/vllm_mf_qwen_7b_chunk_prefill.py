@@ -44,7 +44,8 @@ env_manager.setup_ai_environment(dict())
 # import vllm_mindspore
 # from vllm import LLM, SamplingParams
 
-@patch.dict(env_vars)
+
+@patch.dict(os.environ, env_vars)
 @pytest.mark.twocards
 def test_mf_qwen_7b_chunk_prefill():
     """

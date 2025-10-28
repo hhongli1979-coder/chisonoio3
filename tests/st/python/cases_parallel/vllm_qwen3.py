@@ -17,6 +17,8 @@
 # isort:skip_file
 """test vllm qwen3."""
 import pytest
+from unittest.mock import patch
+
 import os
 
 from tests.st.python.utils.env_var_manager import EnvVarManager
@@ -41,16 +43,19 @@ env_vars = {
     "VLLM_USE_V1": "1",
 }
 # set env
-env_manager.setup_ai_environment(env_vars)
-import vllm_mindspore
-from vllm import LLM, SamplingParams
+env_manager.setup_ai_environment(dict())
+# import vllm_mindspore
+# from vllm import LLM, SamplingParams
 
+
+@patch.dict(os.environ, env_vars)
 @pytest.mark.onecard
 def test_vllm_qwen3_8b():
     """
     test case qwen3 8B
     """
-
+    import vllm_mindspore
+    from vllm import LLM, SamplingParams
     # Sample prompts.
     prompts = [
         "<|im_start|>user\n将文本分类为中性、负面或正面。 "
@@ -82,12 +87,15 @@ def test_vllm_qwen3_8b():
     # unset env
     env_manager.unset_all()
 
+
+@patch.dict(os.environ, env_vars)
 @pytest.mark.onecard
 def test_vllm_qwen3_0_6b():
     """
     test case qwen3 0.6B
     """
-
+    import vllm_mindspore
+    from vllm import LLM, SamplingParams
     # Sample prompts.
     prompts = [
         "<|im_start|>user\n将文本分类为中性、负面或正面。 "

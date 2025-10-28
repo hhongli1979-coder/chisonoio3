@@ -17,6 +17,8 @@
 # isort:skip_file
 """test vllm llama3."""
 import pytest
+from unittest.mock import patch
+
 import os
 
 from tests.st.python.utils.cases_parallel import cleanup_subprocesses
@@ -40,8 +42,13 @@ env_vars = {
     "VLLM_USE_V1": "1",
 }
 # set env
-env_manager.setup_ai_environment(env_vars)
+env_manager.setup_ai_environment(dict())
 
+
+def teardown_function():
+    cleanup_subprocesses()
+
+@patch.dict(os.environ, env_vars)
 @pytest.mark.onecard
 def test_vllm_llama3_8b():
     """

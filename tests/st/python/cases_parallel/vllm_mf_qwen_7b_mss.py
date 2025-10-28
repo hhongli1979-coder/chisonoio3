@@ -15,6 +15,8 @@
 # limitations under the License.
 """test mf qwen mss."""
 import pytest
+from unittest.mock import patch
+
 import os
 from tests.st.python.utils.cases_parallel import cleanup_subprocesses
 from tests.st.python.utils.env_var_manager import EnvVarManager
@@ -39,17 +41,19 @@ env_vars = {
     "VLLM_USE_V1": "0"
 }
 # set env
-env_manager.setup_ai_environment(env_vars)
-import vllm_mindspore
-from vllm import LLM, SamplingParams
+env_manager.setup_ai_environment(dict())
+# import vllm_mindspore
+# from vllm import LLM, SamplingParams
 
 
+@patch.dict(os.environ, env_vars)
 @pytest.mark.twocards
 def test_mf_qwen_7b_mss():
     """
     test case qwen_7b_mss
     """
-
+    import vllm_mindspore
+    from vllm import LLM, SamplingParams
     # Sample prompts.
     prompts = [
         "I love Beijing, because",

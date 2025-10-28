@@ -15,6 +15,8 @@
 # limitations under the License.
 """test mf qwen3."""
 import pytest
+from unittest.mock import patch
+
 import os
 
 from tests.st.python.utils.env_var_manager import EnvVarManager
@@ -38,6 +40,8 @@ env_vars = {
     "ATB_MATMUL_SHUFFLE_K_ENABLE": "0",
     "ATB_LLM_LCOC_ENABLE": "0",
 }
+
+env_manager.setup_ai_environment(dict())
 
 
 def run_mf_qwen3_networt():
@@ -72,19 +76,22 @@ def run_mf_qwen3_networt():
         print(f"Prompt: {prompt!r}, Generated text: {generated_text!r}")
         assert generated_text == except_list[i]
 
+
+@patch.dict(os.environ, {**env_vars, "VLLM_USE_V1": "0"})
 @pytest.mark.twocards
 def test_mf_qwen3_v0():
     """Test qwen3 8B using V0 LLMEngine."""
-    env_vars["VLLM_USE_V1"] = "0"
-    env_manager.setup_ai_environment(env_vars)
+    # env_vars["VLLM_USE_V1"] = "0"
+    # env_manager.setup_ai_environment(env_vars)
     run_mf_qwen3_networt()
     env_manager.unset_all()
 
 
+@patch.dict(os.environ, {**env_vars, "VLLM_USE_V1": "1"})
 @pytest.mark.twocards
 def test_mf_qwen3_v1():
     """Test qwen3 8B using V0 LLMEngine."""
-    env_vars["VLLM_USE_V1"] = "1"
-    env_manager.setup_ai_environment(env_vars)
+    # env_vars["VLLM_USE_V1"] = "1"
+    # env_manager.setup_ai_environment(env_vars)
     run_mf_qwen3_networt()
     env_manager.unset_all()

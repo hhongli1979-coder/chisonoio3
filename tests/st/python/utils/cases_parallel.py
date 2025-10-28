@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
 import time
-from logging import exception
 
 # Copyright 2025 Huawei Technologies Co., Ltd.
 #

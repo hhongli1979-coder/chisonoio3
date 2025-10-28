@@ -15,6 +15,8 @@
 # limitations under the License.
 """test mf qwen."""
 import pytest
+from unittest.mock import patch
+
 import os
 import pytest
 from tests.st.python.utils.env_var_manager import EnvVarManager
@@ -39,17 +41,19 @@ env_vars = {
     "ATB_LLM_LCOC_ENABLE": "0"
 }
 # set env
-env_manager.setup_ai_environment(env_vars)
-import vllm_mindspore  # noqa: F401, E402
-from vllm import LLM, SamplingParams  # noqa: E402
+env_manager.setup_ai_environment(dict())
+# import vllm_mindspore  # noqa: F401, E402
+# from vllm import LLM, SamplingParams  # noqa: E402
 
 
+@patch.dict(os.environ, env_vars)
 @pytest.mark.twocards
 def test_mf_qwen():
     """
     test case qwen2.5 7B
     """
-
+    import vllm_mindspore  # noqa: F401, E402
+    from vllm import LLM, SamplingParams  # noqa: E402
     # Sample prompts.
     prompts = [
         "You are a helpful assistant.<｜User｜>将文本分类为中性、负面或正面。"

@@ -46,7 +46,7 @@ env_manager.setup_ai_environment(dict())
 # import vllm_mindspore  # noqa: F401, E402
 # from vllm import LLM, SamplingParams  # noqa: E402
 
-@patch.dict(env_vars)
+@patch.dict(os.environ, env_vars)
 @pytest.mark.twocards
 def test_deepseek_r1_bf16():
     """
