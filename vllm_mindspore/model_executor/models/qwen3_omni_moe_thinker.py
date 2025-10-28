@@ -120,6 +120,8 @@ from vllm_mindspore.model_executor.models.qwen2_5_omni_thinker import (
     Qwen2_5OmniThinkerProcessingInfo,
 )
 
+from vllm_mindspore.model_executor.layers import _apply_rotary_emb
+
 from mindspore.common.api import _pynative_executor
 _pynative_executor.set_enable_grad(False)
 
@@ -159,16 +161,22 @@ class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
                   self.num_attention_heads_per_partition * self.head_dim), -1)
 
         # q/k reshape to BSND
-        q = q.reshape(1, seq_length, self.num_attention_heads_per_partition,
+        # q = q.reshape(1, seq_length, self.num_attention_heads_per_partition,
+        #               self.hidden_size_per_attention_head)
+        # k = k.reshape(1, seq_length, self.num_attention_heads_per_partition,
+        #               self.hidden_size_per_attention_head)
+        q = q.reshape(seq_length, self.num_attention_heads_per_partition,
                       self.hidden_size_per_attention_head)
-        k = k.reshape(1, seq_length, self.num_attention_heads_per_partition,
+        k = k.reshape(seq_length, self.num_attention_heads_per_partition,
                       self.hidden_size_per_attention_head)
 
         cos, sin = position_embeddings
         origin_dtype = q.dtype
-        q, k = ms_custom_ops.apply_rotary_pos_emb_ext(q.astype(ms.float32),
-                                                      k.astype(ms.float32),
-                                                      cos, sin, "BSND", "half")
+        # q, k = ms_custom_ops.apply_rotary_pos_emb_ext(q.astype(ms.float32),
+        #                                               k.astype(ms.float32),
+        #                                               cos, sin, "BSND", "half")
+        q = _apply_rotary_emb(q, cos, sin, True)
+        k = _apply_rotary_emb(k, cos, sin, True)
 
         # q/k reshape to TH
         q = q.astype(origin_dtype)
@@ -465,8 +473,9 @@ class Qwen3Omni_VisionTransformer(nn.Cell):
         # hidden_states = hidden_states.unsqueeze(1)
         seq_len, _ = x.shape
         rotary_pos_emb = rotary_pos_emb.astype(hidden_states.dtype)
-        rotary_pos_emb = rotary_pos_emb.reshape(1, seq_len, 1, -1)
-        emb = mint.cat((rotary_pos_emb, rotary_pos_emb), dim=-1)
+        # rotary_pos_emb = rotary_pos_emb.reshape(1, seq_len, 1, -1)
+        emb = rotary_pos_emb
+        # emb = mint.cat((rotary_pos_emb, rotary_pos_emb), dim=-1)
         position_embeddings = (mint.cos(emb), mint.sin(emb))
 
         hidden_states_list = []
@@ -605,7 +614,7 @@ class Qwen3MoeLLMModel(Qwen3MoeModel):
 
 class Qwen3MoeLLMForCausalLM(Qwen3MoeForCausalLM):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
-        super(Qwen3MoeForCausalLM, self).__init__()
+        super(Qwen3MoeForCausalLM, self).__init__(vllm_config=vllm_config)
         config = vllm_config.model_config.hf_config
         quant_config = vllm_config.quant_config
         self.config = config
@@ -852,7 +861,7 @@ class Qwen3OmniMoeThinkerMultiModalProcessor(
                 mm_item_counts,
             )
         else:
-            prompt_ids, mm_placeholders = self._apply_prompt_updates(
+            prompt_ids, prompt, mm_placeholders = self._apply_prompt_updates(
                 prompt_ids,
                 mm_prompt_updates,
                 mm_item_counts
@@ -931,9 +940,8 @@ class Qwen3OmniMoeThinkerMultiModalProcessor(
         image_token_id = vocab[image_token]
         video_token_id = vocab[video_token]
 
-        out_mm_data = out_mm_kwargs.get_data()
-        audio_feature_lengths = out_mm_data.get("audio_feature_lengths")
-        feature_attention_mask = out_mm_data.get("feature_attention_mask")
+        audio_feature_lengths = out_mm_kwargs.get("audio_feature_lengths")
+        feature_attention_mask = out_mm_kwargs.get("feature_attention_mask")
         if audio_feature_lengths is None and feature_attention_mask is None:
             audio_output_lengths = []
         elif audio_feature_lengths is not None:
@@ -970,7 +978,7 @@ class Qwen3OmniMoeThinkerMultiModalProcessor(
             return [audio_token_id] * num_features
 
         def get_replacement_qwen2_vision(item_idx: int, modality: str):
-            grid_thw = out_mm_data[f"{modality}_grid_thw"][item_idx]
+            grid_thw = out_mm_kwargs[f"{modality}_grid_thw"][item_idx]
             assert isinstance(grid_thw, ms.Tensor)
             merge_length = image_processor.merge_size**2
 
@@ -983,7 +991,7 @@ class Qwen3OmniMoeThinkerMultiModalProcessor(
         def get_replacement_qwen2_use_audio_in_video(item_idx: int):
             nonlocal audio_in_video_item_idx
             audio_num_features = audio_output_lengths[audio_item_idx + item_idx]
-            video_grid_thw = out_mm_data["video_grid_thw"][item_idx]
+            video_grid_thw = out_mm_kwargs["video_grid_thw"][item_idx]
 
             audio_in_video_item_idx += 1
 
@@ -1208,7 +1216,7 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
         )
         self.visual.set_model_inputs()
         self.visual.construct = ms.jit(function=self.visual, jit_level='O0')
-
+        self.vision_config = thinker_config.vision_config
         self.quant_config = quant_config
 
         self.language_model = Qwen3MoeLLMForCausalLM(
@@ -1237,8 +1245,8 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
         self.deepstack_input_embeds = (
             [
                 mint.zeros(
-                    vllm_config.scheduler_config.max_num_batched_tokens,
-                    thinker_config.text_config.hidden_size,
+                    (vllm_config.scheduler_config.max_num_batched_tokens,
+                    thinker_config.text_config.hidden_size),
                 )
                 for _ in range(self.deepstack_num_level)
             ]
@@ -1247,10 +1255,13 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
         )
         self.visual_dim = thinker_config.vision_config.out_hidden_size
         self.multiscale_dim = self.visual_dim * self.deepstack_num_level
+        head_dim = (self.config.vision_config.hidden_size // 
+                   self.config.vision_config.num_heads)
+        self.rotary_pos_emb_full = Qwen2_5_VisionRotaryEmbedding(head_dim // 2)
 
     def common_preprocess(self, vllm_config, prefix=""):
         self.set_modules({
-            "thinker.visual.model": self.visual,
+            "thinker.visual": self.visual,
             "thinker.model": self.language_model.model,
             "thinker.lm_head": self.language_model.lm_head
         })
@@ -1285,8 +1296,8 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
         if num_tokens > self.deepstack_input_embeds[0].shape[0]:
             self.deepstack_input_embeds = [
                 mint.zeros(
-                    num_tokens,
-                    self.config.text_config.hidden_size,
+                    (num_tokens,
+                    self.config.text_config.hidden_size),
                     dtype=self.deepstack_input_embeds[0].dtype,
                 )
                 for _ in range(self.deepstack_num_level)
@@ -1485,18 +1496,23 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
 
     def load_weights(self, weights: Iterable[tuple[str, ms.Tensor]]) -> set[str]:
         params_dict = self.get_params_dict()
+        loaded_param = set()
         for name, weight in weights:
-            if "visual." in name:
-                self.visual.load_weights([(name, weight)], params_dict)
-            elif "language_model." in name:
-                self.language_model.load_weights([(name, weight)], params_dict)
+            if "thinker.visual." in name:
+                visual_load = \
+                    self.visual.load_weights([(name, weight)], params_dict)
+            elif "thinker.model." in name:
+                text_load = \
+                    self.model.load_weights([(name, weight)], params_dict)
             else:
                 # Handle other weights
                 if name in params_dict:
                     param = params_dict[name]
                     weight_loader = getattr(param, "weight_loader", default_weight_loader)
                     weight_loader(param, weight)
-        return set()
+        loaded_param.update(visual_load)
+        loaded_param.update(text_load)
+        return None #loaded_param talker not supported yet
 
     # def get_mrope_input_positions(
     #     self,
@@ -1829,7 +1845,7 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
                 mint.tile(mint.stack([hpos_ids, wpos_ids], dim=-1), (t, 1)))
         pos_ids = mint.cat(pos_ids, dim=0)
         max_grid_size = int(grid_thw[:, 1:].max().item())
-        rotary_pos_emb_full = self.rotary_pos_emb_total(max_grid_size)
+        rotary_pos_emb_full = self.rotary_pos_emb_full(max_grid_size)
         rotary_pos_emb = rotary_pos_emb_full[pos_ids].flatten(1)
         return rotary_pos_emb
 
