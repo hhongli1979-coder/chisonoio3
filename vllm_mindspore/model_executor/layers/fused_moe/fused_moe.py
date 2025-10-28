@@ -19,12 +19,13 @@
 # limitations under the License.
 """Fused MoE kernel with MindSpore."""
 
-from typing import Optional
+from typing import Optional, Tuple
 
 import mindspore as ms
 import numpy as np
 from mindspore import Tensor, mint, nn, ops
-from mindspore.ops.auto_generate import (GroupedMatmulV4, MoeDistributeCombine,
+from mindspore.ops.auto_generate import (FusedAddTopKDiv, GroupedMatmulV4,
+                                         MoeDistributeCombine,
                                          MoeDistributeDispatch,
                                          MoeInitRoutingV2, MoeTokenUnpermute)
 from vllm.distributed.parallel_state import get_ep_group
@@ -51,16 +52,32 @@ def fused_topk(
 
 
 def grouped_topk(
-        hidden_states: Tensor,
-        gating_output: Tensor,
-        topk: int,
-        renormalize: bool,
-        num_expert_group: int = 0,
-        topk_group: int = 0,
-        scoring_func: str = "softmax",
-        e_score_correction_bias: Optional[Tensor] = None
-) -> tuple[Tensor, Tensor]:
-    raise NotImplementedError("grouped_topk is not implemented.")
+    hidden_states: Tensor,
+    gating_output: Tensor,
+    topk: int,
+    renormalize: bool,
+    num_expert_group: int = 0,
+    topk_group: int = 0,
+    topk_in_group: int = 2,
+    routed_scaling_factor: float = 2.5,
+    scoring_func: str = "softmax",
+    e_score_correction_bias: Optional[Tensor] = None,
+) -> Tuple[Tensor, Tensor]:
+    fused_add_topk_div = FusedAddTopKDiv()
+    scoring_type = 0 if scoring_func == "sigmoid" else -1
+    gating_output = gating_output.to(ms.float32)
+    topk_weights, topk_ids = fused_add_topk_div(
+        gating_output,
+        e_score_correction_bias,
+        num_expert_group,
+        topk_group,
+        topk_in_group,
+        topk,
+        scoring_type,
+        renormalize,
+        routed_scaling_factor,
+    )
+    return topk_weights, topk_ids
 
 
 class FusedExperts(nn.Cell):

@@ -32,7 +32,7 @@ from vllm.model_executor.sampling_metadata import SamplingMetadata
 from vllm.sequence import IntermediateTensors
 
 from vllm_mindspore.model_executor.models.attention_mask import (
-    LowerTriangularMask)
+    LowerTriangularMask, MLALowerTriangularMask)
 from vllm_mindspore.model_executor.models.interfaces import (
     is_mixture_of_experts, supports_moe_dp_tp)
 from vllm_mindspore.model_executor.models.utils import (convert_pin,
@@ -256,18 +256,17 @@ class MsModelBase:
                 **kwargs) -> Union[Tensor, IntermediateTensors]:
         raise NotImplementedError
 
-    def get_kvcache(self):
-        key_cache = []
-        value_cache = []
+    def get_kvcache(self, use_mla=False):
         forward_context = get_forward_context()
-        for i in range(self.num_layers):
-            k_cache = self.kv_caches[i].kv_cache[
-                forward_context.virtual_engine][0]
-            v_cache = self.kv_caches[i].kv_cache[
-                forward_context.virtual_engine][1]
-            key_cache.append(k_cache)
-            value_cache.append(v_cache)
-        return mutable(key_cache), mutable(value_cache)
+        key_cache = [
+            self.kv_caches[i].kv_cache[forward_context.virtual_engine][0]
+            for i in range(self.num_layers)]
+        if use_mla:
+            return (mutable(key_cache),)
+        value_cache = [
+            self.kv_caches[i].kv_cache[forward_context.virtual_engine][1]
+            for i in range(self.num_layers)]
+        return (mutable(key_cache), mutable(value_cache))
 
     @abstractmethod
     def compute_logits(
@@ -319,7 +318,7 @@ class MsModelBase:
             query_start_loc=None,
             num_prompt_tokens=num_prompt_tokens)
 
-    def prepare_base_inputs(self, input_ids, positions):
+    def prepare_base_inputs(self, input_ids, positions, use_mla=False):
         attn_metadata = get_forward_context().attn_metadata
         # 0.9.1 attn_metadata[layer_name], don't have layer_name here
         # so we just take one by default
@@ -328,7 +327,7 @@ class MsModelBase:
         if attn_metadata is None:
             attn_metadata = self._dummy_attention_metadata(
                 input_ids, positions)
-        key_cache, value_cache = self.get_kvcache()
+        kv_caches = self.get_kvcache(use_mla)
         if not envs.VLLM_USE_V1:
             # V0
             seq_lens = attn_metadata.seq_lens
@@ -371,8 +370,9 @@ class MsModelBase:
         model_inputs["position_ids"] = convert_pin(position_ids)
         model_inputs["q_seq_lens"] = convert_pin(q_seq_lens)
         model_inputs["attention_mask"] = convert_pin(attention_mask)
-        model_inputs["key_cache"] = key_cache
-        model_inputs["value_cache"] = value_cache
+        model_inputs["key_cache"] = kv_caches[0]
+        if not use_mla:
+            model_inputs["value_cache"] = kv_caches[1]
 
         return model_inputs, is_prefill
 
@@ -388,6 +388,7 @@ class NativeModel(MsModelBase):
         self.is_eager_mode = vllm_config.model_config.enforce_eager
         self.prefill_graph = None
         self.decode_graph = None
+        self.use_mla = self.model_config.use_mla
 
         if is_mixture_of_experts(self):
             custom_ep_size = \
@@ -423,12 +424,21 @@ class NativeModel(MsModelBase):
     def common_preprocess(self, vllm_config, prefix=""):
         self.set_modules({"model": self.model, "lm_head": self.lm_head})
 
-        self.casual_mask = LowerTriangularMask(
-            dtype=self.model_config.dtype,
-            max_model_len=self.model_config.max_model_len)
-        self.kv_caches = [
-            AttentionWrapper() for i in range(self.config.num_hidden_layers)
-        ]
+        if self.use_mla:
+            self.casual_mask = MLALowerTriangularMask(
+                dtype=self.model_config.dtype,
+                max_model_len=self.model_config.max_model_len
+            )
+            self.kv_caches = [
+                MLAAttentionWrapper for i in range(self.config.num_hidden_layers)
+            ]
+        else:
+            self.casual_mask = LowerTriangularMask(
+                dtype=self.model_config.dtype,
+                max_model_len=self.model_config.max_model_len)
+            self.kv_caches = [
+                AttentionWrapper() for i in range(self.config.num_hidden_layers)
+            ]
 
         compilation_config = vllm_config.compilation_config
         if prefix in compilation_config.static_forward_context:
@@ -533,7 +543,7 @@ class NativeModel(MsModelBase):
     def prepare_inputs(self, input_ids, positions, intermediate_tensors,
                        inputs_embeds):
         model_inputs, is_prefill = self.prepare_base_inputs(
-            input_ids, positions)
+            input_ids, positions, use_mla=self.use_mla)
 
         new_model_inputs = {}
         new_model_inputs["input_ids"] = model_inputs["input_ids"]
