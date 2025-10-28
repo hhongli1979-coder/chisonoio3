@@ -1260,6 +1260,7 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
         self.rotary_pos_emb_full = Qwen2_5_VisionRotaryEmbedding(head_dim // 2)
         self.num_grid_per_side = (self.vision_config.image_size // 
                                   self.vision_config.patch_size)
+        self.spatial_merge_size = self.vision_config.spatial_merge_size
 
     def common_preprocess(self, vllm_config, prefix=""):
         self.set_modules({
@@ -1856,7 +1857,7 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
     def fast_pos_embed_interpolate(self, grid_thw: list[list[int]]) -> ms.Tensor:
         num_grid_per_side = self.num_grid_per_side
         m_size = self.spatial_merge_size
-        hidden_dim = self.pos_embed.embedding_dim
+        hidden_dim = self.visual.pos_embed.embedding_dim
 
         outputs = []
         for t, h, w in grid_thw:
