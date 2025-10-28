@@ -120,7 +120,7 @@ from vllm_mindspore.model_executor.models.qwen2_5_omni_thinker import (
     Qwen2_5OmniThinkerProcessingInfo,
 )
 
-from vllm_mindspore.model_executor.layers import _apply_rotary_emb
+from vllm_mindspore.model_executor.layers.rotary_embedding import _apply_rotary_emb
 
 from mindspore.common.api import _pynative_executor
 _pynative_executor.set_enable_grad(False)
@@ -1255,9 +1255,11 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
         )
         self.visual_dim = thinker_config.vision_config.out_hidden_size
         self.multiscale_dim = self.visual_dim * self.deepstack_num_level
-        head_dim = (self.config.vision_config.hidden_size // 
-                   self.config.vision_config.num_heads)
+        head_dim = (self.vision_config.hidden_size // 
+                   self.vision_config.num_heads)
         self.rotary_pos_emb_full = Qwen2_5_VisionRotaryEmbedding(head_dim // 2)
+        self.num_grid_per_side = (self.vision_config.image_size // 
+                                  self.vision_config.patch_size)
 
     def common_preprocess(self, vllm_config, prefix=""):
         self.set_modules({
@@ -1497,13 +1499,15 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
     def load_weights(self, weights: Iterable[tuple[str, ms.Tensor]]) -> set[str]:
         params_dict = self.get_params_dict()
         loaded_param = set()
+        visual_load = set()
+        text_load = set()
         for name, weight in weights:
             if "thinker.visual." in name:
-                visual_load = \
-                    self.visual.load_weights([(name, weight)], params_dict)
+                visual_load.update(
+                    self.visual.load_weights([(name, weight)], params_dict))
             elif "thinker.model." in name:
-                text_load = \
-                    self.model.load_weights([(name, weight)], params_dict)
+                text_load.update(
+                    self.model.load_weights([(name, weight)], params_dict))
             else:
                 # Handle other weights
                 if name in params_dict:
