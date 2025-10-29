@@ -88,6 +88,8 @@ def test_deepseek_r1():
 
 @patch.dict(os.environ, env_vars)
 @pytest.mark.twocards
+@pytest.mark.level0
+@pytest.mark.platform_arm_ascend910b_training
 def test_deepseek_mtp():
     """
     test case deepseek mtp with main model of r1-w8a8

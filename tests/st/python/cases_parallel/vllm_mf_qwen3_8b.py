@@ -79,6 +79,8 @@ def run_mf_qwen3_networt():
 
 @patch.dict(os.environ, {**env_vars, "VLLM_USE_V1": "0"})
 @pytest.mark.twocards
+@pytest.mark.level0
+@pytest.mark.platform_arm_ascend910b_training
 def test_mf_qwen3_v0():
     """Test qwen3 8B using V0 LLMEngine."""
     # env_vars["VLLM_USE_V1"] = "0"
@@ -89,6 +91,8 @@ def test_mf_qwen3_v0():
 
 @patch.dict(os.environ, {**env_vars, "VLLM_USE_V1": "1"})
 @pytest.mark.twocards
+@pytest.mark.level0
+@pytest.mark.platform_arm_ascend910b_training
 def test_mf_qwen3_v1():
     """Test qwen3 8B using V0 LLMEngine."""
     # env_vars["VLLM_USE_V1"] = "1"

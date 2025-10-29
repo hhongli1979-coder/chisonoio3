@@ -50,6 +50,8 @@ env_manager.setup_ai_environment(dict())
 
 @patch.dict(os.environ, env_vars)
 @pytest.mark.onecard
+@pytest.mark.level0
+@pytest.mark.platform_arm_ascend910b_training
 def test_vllm_qwen3_8b():
     """
     test case qwen3 8B
@@ -90,6 +92,8 @@ def test_vllm_qwen3_8b():
 
 @patch.dict(os.environ, env_vars)
 @pytest.mark.onecard
+@pytest.mark.level0
+@pytest.mark.platform_arm_ascend910b_training
 def test_vllm_qwen3_0_6b():
     """
     test case qwen3 0.6B

@@ -47,6 +47,8 @@ env_manager.setup_ai_environment(dict())
 
 @patch.dict(os.environ, env_vars)
 @pytest.mark.twocards
+@pytest.mark.level0
+@pytest.mark.platform_arm_ascend910b_training
 def test_vllm_sampling_n_logprobs():
     """
     parameter n and logprobs test case

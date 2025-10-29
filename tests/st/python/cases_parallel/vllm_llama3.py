@@ -50,6 +50,8 @@ def teardown_function():
 
 @patch.dict(os.environ, env_vars)
 @pytest.mark.onecard
+@pytest.mark.level0
+@pytest.mark.platform_arm_ascend910b_training
 def test_vllm_llama3_8b():
     """
     test case llama3.1 8B

@@ -165,6 +165,8 @@ def prepare_text(processor: AutoProcessor, prompt: str):
 
 @patch.dict(os.environ, env_vars)
 @pytest.mark.twocards
+@pytest.mark.level0
+@pytest.mark.platform_arm_ascend910b_training
 def test_qwen2_5_vl_7b_v1():
     """
     test case qwen2.5 vl 7B
@@ -179,6 +181,8 @@ def test_qwen2_5_vl_7b_v1():
 
 @patch.dict(os.environ, env_vars)
 @pytest.mark.onecard
+@pytest.mark.level0
+@pytest.mark.platform_arm_ascend910b_training
 def test_qwen2_5_vl_7b_v1_enforce_eager():
     """
     test case qwen2.5 vl 7B with eager mode
@@ -193,6 +197,8 @@ def test_qwen2_5_vl_7b_v1_enforce_eager():
 
 @patch.dict(os.environ, env_vars)
 @pytest.mark.onecard
+@pytest.mark.level0
+@pytest.mark.platform_arm_ascend910b_training
 def test_qwen2_5_vl_7b_v1_video_infer():
 
     import vllm_mindspore

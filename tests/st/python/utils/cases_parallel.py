@@ -19,18 +19,19 @@ import pytest
 import ast
 import contextlib
 import os
-import sys
 import signal
 import psutil
 import importlib
-import inspect
 import subprocess
 
-from types import FunctionType
 
 
 self_marks = ("onecard", "twocards", "threecards", "fourcards", "fivecards", "sixcards",
               "sevencards")
+
+level_marks = ("level0", "level1")
+
+platform_marks = ("platform_arm_ascend910b_training", "platform_ascend310p")
 
 
 def tasks_resource_alloc(tasks: list[tuple[int]]) -> list[tuple[str]]:
@@ -147,7 +148,7 @@ class Generator:
 
         return group_contents
 
-    def find_test_files(self, directory):
+    def find_test_files(self, directory, level_filter=level_marks[0], platform_filter=platform_marks[0]):
         """
         搜索指定目录下以'test_'开头，以'.py'结尾的文件
 
@@ -183,51 +184,30 @@ class Generator:
                     relative_path = os.path.normpath(os.path.relpath(full_path, work_dir))
                     # get marks for each function
                     module_name = relative_path.split('.')[0].replace('/', '.')
-                    # print(f"module_name: {module_name}")
-                    # print(f"functions_name: {functions_name}")
                     for func_name in functions_name:
                         marks = self.get_module_pytest_marks(module_name, func_name)
                         # 筛选出包含self_marks标签的用例
-                        card_mark = list(set(marks) & set(self_marks))
-                        if len(card_mark) == 1:
-                            card_num = card_map[card_mark[0]]
+                        card_mark = self.check_mark(marks, level_filter, platform_filter)
+                        if card_mark is not None:
+                            card_num = card_map[card_mark]
                             node_id = relative_path + "::" + func_name
                             log_name = node_id.split('/')[-1].replace(".py::", '_') + '.log'
                             tests_info.append((card_num, node_id, log_name))
         return tests_info
 
-    def find_and_instantiate_test_functions(self) -> dict:
-        """
-        搜索指定脚本文件中以 test_ 开头的函数，并实例化后返回这些实例
+    @staticmethod
+    def check_mark(marks, level_filter, platform_filter):
+        card_mark = list(set(marks) & set(self_marks))
+        level_mark = list(set(marks) & set(level_marks))
+        platform_mark = list(set(marks) & set(platform_marks))
 
-        参数:
-            file_path: Python 脚本文件的路径
+        if all(len(x) == 1 for x in (card_mark, level_mark, platform_mark)):
+            # check mark is unique in each mark kind
+            if level_mark[0] == level_filter and platform_mark[0] == platform_filter:
+                # check matched level and platform mark
+                return card_mark[0]
+        return None
 
-        返回:
-            包含所有以 test_ 开头的函数实例的列表
-        """
-        # 加载模块
-        module_name = "test_module"
-        spec = importlib.util.spec_from_file_location(module_name, self.output_file)
-        if spec is None or spec.loader is None:
-            raise ImportError(f"无法加载模块: {self.output_file}")
-
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[module_name] = module
-        spec.loader.exec_module(module)
-
-        # 查找所有以 test_ 开头的函数
-        functions_obj = dict()
-        for name, obj in inspect.getmembers(module):
-            if (name.startswith('test_') and
-                    isinstance(obj, FunctionType) and
-                    inspect.isfunction(obj)):
-                functions_obj.setdefault(name, obj)
-
-        # 实例化函数（对于函数来说，实例化意味着创建可调用对象）
-        # 这里我们直接返回函数对象，因为函数本身已经是可调用的
-        # 如果需要创建类的实例，需要额外判断是否为类
-        return functions_obj
 
     @staticmethod
     def find_module_level_test_methods(filename):
@@ -259,24 +239,6 @@ class Generator:
         except ImportError:
             return []
 
-    '''
-    def run_cases(self, tests_info):
-        """
-        generate cases groups.
-        1. the sum of card number is no more than 8
-        2. the number of group is as least as possible
-        """
-        group_contents = self.min_groups(tests_info)
-        print(f"\ngroup_contents: {group_contents}\n")
-
-        # 创建并启动计时器进程
-
-        for per_group in group_contents:
-            cases_parallel = CasesParallel()
-            cases_parallel.run_tasks(per_group)
-            print("run completed")
-
-    '''
 
     def generate_parallel_cases(self, tests_info):
         """
@@ -288,9 +250,6 @@ class Generator:
         print(f"\ngroup_contents: {group_contents}\n")
 
         """generate cases"""
-        error_info_parallel_cases = ""
-
-        import time
 
         test_content = ("import os\n"
                         "from multiprocessing.pool import Pool\n"
@@ -347,9 +306,7 @@ class Generator:
 
     def run_generated_cases(self):
         """run generated cases"""
-        # self.output_file = "cases_generated_manually.py"
         tests_name = self.find_module_level_test_methods(self.output_file)
-        # tests_name = [f"test_cases_parallel_part{i}" for i in range(5)]
 
         print(f"origin_env: {self.origin_env}")
 
@@ -365,7 +322,6 @@ class Generator:
                     # '--tb=short',
                     f"{self.output_file + '::' + test_name}"
                 ], capture_output=True, text=True, timeout=800, env=self.origin_env)
-                # stdout, stderr = ret.communicate(timeout=600)
                 print(f"iter: {i} test_name: {test_name} ends successfully with cost time: {time.time() - time_start}s",
                       flush=True)
                 print(f"ret.returencode:{ret.returncode}", flush=True)
@@ -389,5 +345,4 @@ class Generator:
                 cleanup_subprocesses()
                 time.sleep(30)
                 return False
-
         return True

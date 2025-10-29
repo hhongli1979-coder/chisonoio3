@@ -147,6 +147,8 @@ def worker_fn():
             print("StatelessProcessGroup passed the test!")
 
 @pytest.mark.fourcards
+@pytest.mark.level0
+@pytest.mark.platform_arm_ascend910b_training
 def test_shm_broadcast():
     print(f"shm_broadcast: env: {os.environ}")
     distributed_run(worker_fn, 4)

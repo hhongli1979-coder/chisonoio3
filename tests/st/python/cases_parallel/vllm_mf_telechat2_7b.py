@@ -75,6 +75,8 @@ def run_mf_telechat2_7b_network():
 
 @patch.dict(os.environ, env_vars)
 @pytest.mark.onecard
+@pytest.mark.level0
+@pytest.mark.platform_arm_ascend910b_training
 def test_mf_telechat2_7b():
     """Test telechat2_7b."""
     # env_manager.setup_ai_environment(env_vars)

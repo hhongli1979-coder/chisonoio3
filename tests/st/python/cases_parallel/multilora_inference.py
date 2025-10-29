@@ -112,6 +112,8 @@ def initialize_engine() -> LLMEngine:
 
 @patch.dict(os.environ, env_vars)
 @pytest.mark.twocards
+@pytest.mark.level0
+@pytest.mark.platform_arm_ascend910b_training
 def test_multilora_inference():
     # import vllm_mindspore  # noqa: F401
     """test function that sets up and runs the prompt processing."""
