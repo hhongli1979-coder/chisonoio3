@@ -37,12 +37,17 @@ from transformers import PretrainedConfig
 from vllm.config import get_current_vllm_config
 
 from vllm_mindspore.model_executor.utils import get_model_context
-from vllm_mindspore.model_executor.models.qwen3_omni_moe_thinker import (
-    _get_feat_extract_output_lengths
-)
 from vllm_mindspore.model_executor.models.vision import (
     get_llm_pos_ids_for_vision
 )
+
+def _get_feat_extract_output_lengths(input_lengths: ms.Tensor):
+    input_lengths_leave = input_lengths % 100
+    feat_lengths = (input_lengths_leave - 1) // 2 + 1
+    output_lengths = (
+        ((feat_lengths - 1) // 2 + 1 - 1) // 2 + 1 + (input_lengths // 100) * 13
+    )
+    return feat_lengths, output_lengths
 
 def _apply_rotary_emb(
     x: Tensor,

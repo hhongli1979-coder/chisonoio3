@@ -22,7 +22,7 @@
 # limitations under the License.
 """Inference-only Qwen3-Omni-Moe model (thinker part)."""
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence, Optional
 from functools import partial
 from typing import Any
 
@@ -569,11 +569,18 @@ class Qwen3MoeLLMModel(Qwen3MoeModel):
 
     def construct(
         self,
-        input_ids: ms.Tensor,
-        positions: ms.Tensor,
-        intermediate_tensors: IntermediateTensors | None = None,
-        inputs_embeds: ms.Tensor | None = None,
-        deepstack_input_embeds: IntermediateTensors | None = None,
+        input_ids: Tensor,
+        positions: Tensor,
+        key_caches: list[Tensor],
+        value_caches: list[Tensor],
+        slot_mapping: Tensor,
+        attn_mask: Tensor,
+        batch_valid_length: Tensor,
+        q_seq_lens: Tensor,
+        block_tables: Tensor,
+        intermediate_tensors: Optional[IntermediateTensors] = None,
+        inputs_embeds: Optional[Tensor] = None,
+        deepstack_input_embeds: Optional[Mapping[str, Tensor]] = None,
     ) -> ms.Tensor | IntermediateTensors:
         if get_pp_group().is_first_rank:
             if inputs_embeds is not None:
@@ -585,23 +592,30 @@ class Qwen3MoeLLMModel(Qwen3MoeModel):
             assert intermediate_tensors is not None
             hidden_states = intermediate_tensors["hidden_states"]
             residual = intermediate_tensors["residual"]
-        for layer_idx, layer in enumerate(
-            self.layers[self.start_layer : self.end_layer]
-        ):
-            layer_idx = layer_idx + self.start_layer
+        # for layer_idx, layer in enumerate(
+        #     self.layers[self.start_layer : self.end_layer]
+        # ):
+        #     layer_idx = layer_idx + self.start_layer
 
+        #     hidden_states, residual = layer(
+        #         positions,
+        #         hidden_states,
+        #         residual,
+        #     )
+        for i in range(self.start_layer, self.end_layer):
+            layer = self.layers[i]
             hidden_states, residual = layer(
-                positions,
-                hidden_states,
-                residual,
-            )
+                positions, hidden_states, key_caches[i - self.start_layer],
+                value_caches[i - self.start_layer], slot_mapping, attn_mask,
+                batch_valid_length, q_seq_lens, block_tables, residual,
+                None, None, None, None)
 
-            if deepstack_input_embeds is not None and layer_idx in range(
+            if deepstack_input_embeds is not None and i in range(
                 0, len(deepstack_input_embeds)
             ):
                 hidden_states = (
                     hidden_states
-                    + deepstack_input_embeds[f"deepstack_input_embeds_{layer_idx}"]
+                    + deepstack_input_embeds[f"deepstack_input_embeds_{i}"]
                 )
 
         if not get_pp_group().is_last_rank:
@@ -1226,6 +1240,7 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
             prefix=maybe_prefix(prefix, "language_model"),
         )
         self.model = self.language_model.model
+        self.text_config = thinker_config.text_config
         self.lm_head = self.language_model.lm_head
         self.common_preprocess(vllm_config, prefix)
 
@@ -1272,13 +1287,13 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
             dtype=self.model_config.dtype,
             max_model_len=self.model_config.max_model_len)
         self.kv_caches = [
-            AttentionWrapper() for i in range(self.config.num_hidden_layers)
+            AttentionWrapper() for i in range(self.text_config.num_hidden_layers)
         ]
 
         compilation_config = vllm_config.compilation_config
         if prefix in compilation_config.static_forward_context:
             raise ValueError(f"Duplicate layer name: {prefix}")
-        for i in range(self.config.num_hidden_layers):
+        for i in range(self.text_config.num_hidden_layers):
             compilation_config.static_forward_context[str(
                 i)] = self.kv_caches[i]
 
