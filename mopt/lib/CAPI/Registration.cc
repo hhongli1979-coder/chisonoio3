@@ -19,6 +19,8 @@
 
 #include "mopt-c/Registration.h"
 #include "mopt/Dialect/Mrt/MrtDialect.h"
+#include "stablehlo/dialect/StablehloOps.h"
+#include "stablehlo/dialect/ChloOps.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -26,13 +28,21 @@ extern "C" {
 
 void moptRegisterAllDialects(MlirContext context) {
   mlir::DialectRegistry registry;
+  
+  // 注册 MRT 自定义方言
   registry.insert<mrt::MrtDialect>();
+  
+  // 注册 StableHLO 方言
+  registry.insert<mlir::stablehlo::StablehloDialect>();
+  registry.insert<mlir::chlo::ChloDialect>();
+  
   unwrap(context)->appendDialectRegistry(registry);
   unwrap(context)->loadAllAvailableDialects();
 }
 
 void moptRegisterAllPasses(void) {
   // Register passes when they are implemented
+  // mlir::stablehlo::registerPasses();
 }
 
 #ifdef __cplusplus

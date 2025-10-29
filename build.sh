@@ -98,7 +98,7 @@ if [[ $INC_BUILD != 1 && $BUILD_OPT == 1 ]]; then
     BUILD_DIR=$(pwd)/build
     export LLVM_INSTALL_PREFIX="$BUILD_DIR/third_party/install/llvm"
     export TORCHMLIR_INSTALL_PREFIX="$BUILD_DIR/third_party/install/torch_mlir"
-    bash "scripts/build_llvm.sh"
+    # bash "scripts/build_llvm.sh"
 fi
 
 ##################################################

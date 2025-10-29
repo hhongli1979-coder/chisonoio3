@@ -8,6 +8,14 @@ add_compile_definitions("MLIR_PYTHON_PACKAGE_PREFIX=mopt.")
 # Define main Python package sources
 declare_mlir_python_sources(MoptPythonSources)
 
+# Add top-level __init__.py to Python sources
+declare_mlir_python_sources(MoptPythonSources.TopLevel
+  ROOT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/mopt"
+  ADD_TO_PARENT MoptPythonSources
+  SOURCES
+    __init__.py
+)
+
 # Define dialect Python bindings
 declare_mlir_dialect_python_bindings(
   ROOT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/mopt"
@@ -18,13 +26,39 @@ declare_mlir_dialect_python_bindings(
 )
 
 # Define Python extension module
+set(_mopt_embed_capi_libs MLIRMrtCAPI)
+set(_mopt_private_libs 
+  LLVMSupport
+  MLIRFuncDialect
+  MLIRArithDialect
+  MLIRTensorDialect
+  # StableHLO 核心库（从源码编译）
+  StablehloOps
+  ChloOps
+)
+
+# StableHLO 可选库
+set(_stablehlo_optional_libs
+  StablehloRegister
+  VhloOps
+  VhloTypes
+  StablehloBase
+  StablehloPasses
+  StablehloAssemblyFormat
+)
+foreach(_lib ${_stablehlo_optional_libs})
+  if(TARGET ${_lib})
+    list(APPEND _mopt_private_libs ${_lib})
+  endif()
+endforeach()
+
 declare_mlir_python_extension(MoptPythonExtension
   MODULE_NAME _mopt
   SOURCES MoptModule.cc
   EMBED_CAPI_LINK_LIBS
-    MLIRMrtCAPI
+    ${_mopt_embed_capi_libs}
   PRIVATE_LINK_LIBS
-    LLVMSupport
+    ${_mopt_private_libs}
 )
 
 set(_source_components

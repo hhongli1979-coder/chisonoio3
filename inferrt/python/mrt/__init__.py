@@ -12,6 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from mrt.api import dag, jit
+from mrt.api import dag, jit  # noqa: F401
 
 __all__ = ['dag', 'jit']
