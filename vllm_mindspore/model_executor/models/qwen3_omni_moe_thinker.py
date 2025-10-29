@@ -29,7 +29,8 @@ from typing import Any, Optional
 import math
 import numpy as np
 # import torch
-from mindspore import Parameter, Tensor, mint, nn
+from mindspore import Parameter, Tensor, mint, nn, mutable
+from mindspore.common import dtype as mstype
 import mindspore.mint.nn.functional as F
 import mindspore as ms
 from mindspore import ops
@@ -121,6 +122,7 @@ from vllm_mindspore.model_executor.models.qwen2_5_omni_thinker import (
 )
 
 from vllm_mindspore.model_executor.layers.rotary_embedding import _apply_rotary_emb
+from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
 from mindspore.common.api import _pynative_executor
 _pynative_executor.set_enable_grad(False)
@@ -1933,3 +1935,71 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
             outputs.append(repeated)
 
         return mint.cat(outputs, dim=0)
+
+    def set_model_inputs(self,
+                         input_ids=None,
+                         position_ids=None,
+                         intermediate_tensors=None,
+                         inputs_embeds=None):
+        if input_ids is None:
+            dyn_input_ids = None
+        else:
+            dyn_input_ids = ms.Tensor(shape=[None] * input_ids.ndim,
+                                      dtype=mstype.int32)
+
+        if position_ids is None:
+            dyn_position_ids = None
+        else:
+            dyn_position_ids = ms.Tensor(shape=[None] * position_ids.ndim,
+                                         dtype=mstype.int32)
+
+        if inputs_embeds is None:
+            dyn_inputs_embeds = None
+        else:
+            dyn_inputs_embeds = ms.Tensor(shape=[None] * inputs_embeds.ndim,
+                                          dtype=inputs_embeds.dtype)
+
+        if intermediate_tensors is None:
+            dyn_intermediate_tensors = None
+        else:
+            dyn_intermediate_tensors = ms.Tensor(
+                shape=[None] * intermediate_tensors.ndim,
+                dtype=intermediate_tensors.dtype)
+
+        block_size = self.cache_config.block_size
+        num_kv_heads = self.model_config.get_num_kv_heads(self.parallel_config)
+        head_size = self.model_config.get_head_size()
+        kv_cache_shape = (None, block_size, num_kv_heads, head_size)
+
+        kv_cache_dtype = (self.model_config.dtype
+                          if self.cache_config.cache_dtype == "auto" else
+                          self.cache_config.cache_dtype)
+        if kv_cache_dtype in STR_DTYPE_TO_MS_DTYPE:
+            kv_cache_dtype = STR_DTYPE_TO_MS_DTYPE[kv_cache_dtype]
+
+        num_layers = self.model_config.get_num_layers(self.parallel_config)
+
+        dyn_key_cache = Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype)
+        dyn_value_cache = Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype)
+        dyn_key_caches = mutable([dyn_key_cache for _ in range(num_layers)])
+        dyn_value_caches = mutable(
+            [dyn_value_cache for _ in range(num_layers)])
+
+        dyn_slot_mapping = Tensor(shape=[None], dtype=mstype.int32)
+        dynamic_attention_mask = Tensor(shape=[None, None],
+                                        dtype=self.model_config.dtype)
+        dyn_batch_valid_length = Tensor(shape=[None], dtype=mstype.int32)
+        dyn_q_seq_lens = Tensor(shape=[None], dtype=mstype.int32)
+        dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
+        dyn_deepstack_input_embeds = Tensor(shape=[None, None],
+                                            dtype=self.text_config.dtype)
+
+        self.ready_model.set_inputs(
+            dyn_input_ids, dyn_position_ids, dyn_key_caches,
+            dyn_value_caches, dyn_slot_mapping, dynamic_attention_mask,
+            dyn_batch_valid_length, dyn_q_seq_lens, dyn_block_tables,
+            dyn_intermediate_tensors, dyn_inputs_embeds, dyn_deepstack_input_embeds)
+
+        dynamic_hidden_states = Tensor(shape=[None, None],
+                                       dtype=self.model_config.dtype)
+        self.ready_lm_head.set_inputs(dynamic_hidden_states)
