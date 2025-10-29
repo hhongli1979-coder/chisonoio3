@@ -533,17 +533,17 @@ class Qwen3Omni_VisionTransformer(nn.Cell):
                 weight_loader(param, loaded_weight, shard_id)
                 break
             else:
-                if name in params_dict:
-                    param = params_dict[name]
-                    if "patch_embed.proj.weight" in name:
-                        loaded_weight = loaded_weight[:]
-                        loaded_weight = loaded_weight.reshape(loaded_weight.shape[0],
-                                                              -1)
-                        param.set_data(ms.Tensor(loaded_weight, dtype=param.dtype))
-                    else:
-                        weight_loader = getattr(param, "weight_loader",
-                                                default_weight_loader)
-                        weight_loader(param, loaded_weight)
+                param = params_dict[name]
+                if "patch_embed.proj.weight" in name:
+                    loaded_weight = loaded_weight[:]
+                    loaded_weight = loaded_weight.reshape(loaded_weight.shape[0],
+                                                            -1)
+                    param.set_data(ms.Tensor(loaded_weight, dtype=param.dtype))
+                else:
+                    weight_loader = getattr(param, "weight_loader",
+                                            default_weight_loader)
+                    weight_loader(param, loaded_weight)
+            loaded_params.add(name)
         return loaded_params
 
     def set_model_inputs(self):
