@@ -1538,6 +1538,7 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
                     param = params_dict[name]
                     weight_loader = getattr(param, "weight_loader", default_weight_loader)
                     weight_loader(param, weight)
+                    loaded_param.add(name)
         loaded_param.update(visual_load)
         loaded_param.update(text_load)
         return None #loaded_param talker not supported yet
