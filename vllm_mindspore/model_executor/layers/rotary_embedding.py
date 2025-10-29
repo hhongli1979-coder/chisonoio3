@@ -405,8 +405,9 @@ class MRotaryEmbedding(RotaryEmbedding):
             seq_len=seq_len,
         )
 
+    @classmethod
     def _qwen3_omni_get_input_positions_tensor(
-        self,
+        cls,
         input_tokens: list[int],
         hf_config: PretrainedConfig,
         image_grid_thw: list[list[int]] | Tensor | None,

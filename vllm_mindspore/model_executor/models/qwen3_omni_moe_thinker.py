@@ -1264,6 +1264,7 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
                 mint.zeros(
                     (vllm_config.scheduler_config.max_num_batched_tokens,
                     thinker_config.text_config.hidden_size),
+                    dtype=self.model_config.dtype
                 )
                 for _ in range(self.deepstack_num_level)
             ]
@@ -1992,7 +1993,7 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
         dyn_q_seq_lens = Tensor(shape=[None], dtype=mstype.int32)
         dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
         dyn_deepstack_input_embeds = Tensor(shape=[None, None],
-                                            dtype=self.text_config.dtype)
+                                            dtype=self.model_config.dtype)
 
         self.ready_model.set_inputs(
             dyn_input_ids, dyn_position_ids, dyn_key_caches,
