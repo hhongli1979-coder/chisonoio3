@@ -49,7 +49,7 @@ def _get_feat_extract_output_lengths(input_lengths: ms.Tensor):
     )
     return feat_lengths, output_lengths
 
-def apply_interleaved_rope(x: torch.Tensor, mrope_section: list[int]) -> torch.Tensor:
+def apply_interleaved_rope(x: Tensor, mrope_section: list[int]) -> Tensor:
     """Apply interleaved MRoPE to 3D rotary embeddings.
     Reorganizes frequency layout from chunked [TTT...HHH...WWW] to
     interleaved [THTHWHTHW...TT], preserving frequency continuity.
@@ -728,7 +728,7 @@ class MRotaryEmbedding(RotaryEmbedding):
             raise RuntimeError("Position ids length mismatch with input ids length")
 
         mrope_position_delta = llm_positions.max() + 1 - seq_len
-        return llm_positions, mrope_position_delta
+        return llm_positions, mrope_position_delta.item()
 
     @classmethod
     def _vl_get_input_positions_tensor(

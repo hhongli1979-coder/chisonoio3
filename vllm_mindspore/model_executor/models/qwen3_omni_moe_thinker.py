@@ -92,7 +92,7 @@ from vllm_mindspore.model_executor.models.interfaces import (
     SupportsMultiModal,
 )
 from vllm_mindspore.model_executor.models.utils import (WeightsMapper,
-    maybe_prefix, merge_multimodal_embeddings)
+    maybe_prefix, _merge_multimodal_embeddings)
 from vllm_mindspore.model_executor.models.model_base import NativeModel, \
     AttentionWrapper
 from vllm_mindspore.model_executor.models.attention_mask import \
@@ -1394,19 +1394,25 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
         self,
         input_ids: ms.Tensor,
         multimodal_embeddings: MultiModalEmbeddings | None = None,
-        *,
-        is_multimodal: ms.Tensor | None = None,
-        handle_oov_mm_token: bool = False,
+        # *,
+        # is_multimodal: ms.Tensor | None = None,
+        # handle_oov_mm_token: bool = False,
     ) -> ms.Tensor:
-        inputs_embeds = self._get_text_embeddings(
-            input_ids,
-            self.language_model.get_input_embeddings,
-            is_multimodal=is_multimodal,
-            handle_oov_mm_token=handle_oov_mm_token,
-        )
+        # inputs_embeds = self._get_text_embeddings(
+        #     input_ids,
+        #     self.language_model.get_input_embeddings,
+        #     is_multimodal=is_multimodal,
+        #     handle_oov_mm_token=handle_oov_mm_token,
+        # )
+        inputs_embeds = self.language_model.get_input_embeddings(input_ids)
 
         if multimodal_embeddings is None or len(multimodal_embeddings) == 0:
             return inputs_embeds
+
+        placeholder_token_id = [self.config.image_token_id,
+                                self.config.video_token_id,
+                                self.config.audio_token_id]
+        is_multimodal = ms.numpy.isin(input_ids, placeholder_token_id)
 
         deepstack_input_embeds = None
         # TODO (ywang96): support overlapping modalitiy embeddings so that
@@ -1447,10 +1453,9 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
 
                 mm_position_idx += num_tokens
 
-            deepstack_input_embeds = mint.zeros_like(
-                inputs_embeds.view(inputs_embeds.shape[0], multiscale_len * inputs_embeds.shape[1])
-            )
-            deepstack_input_embeds = merge_multimodal_embeddings(
+            deepstack_input_embeds = inputs_embeds.new_zeros(
+                inputs_embeds.shape[0], multiscale_len * inputs_embeds.shape[1])
+            deepstack_input_embeds = _merge_multimodal_embeddings(
                 inputs_embeds=deepstack_input_embeds,
                 multimodal_embeddings=multimodal_embeddings_multiscale,
                 is_multimodal=is_vision,
@@ -1463,7 +1468,7 @@ class Qwen3OmniMoeThinkerForConditionalGeneration(
             )
             self._set_deepstack_input_embeds(deepstack_input_embeds)
 
-        inputs_embeds = merge_multimodal_embeddings(
+        inputs_embeds = _merge_multimodal_embeddings(
             inputs_embeds=inputs_embeds,
             multimodal_embeddings=multimodal_embeddings,
             is_multimodal=is_multimodal,
