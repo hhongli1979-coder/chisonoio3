@@ -49,6 +49,16 @@ def _get_feat_extract_output_lengths(input_lengths: ms.Tensor):
     )
     return feat_lengths, output_lengths
 
+def apply_interleaved_rope(x: torch.Tensor, mrope_section: list[int]) -> torch.Tensor:
+    """Apply interleaved MRoPE to 3D rotary embeddings.
+    Reorganizes frequency layout from chunked [TTT...HHH...WWW] to
+    interleaved [THTHWHTHW...TT], preserving frequency continuity.
+    """
+    x_t = x[0].clone()
+    x_t[..., 1 : mrope_section[1] * 3 : 3] = x[1, ..., 1 : mrope_section[1] * 3 : 3]
+    x_t[..., 2 : mrope_section[2] * 3 : 3] = x[2, ..., 2 : mrope_section[2] * 3 : 3]
+    return x_t
+
 def _apply_rotary_emb(
     x: Tensor,
     cos: Tensor,
@@ -281,6 +291,7 @@ class MRotaryEmbedding(RotaryEmbedding):
         is_neox_style: bool,
         dtype: mindspore.Type,
         mrope_section: Optional[list[int]] = None,
+        mrope_interleaved: bool = False,
     ) -> None:
         # In Qwen2.5-VL, the maximum index value is related to the duration of
         # the input video. We enlarge max_position_embeddings to 4 times to get
@@ -292,6 +303,8 @@ class MRotaryEmbedding(RotaryEmbedding):
         self.mrope_section = mrope_section
         if self.mrope_section:
             assert sum(self.mrope_section) == rotary_dim // 2
+
+        self.mrope_interleaved = mrope_interleaved
 
     def construct(
         self,
@@ -319,14 +332,18 @@ class MRotaryEmbedding(RotaryEmbedding):
         cos_sin = self.cos_sin_cache[positions]
         cos, sin = ops.chunk(cos_sin, 2, axis=-1)
         if positions.ndim == 2:
-            cos_l = mint.split(cos, self.mrope_section, dim=-1)
-            sin_l = mint.split(sin, self.mrope_section, dim=-1)
-            cos, sin = (), ()
-            for i in range(len(self.mrope_section)):  # type: ignore[arg-type]
-                cos += (cos_l[i][i], )
-                sin += (sin_l[i][i], )
-            cos = mint.cat(cos, dim=-1)
-            sin = mint.cat(sin, dim=-1)
+            if self.mrope_interleaved:
+                cos = apply_interleaved_rope(cos, self.mrope_section)
+                sin = apply_interleaved_rope(sin, self.mrope_section)
+            else:
+                cos_l = mint.split(cos, self.mrope_section, dim=-1)
+                sin_l = mint.split(sin, self.mrope_section, dim=-1)
+                cos, sin = (), ()
+                for i in range(len(self.mrope_section)):  # type: ignore[arg-type]
+                    cos += (cos_l[i][i], )
+                    sin += (sin_l[i][i], )
+                cos = mint.cat(cos, dim=-1)
+                sin = mint.cat(sin, dim=-1)
 
         query_shape = query.shape
         query = query.view(num_tokens, -1, self.head_size)
@@ -702,7 +719,7 @@ class MRotaryEmbedding(RotaryEmbedding):
             st_idx = llm_pos_ids_list[-1].max() + 1 if llm_pos_ids_list else 0
             text_len = len(input_tokens) - st
             llm_pos_ids_list.append(
-                mint.arange(text_len, dtype=ms.int64).view(1, -1).expand(3, -1)
+                mint.arange(text_len.item(), dtype=ms.int64).view(1, -1).expand(3, -1)
                 + st_idx
             )
 
@@ -1135,26 +1152,38 @@ def get_rope(
                 original_max_position)
         elif scaling_type == "default":
             if "mrope_section" in rope_scaling:
-                if is_neox_style:
-                    rotary_emb = InferMRotaryEmbedding(
-                        head_size,
-                        rotary_dim,
-                        max_position,
-                        base,
-                        is_neox_style,
-                        dtype,
-                        mrope_section=rope_scaling["mrope_section"],
-                    )
-                else:
-                    rotary_emb = MRotaryEmbedding(
-                        head_size,
-                        rotary_dim,
-                        max_position,
-                        base,
-                        is_neox_style,
-                        dtype,
-                        mrope_section=rope_scaling["mrope_section"],
-                    )
+                # if is_neox_style:
+                #     rotary_emb = InferMRotaryEmbedding(
+                #         head_size,
+                #         rotary_dim,
+                #         max_position,
+                #         base,
+                #         is_neox_style,
+                #         dtype,
+                #         mrope_section=rope_scaling["mrope_section"],
+                #         mrope_interleaved=rope_scaling.get("mrope_interleaved", False),
+                #     )
+                # else:
+                #     rotary_emb = MRotaryEmbedding(
+                #         head_size,
+                #         rotary_dim,
+                #         max_position,
+                #         base,
+                #         is_neox_style,
+                #         dtype,
+                #         mrope_section=rope_scaling["mrope_section"],
+                #         mrope_interleaved=rope_scaling.get("mrope_interleaved", False),
+                #     )
+                rotary_emb = MRotaryEmbedding(
+                    head_size,
+                    rotary_dim,
+                    max_position,
+                    base,
+                    is_neox_style,
+                    dtype,
+                    mrope_section=rope_scaling["mrope_section"],
+                    mrope_interleaved=rope_scaling.get("mrope_interleaved", False),
+                )
             else:
                 raise NotImplementedError
         elif scaling_type == "yarn":
