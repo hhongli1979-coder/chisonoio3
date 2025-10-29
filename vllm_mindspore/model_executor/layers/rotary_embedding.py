@@ -452,7 +452,7 @@ class MRotaryEmbedding(RotaryEmbedding):
         audio_start_token_id = config.audio_start_token_id
         position_id_per_seconds = config.position_id_per_seconds
 
-        vision_start_indices = mint.argwhere(
+        vision_start_indices = ops.argwhere(
             input_ids == vision_start_token_id
         ).squeeze(1)
         if vision_start_indices.numel() > 0:
@@ -550,7 +550,7 @@ class MRotaryEmbedding(RotaryEmbedding):
                 grid_t = image_grid_thw[image_idx][0]
                 grid_hs = image_grid_thw[:, 1]
                 grid_ws = image_grid_thw[:, 2]
-                t_index = mint.arange(grid_t) * position_id_per_seconds
+                t_index = mint.arange(grid_t.item()) * position_id_per_seconds
                 llm_pos_ids = get_llm_pos_ids_for_vision(
                     st_idx, image_idx, spatial_merge_size, t_index, grid_hs, grid_ws
                 )
@@ -590,7 +590,7 @@ class MRotaryEmbedding(RotaryEmbedding):
                 grid_hs = video_grid_thw[:, 1]
                 grid_ws = video_grid_thw[:, 2]
                 t_index = (
-                    mint.arange(grid_t)
+                    mint.arange(grid_t.item())
                     * float(second_per_grids[video_idx].item())
                     * position_id_per_seconds
                 )
@@ -642,7 +642,7 @@ class MRotaryEmbedding(RotaryEmbedding):
                 grid_hs = video_grid_thw[:, 1]
                 grid_ws = video_grid_thw[:, 2]
                 t_index = (
-                    mint.arange(grid_t)
+                    mint.arange(grid_t.item())
                     * float(second_per_grids[video_idx].item())
                     * position_id_per_seconds
                 )

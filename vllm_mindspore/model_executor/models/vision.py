@@ -9,8 +9,8 @@ def get_llm_pos_ids_for_vision(
     grid_ws: Tensor,
 ) -> Tensor:
     llm_pos_ids_list = []
-    llm_grid_h = grid_hs[vision_idx] // spatial_merge_size
-    llm_grid_w = grid_ws[vision_idx] // spatial_merge_size
+    llm_grid_h = grid_hs[vision_idx].item() // spatial_merge_size
+    llm_grid_w = grid_ws[vision_idx].item() // spatial_merge_size
     h_index = (
         mint.arange(llm_grid_h)
         .view(1, -1, 1)
