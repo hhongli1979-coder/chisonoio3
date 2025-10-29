@@ -17,11 +17,9 @@
 
 # isort:skip_file
 
-import os
-
 import sys
 import warnings
-import msadapter  # noqa F401
+import msadapter  # noqa: F401
 from vllm_mindspore.ray_patch import patch_ray
 
 patch_ray()
@@ -87,15 +85,17 @@ from vllm_mindspore.v1.engine.core import shutdown
 
 vllm.v1.engine.core.DPEngineCoreProc.shutdown = shutdown
 
-from vllm_mindspore.v1.core.kv_cache_utils import get_kv_cache_config
+from vllm_mindspore.v1.core.kv_cache_utils import (get_kv_cache_config,
+                                                   unify_kv_cache_configs)
 
 vllm.v1.core.kv_cache_utils.get_kv_cache_config = get_kv_cache_config
 vllm.v1.engine.core.get_kv_cache_config = get_kv_cache_config
-from vllm_mindspore.v1.core.single_type_kv_cache_manager import (
-    find_longest_cache_hit, spec_manager_map)
+vllm.v1.core.kv_cache_utils.unify_kv_cache_configs = unify_kv_cache_configs
+vllm.v1.engine.core.unify_kv_cache_configs = unify_kv_cache_configs
 
-vllm.v1.core.single_type_kv_cache_manager.FullAttentionManager.\
-    find_longest_cache_hit = find_longest_cache_hit
+from vllm_mindspore.v1.core.single_type_kv_cache_manager import (
+    spec_manager_map)
+
 vllm.v1.core.single_type_kv_cache_manager.spec_manager_map = spec_manager_map
 
 from vllm_mindspore.utils import (
@@ -243,14 +243,6 @@ import vllm.worker.multi_step_model_runner
 vllm.worker.multi_step_model_runner._get_supported_attention_backends = (
     _get_supported_attention_backends)
 
-enabled_collocation = os.environ.get("ENABLE_COLLOCATION", False)
-if (enabled_collocation in ["True", "true", True]):
-    from vllm_mindspore.distributed.collocation_parallel_state import (
-        wrapper_group_coordinator_init, )
-    from vllm.distributed.parallel_state import GroupCoordinator
-    GroupCoordinator.__init__ = wrapper_group_coordinator_init(
-        GroupCoordinator.__init__)
-
 from vllm_mindspore.executor.multiproc_worker_utils import (
     get_mp_context as ms_get_mp_context,
     terminate_worker as ms_terminate_worker,
@@ -287,24 +279,10 @@ vllm.executor.ray_distributed_executor.initialize_ray_cluster = (
     initialize_ray_cluster)
 vllm.v1.utils.CoreEngineActorManager.__init__ = core_engine_actor_manager_init
 
-if (enabled_collocation in ["True", "true", True]):
-    from vllm_mindspore.executor.collocation_executor_base import (
-        wrapper_distributed_executor_base_init, distributed_execute_model)
-    from vllm.executor.executor_base import DistributedExecutorBase
-    DistributedExecutorBase.__init__ = wrapper_distributed_executor_base_init(
-        DistributedExecutorBase.__init__)
-    DistributedExecutorBase.execute_model = distributed_execute_model
-
-from .config import (
-    _verify_quantization,
-    _verify_args,
-    vllm_config_post_init,
-    vllm_config_get_quantization_config,
-    model_post_init,
-    _get_and_verify_dtype,
-    stateless_init_dp_group,
-    has_unfinished_dp,
-)
+from .config import (_verify_quantization, _verify_args, vllm_config_post_init,
+                     vllm_config_get_quantization_config, model_post_init,
+                     _get_and_verify_dtype, stateless_init_dp_group,
+                     has_unfinished_dp)
 
 vllm.config.ModelConfig._verify_quantization = _verify_quantization
 vllm.config.VllmConfig.__post_init__ = vllm_config_post_init
@@ -334,6 +312,15 @@ SpecDecodeWorker.__init__ = spec_decode_worker_init
 SpecDecodeWorker._verify_tokens = _verify_tokens
 SpecDecodeWorker._run_no_spec = _run_no_spec
 
+from vllm_mindspore.sequence import (
+    sequence_multi_modal_data,
+    sequence_group_multi_modal_data,
+)
+from vllm.sequence import Sequence, SequenceGroup
+
+Sequence.multi_modal_data = sequence_multi_modal_data
+SequenceGroup.multi_modal_data = sequence_group_multi_modal_data
+
 from vllm.model_executor.layers.spec_decode_base_sampler import (
     SpecDecodeBaseSampler, )
 
@@ -357,18 +344,29 @@ from vllm.inputs.registry import InputProcessingContext
 
 InputProcessingContext.call_hf_processor = call_hf_processor
 
-from vllm_mindspore.multimodal.inputs import as_kwargs, \
-    from_items, MultiModalFieldElem, build_elems
+from vllm_mindspore.multimodal.inputs import (as_kwargs, batched_reduce_data,
+                                              flat_build_elems,
+                                              flat_reduce_data, from_items,
+                                              MultiModalFieldElem, _try_stack)
 
-from vllm.multimodal.inputs import MultiModalKwargs
+from vllm.multimodal.inputs import MultiModalBatchedField
 from vllm.multimodal.inputs import MultiModalFlatField
+from vllm.multimodal.inputs import MultiModalKwargs
 
+MultiModalBatchedField._reduce_data = batched_reduce_data
+MultiModalFlatField.build_elems = flat_build_elems
+MultiModalFlatField._reduce_data = flat_reduce_data
 MultiModalKwargs.as_kwargs = as_kwargs
 MultiModalKwargs.from_items = from_items
+MultiModalKwargs._try_stack = _try_stack
 
-MultiModalFlatField.build_elems = build_elems
 vllm.multimodal.inputs.MultiModalFieldElem = MultiModalFieldElem
 vllm.v1.serial_utils.MultiModalFieldElem = MultiModalFieldElem
+
+from vllm_mindspore.multimodal.base import from_seq_group
+from vllm.multimodal.base import MultiModalPlaceholderMap
+
+MultiModalPlaceholderMap.from_seq_group = from_seq_group
 
 from vllm_mindspore.v1.serial_utils import _encode_tensor, _decode_tensor
 from vllm.v1.serial_utils import MsgpackEncoder, MsgpackDecoder
@@ -461,16 +459,39 @@ vllm.v1.worker.gpu_input_batch.copy_slice = copy_slice
 vllm.v1.utils.CoreEngineActorManager.create_dp_placement_groups = staticmethod(
     create_dp_placement_groups)
 
+# === Beam Search / Sampler 增强 ===
+
+# 引入用于 beam search / logprob 的扩展函数
 from vllm_mindspore.model_executor.layers.sampler import (
     _apply_top_k_top_p,
     _apply_min_p,
     _random_sample,
+    _greedy_sample,
+    _get_ranks,
+    get_logprobs,
+    _get_prompt_logprob_if_needed,
+    _get_sampled_logprob_if_needed,
 )
-import vllm.model_executor.layers
 
+# 将增强的采样相关函数注入 vllm
 vllm.model_executor.layers.sampler._apply_top_k_top_p = _apply_top_k_top_p
 vllm.model_executor.layers.sampler._apply_min_p = _apply_min_p
 vllm.model_executor.layers.sampler._random_sample = _random_sample
+
+# 用于 beam search 的增强实现
+vllm.model_executor.layers.sampler._greedy_sample = _greedy_sample
+
+# logprob / ranking / result 构造函数（Beam Search 依赖）
+vllm.model_executor.layers.sampler.get_logprobs = get_logprobs
+vllm.model_executor.layers.sampler._get_ranks = _get_ranks
+
+# Result processing functions
+vllm.model_executor.layers.sampler._get_prompt_logprob_if_needed = _get_prompt_logprob_if_needed
+vllm.model_executor.layers.sampler._get_sampled_logprob_if_needed = _get_sampled_logprob_if_needed
+
+print("INFO: vLLM-MindSpore beam search and sampling enhancements initialized")
+
+# === 继续社区版原有的 patches（不变） ===
 
 from vllm_mindspore.v1.sample.ops.penalties import _convert_to_tensors
 import vllm.v1.sample.ops.penalties
@@ -557,5 +578,27 @@ from vllm_mindspore.model_executor.models.registry import _normalize_archs
 from vllm.model_executor.models.registry import _ModelRegistry
 
 _ModelRegistry._normalize_archs = _normalize_archs
+
+from vllm_mindspore.v1.engine.core_client import (MsCoreEngine,
+                                                  get_core_engine_for_request,
+                                                  add_request_async,
+                                                  process_engine_outputs)
+
+vllm.entrypoints.cli.serve.CoreEngine = MsCoreEngine
+vllm.v1.engine.core_client.CoreEngine = MsCoreEngine
+vllm.v1.utils.CoreEngine = MsCoreEngine
+
+from vllm.v1.engine.core_client import DPAsyncMPClient
+
+DPAsyncMPClient.get_core_engine_for_request = get_core_engine_for_request
+DPAsyncMPClient.add_request_async = add_request_async
+DPAsyncMPClient.process_engine_outputs = staticmethod(process_engine_outputs)
+
+from vllm_mindspore.v1.engine.processor import (
+    v1_process_validate_sampling_params, v1_process_validate_structured_output)
+from vllm.v1.engine.processor import Processor
+
+Processor._validate_sampling_params = v1_process_validate_sampling_params
+Processor._validate_structured_output = v1_process_validate_structured_output
 
 check_ready()
