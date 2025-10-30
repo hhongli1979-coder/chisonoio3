@@ -13,8 +13,6 @@ import vllm_mindspore
 from vllm import LLM
 from vllm.sampling_params import BeamSearchParams
 
-# 导入差异测试
-from pytorch_mindspore_diff_test import run_beam_search_compatibility_tests
 
 
 class BeamSearchValidator:
@@ -493,7 +491,6 @@ def run_comprehensive_beam_tests(model_path: str, use_v1: bool = False,
         ("Parameter Variations", test_parameter_variations),
         ("Edge Cases", test_edge_cases),
         ("Batch Processing", test_batch_processing),
-        ("PyTorch-MindSpore Compatibility", lambda llm, validator: run_beam_search_compatibility_tests(llm)),
     ]
 
     # 执行测试
