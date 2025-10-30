@@ -11,7 +11,6 @@ test_beam/
 ├── beam_test.py         # 核心测试逻辑和验证器框架
 ├── test_v0.py          # V0 架构测试入口
 ├── test_v1.py          # V1 架构测试入口
-├── VALIDATION_GUIDE.md # 验证方法详解
 └── README.md           # 本文档
 ```
 
@@ -184,7 +183,6 @@ echo "All beam search tests passed!"
 
 ## 📖 详细文档
 
-- **[VALIDATION_GUIDE.md](VALIDATION_GUIDE.md)**: 详细的验证方法说明
 - **beam_test.py**: 完整的测试实现和验证逻辑
 
 ---
