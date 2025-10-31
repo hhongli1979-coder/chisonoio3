@@ -1,0 +1,19 @@
+# Sample aclnn op definition for generating aclnn_ops.td
+mul:
+  summary: Multiply two tensors
+  description: The "mul" operation performs element-wise multiplication between two tensors.
+               The shapes of the tensor operands are expected to match.
+  arguments: (ins F64Tensor:$lhs, F64Tensor:$rhs)
+  results: (outs F64Tensor)
+  hasCustomAssemblyFormat: true
+  builders: OpBuilder<(ins "Value":$lhs, "Value":$rhs)>
+
+add:
+  summary: Add two tensors
+  description: The "add" operation performs element-wise addition between two tensors.
+               The shapes of the tensor operands are expected to match.
+  arguments: (ins F64Tensor:$lhs, F64Tensor:$rhs)
+  results: (outs F64Tensor)
+  hasCustomAssemblyFormat: true
+  builders: OpBuilder<(ins "Value":$lhs, "Value":$rhs)>
+
