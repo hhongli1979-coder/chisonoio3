@@ -152,9 +152,9 @@ if [[ $BUILD_OPT == 1 ]]; then
     # Build mlir
     export LLVM_INSTALL_PREFIX="$BUILD_DIR/third_party/install/llvm"
     export TORCHMLIR_INSTALL_PREFIX="$BUILD_DIR/third_party/install/torch_mlir"
-    if [[ $INC_BUILD != 1 ]]; then
-        bash "${CURRENT_PATH}/scripts/build_llvm.sh"
-    fi
+    # if [[ $INC_BUILD != 1 ]]; then
+    #     bash "${CURRENT_PATH}/scripts/build_llvm.sh"
+    # fi
     export MLIR_DIR="${LLVM_INSTALL_PREFIX}/lib/cmake/mlir"
     export LLVM_DIR="${LLVM_INSTALL_PREFIX}/lib/cmake/llvm"
     MOPT_CMAKE_ARGS="-DENABLE_OPTIMIZER=on -DMLIR_DIR=${MLIR_DIR} -DLLVM_DIR=${LLVM_DIR}"

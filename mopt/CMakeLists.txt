@@ -17,10 +17,20 @@ include(TableGen)          # If you need ODS/TableGen
 include(AddLLVM)           # LLVM helper macros
 include(AddMLIR)           # MLIR helper macros
 
-file(GLOB_RECURSE PASS_SRC_FILES RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} "*.cc")
+include_directories(${CMAKE_CURRENT_SOURCE_DIR})
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/../third_party/torch-mlir/externals/stablehlo)
+include_directories(${CMAKE_BINARY_DIR}/third_party/build/torch_mlir/stablehlo)
+set(MRT_INCGEN_INCLUDE_DIR "${CMAKE_BINARY_DIR}/mopt/dialects/include")
+
+# message("CDS DEBUG CMAKE_CURRENT_SOURCE_DIR= " ${CMAKE_CURRENT_SOURCE_DIR})
+# message("CDS DEBUG CMAKE_BINARY_DIR= " ${CMAKE_BINARY_DIR})
+# message("CDS DEBUG MRT_INCGEN_INCLUDE_DIR= " ${MRT_INCGEN_INCLUDE_DIR})
+
+add_subdirectory(dialects)
+
+file(GLOB_RECURSE PASS_SRC_FILES RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} "src/*.cc")
 add_library(mopt SHARED ${PASS_SRC_FILES})
 
-include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 
 # Choose MLIR/LLVM components to link
 # Available components can be inspected in install/lib/cmake/mlir/*.cmake
@@ -32,6 +42,7 @@ target_link_libraries(mopt
     MLIRSupport
     MLIRTransforms
     MLIRPass
+    MLIRShapeDialect
     MLIRDialectUtils
     MLIRArithDialect
     MLIRFuncDialect
@@ -41,6 +52,15 @@ target_link_libraries(mopt
     MLIRRewrite
     LLVMCore
     LLVMSupport
+    MLIRMrtDialect
+    StablehloOps
+    StablehloTypeInference
+    StablehloBase
+)
+
+target_link_directories(mopt
+  PRIVATE
+  ${CMAKE_BINARY_DIR}/third_party/build/torch_mlir/lib
 )
 
 # Include directories (MLIR installed headers)
@@ -48,6 +68,7 @@ target_include_directories(mopt
   PRIVATE
     ${MLIR_INCLUDE_DIRS}
     ${LLVM_INCLUDE_DIRS}
+    ${MRT_INCGEN_INCLUDE_DIR}
 )
 
 target_link_options(mopt PRIVATE -Wl,-rpath,$ORIGIN/../_vendor/llvm/lib)
