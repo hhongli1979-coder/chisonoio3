@@ -39,6 +39,9 @@ import argparse
 import time
 from typing import List
 
+# ✅ CRITICAL: Import vllm_mindspore FIRST to enable MindSpore backend
+import vllm_mindspore  # noqa: F401
+
 from vllm import LLM, SamplingParams
 
 
@@ -83,8 +86,8 @@ def run_inference(
         speculative_config=speculative_config,
         trust_remote_code=True,
         max_model_len=2048,
-        # Use V1 architecture which supports EAGLE
-        use_v2_block_manager=True,
+        # Note: Currently using V0 spec_decode architecture
+        # V1 EAGLE support is under development
     )
 
     # Set sampling parameters
