@@ -1525,6 +1525,9 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
     def load_weights(self, weights: Iterable[tuple[str,
                                                    Tensor]]) -> set[str]:
         params_dict = self.get_params_dict()
+        if self.model_config.quantization == "sparsequant":
+            self.model.load_split_weights(weights, params_dict)
+            return None
         for name, weight in weights:
             if "visual." in name:
                 self.visual.load_weights([(name, weight)], params_dict)
