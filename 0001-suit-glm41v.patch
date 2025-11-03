@@ -95,7 +95,7 @@ index 5cb720381..18aae35c6 100644
  """
 -A `transformers.image_utils.VideoInput` representing a single video
 -item, which can be passed to a HuggingFace `VideoProcessor`.
-+A `transformers.video_utils.VideoInput` representing a single video item. 
++A `transformers.video_utils.VideoInput` representing a single video item.
 +This can be passed to a HuggingFace `VideoProcessor`
 +with `transformers.video_utils.VideoMetadata`.
  

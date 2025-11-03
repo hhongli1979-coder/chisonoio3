@@ -247,7 +247,7 @@ class Glm4vVisionAttention(nn.Cell):
         )
         self.flash_attention_score = FlashAttentionScore(head_num=self.num_attention_heads_per_partition,
                                                          scale_value=1 / math.sqrt(self.hidden_size_per_attention_head),
-                                                         input_layout="TH")
+                                                         inner_precise=2, input_layout="TH")
         self.dtype = get_current_vllm_config().model_config.dtype
 
     def construct(

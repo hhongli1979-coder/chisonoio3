@@ -131,7 +131,6 @@ class CustomBuildExt(build_ext):
             raise ValueError(f"Unknown extension name: {ext.name}")
 
     def build_ms_custom_ops(self, ext):
-        return
         # "vllm_mindspore.ms_custom_ops" --> "ms_custom_ops"
         ext_dir = os.path.dirname(
             os.path.realpath(self.get_ext_fullpath(ext.name)))

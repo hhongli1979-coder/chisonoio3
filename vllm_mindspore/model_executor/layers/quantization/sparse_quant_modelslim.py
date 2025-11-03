@@ -46,6 +46,8 @@ class SparseQuantModelSlimConfig(QuantizationConfig):
         modules_to_not_convert: Optional[list[str]] = None,
     ) -> None:
         super().__init__()
+        self.fa3_quant = False
+        self.fa3_quant_layer = set()
         self.full_config = full_config
         self.weight_bits = weight_bits
         self.group_size = group_size

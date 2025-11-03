@@ -259,7 +259,7 @@ class Glm4Model(LlamaModel):
                 continue
 
             param = params_dict[name]
-            param.set_data(loaded_weight.contiguous())
+            param.set_data(Tensor(loaded_weight[:]).contiguous())
 
         def adjust_weight(params_dict):
             if not is_310p():
