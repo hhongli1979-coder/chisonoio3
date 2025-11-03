@@ -47,7 +47,7 @@ else:
     LlamaConfig = None
 
 import mindspore as ms
-from mindspore import Tensor, mint, nn
+from mindspore import Tensor, mint, nn, ops
 from vllm.distributed import get_pp_group, get_tensor_model_parallel_world_size
 from vllm.model_executor.models.interfaces import SupportsPP
 from vllm.model_executor.sampling_metadata import SamplingMetadata
@@ -59,7 +59,7 @@ from vllm_mindspore.model_executor.layers.layernorm import RMSNorm
 from vllm_mindspore.model_executor.layers.linear import (
     MergedColumnParallelLinear, QKVParallelLinear, RowParallelLinear)
 from vllm_mindspore.model_executor.layers.logits_processor import (
-    LogitsProcessor)
+    LogitsProcessor, LogitsProcessor310P)
 from vllm_mindspore.model_executor.layers.rotary_embedding import get_rope
 from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import (
     DEFAULT_VOCAB_PADDING_SIZE, ParallelLMHead, VocabParallelEmbedding)
@@ -472,7 +472,7 @@ class LlamaModel(nn.Cell):
             ]
 
             for name, param in params_dict.items():
-                if any(name.endwith(keyword) for keyword in target_keywords):
+                if any(name.endswith(keyword) for keyword in target_keywords):
                     cast_weight = ops.auto_generate.format_cast(
                         param, FORMAT_TYPE['nz'])
                     ms.runtime.synchronize()
@@ -515,7 +515,12 @@ class LlamaForCausalLM(NativeModel, SupportsPP):
                     self.model.embed_tokens)
 
             logit_scale = getattr(self.config, "logit_scale", 1.0)
-            self.logits_processor = LogitsProcessor(self.unpadded_vocab_size,
+            if is_310p():
+                self.logits_processor = LogitsProcessor310P(self.unpadded_vocab_size,
+                                                    self.config.vocab_size,
+                                                    logit_scale)
+            else:
+                self.logits_processor = LogitsProcessor(self.unpadded_vocab_size,
                                                     self.config.vocab_size,
                                                     logit_scale)
         else:
