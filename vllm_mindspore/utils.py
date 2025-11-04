@@ -67,7 +67,7 @@ FORMAT_TYPE = {
 }
 
 
-def create_kv_cache(kv_shape, dtype, is_fa3_quant=False):
+def create_kv_cache(kv_shape, dtype, is_fa_quant=False):
     if is_310p():
         if len(kv_shape) != 4:
             raise ValueError(f"Format_cast op need kv_cache shape be"
@@ -80,7 +80,7 @@ def create_kv_cache(kv_shape, dtype, is_fa3_quant=False):
 
         return ms.ops.auto_generate.format_cast(zeros_tensor,
                                                 FORMAT_TYPE['nz'])
-    if is_fa3_quant:
+    if is_fa_quant:
         if len(kv_shape) != 4:
             raise ValueError(f"trans_data op need kv_cache shape be"
                              f"(num_blocks, block_size, head_dim, kv_dim), "

@@ -433,6 +433,11 @@ vllm.v1.worker.gpu_model_runner.GPUModelRunner.set_forward_context = (
 import vllm.v1.worker.block_table
 from vllm_mindspore.v1.worker.block_table import BlockTable
 
+from vllm_mindspore.model_executor.model_loader.utils import process_weights_after_loading
+
+vllm.model_executor.model_loader.utils.process_weights_after_loading = process_weights_after_loading
+vllm.model_executor.model_loader.base_loader.process_weights_after_loading = process_weights_after_loading
+
 vllm.v1.worker.block_table.BlockTable = BlockTable
 vllm.v1.worker.gpu_input_batch.BlockTable = BlockTable
 

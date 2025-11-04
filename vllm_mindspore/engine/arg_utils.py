@@ -95,7 +95,7 @@ def _is_v1_supported_oracle(self, model_config: ModelConfig) -> bool:
                            recommend_to_remove=False)
         return False
 
-    # The validation of kv_cache_dtype has been removed, as in fa3_quant,
+    # The validation of kv_cache_dtype has been removed, as in fa_quant,
     # the kv_cache_dtype is required to be of type int8.
 
     # No Prompt Adapter so far.

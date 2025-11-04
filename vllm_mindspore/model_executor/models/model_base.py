@@ -37,21 +37,25 @@ from vllm_mindspore.model_executor.models.utils import (convert_pin,
 from vllm_mindspore.model_executor.utils import set_model_context
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE, create_kv_cache
 from vllm_mindspore.v1.attention.backends.ms_attn import MsAttentionMetadata
-
+from vllm.logger import init_logger
+from dataclasses import dataclass
+logger = init_logger(__name__)
 
 class AttentionWrapper:
 
-    def __init__(self):
+    def __init__(self, kv_cache_dtype=None):
         vllm_config = get_current_vllm_config()
         block_size = vllm_config.cache_config.block_size
         num_kv_heads = vllm_config.model_config.get_num_kv_heads(
             vllm_config.parallel_config)
         head_size = vllm_config.model_config.get_head_size()
         num_block = 0
+        if kv_cache_dtype is None:
+            kv_cache_dtype = vllm_config.model_config.dtype
         self.kv_shape = [num_block, block_size, num_kv_heads, head_size]
         self.kv_cache = [
-            (create_kv_cache(self.kv_shape, vllm_config.model_config.dtype),
-             create_kv_cache(self.kv_shape, vllm_config.model_config.dtype))
+            (create_kv_cache(self.kv_shape, kv_cache_dtype),
+             create_kv_cache(self.kv_shape, kv_cache_dtype))
             for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
         ]
 
@@ -68,7 +72,7 @@ class AttentionWrapper:
 
 class MLAAttentionWrapper(AttentionWrapper):
 
-    def __init__(self, fa3_quant=False, kv_cache_dtype=None):
+    def __init__(self, fa_quant=False, kv_cache_dtype=None):
         super().__init__()
         vllm_config = get_current_vllm_config()
         self.use_ringmla = is_use_ringmla(vllm_config)
@@ -89,7 +93,7 @@ class MLAAttentionWrapper(AttentionWrapper):
             qk_rope_head_dim = getattr(vllm_config.model_config.hf_text_config,
                                        'qk_rope_head_dim', 0)
             # k_shape, r_shape used for mla_op
-            if fa3_quant:
+            if fa_quant:
                 k_shape = [*(self.kv_shape[0:-2]), kv_lora_rank]
                 r_shape = [*(self.kv_shape[0:-2]), qk_rope_head_dim]
                 self.kv_cache = [(
@@ -346,11 +350,17 @@ class MsModelBase:
                 is_prefill = True
             else:
                 is_prefill = False
+            is_chunked = attn_metadata.num_decode_tokens == 0 and \
+                         bool(kv_cache_lens.max() > 0)
         else:
             # V1
             is_prefill = attn_metadata.max_context_lens == 0
             query_lens_np = attn_metadata.q_seq_lens_np
             seq_lens_np = attn_metadata.seq_lens_np
+            is_chunked = not is_prefill and \
+                            bool((attn_metadata.context_lens - \
+                                attn_metadata.num_prompt_tokens).min() < 0 or
+                                attn_metadata.q_seq_lens_np.max() > 1)
 
         if input_ids is not None:
             input_ids = input_ids.astype(ms.int32)
@@ -371,8 +381,12 @@ class MsModelBase:
         model_inputs["key_cache"] = key_cache
         model_inputs["value_cache"] = value_cache
 
-        return model_inputs, is_prefill
+        return model_inputs, is_prefill, is_chunked
 
+@dataclass
+class QuantizationC:
+    fa_quant: bool
+    fa_quant_layer: set
 
 class NativeModel(MsModelBase):
 
@@ -383,8 +397,43 @@ class NativeModel(MsModelBase):
             # native model lora only support pynative mode now
             vllm_config.model_config.enforce_eager = True
         self.is_eager_mode = vllm_config.model_config.enforce_eager
+        # PagedAttention in the native model has different param for chunked and decode,
+        # so we need warmup for chunked.
+        self.has_chunked_warmup = False
         self.prefill_graph = None
         self.decode_graph = None
+        self.chunked_graph = None
+
+        # self.fa_quant = self.network.quant_config.fa_quant
+        if self.quant_config:
+            self.fa_quant = self.quant_config.fa_quant
+            self.fa_quant_layer = self.quant_config.fa_quant_layer
+            # self.network.quant_config.fa_quant_layer = set(range(self.config.num_hidden_layers))
+            # used when allocate the kvcache in GPUModelRunner
+            # vllm_config.quant_config = self.network.quant_config
+        else:
+            self.fa_quant = False
+            self.fa_quant_layer = set()
+        self.fa_quant = True
+        vllm_config.quant_config = QuantizationC(fa_quant=self.fa_quant, fa_quant_layer=set(range(self.config.num_hidden_layers)))
+        # vllm_config.quant_config.fa_quant = True
+        # vllm_config.quant_config.fa_quant_layer = set(range(self.config.num_hidden_layers))
+        if self.fa_quant and vllm_config.cache_config.cache_dtype == "auto":
+            raise RuntimeError(
+                "To use fa_quant, it is necessary to set "
+                "\"--kv-cache-dtype 'int8'\" in the startup command.")
+        if not self.fa_quant and \
+                    vllm_config.cache_config.cache_dtype == "int8":
+            raise RuntimeError("To use kv-cache-dtype 'int8', "
+                               "it is necessary to set fa_quant to True.")
+        if self.fa_quant:
+            logger.info("fa_quant is enabled.")
+        kv_cache_dtype = (self.model_config.dtype
+                          if self.cache_config.cache_dtype == "auto" else
+                          self.cache_config.cache_dtype)
+        if kv_cache_dtype in STR_DTYPE_TO_MS_DTYPE:
+            kv_cache_dtype = STR_DTYPE_TO_MS_DTYPE[kv_cache_dtype]
+        self.kv_cache_dtype = kv_cache_dtype
 
     @property
     def ready_model(self) -> nn.Cell:
@@ -405,7 +454,7 @@ class NativeModel(MsModelBase):
             dtype=self.model_config.dtype,
             max_model_len=self.model_config.max_model_len)
         self.kv_caches = [
-            AttentionWrapper() for i in range(self.config.num_hidden_layers)
+            AttentionWrapper(self.kv_cache_dtype) for i in range(self.config.num_hidden_layers)
         ]
 
         compilation_config = vllm_config.compilation_config
@@ -450,16 +499,10 @@ class NativeModel(MsModelBase):
         head_size = self.model_config.get_head_size()
         kv_cache_shape = (None, block_size, num_kv_heads, head_size)
 
-        kv_cache_dtype = (self.model_config.dtype
-                          if self.cache_config.cache_dtype == "auto" else
-                          self.cache_config.cache_dtype)
-        if kv_cache_dtype in STR_DTYPE_TO_MS_DTYPE:
-            kv_cache_dtype = STR_DTYPE_TO_MS_DTYPE[kv_cache_dtype]
-
         num_layers = self.model_config.get_num_layers(self.parallel_config)
 
-        dyn_key_cache = Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype)
-        dyn_value_cache = Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype)
+        dyn_key_cache = Tensor(shape=kv_cache_shape, dtype=self.kv_cache_dtype)
+        dyn_value_cache = Tensor(shape=kv_cache_shape, dtype=self.kv_cache_dtype)
         dyn_key_caches = mutable([dyn_key_cache for _ in range(num_layers)])
         dyn_value_caches = mutable(
             [dyn_value_cache for _ in range(num_layers)])
@@ -483,7 +526,7 @@ class NativeModel(MsModelBase):
 
     def prepare_inputs(self, input_ids, positions, intermediate_tensors,
                        inputs_embeds):
-        model_inputs, is_prefill = self.prepare_base_inputs(
+        model_inputs, is_prefill, is_chunked = self.prepare_base_inputs(
             input_ids, positions)
 
         new_model_inputs = {}
@@ -501,7 +544,7 @@ class NativeModel(MsModelBase):
         new_model_inputs["intermediate_tensors"] = intermediate_tensors
         new_model_inputs["inputs_embeds"] = inputs_embeds
 
-        return new_model_inputs, is_prefill
+        return new_model_inputs, is_prefill, is_chunked
 
     def exec_model(self,
                    input_ids: Tensor,
@@ -509,17 +552,20 @@ class NativeModel(MsModelBase):
                    intermediate_tensors: IntermediateTensors = None,
                    inputs_embeds: Tensor = None,
                    **kwargs):
-        model_inputs, is_prefill = self.prepare_inputs(input_ids, positions,
-                                                       intermediate_tensors,
-                                                       inputs_embeds)
+        model_inputs, is_prefill, is_chunked = self.prepare_inputs(input_ids, positions,
+                                                                   intermediate_tensors,
+                                                                   inputs_embeds)
 
         # for dummy_attention_metadata
         if is_prefill and not self.has_prefill_warmup:
             self.has_prefill_warmup = True
+        if is_chunked and not self.has_chunked_warmup:
+            self.has_chunked_warmup = True
 
         # eager mode
         if self.is_eager_mode:
             set_model_context("is_prefill", is_prefill)
+            set_model_context("is_chunked", is_chunked)
             model_output = self.model(**model_inputs)
             return model_output
 
@@ -528,16 +574,29 @@ class NativeModel(MsModelBase):
             self.model.phase = "prefill"
             if self.prefill_graph is None:
                 set_model_context("is_prefill", True)
+                set_model_context("is_chunked", False)
                 self.model._set_jit_graph_name("prefill")
                 self.set_model_inputs(input_ids, positions,
                                       intermediate_tensors, inputs_embeds)
                 self.prefill_graph = ms.jit(function=self.model,
                                             jit_level="O0")
             model_output = self.prefill_graph(**model_inputs)
+        elif is_chunked:
+            self.model.phase = "chunked"
+            if self.chunked_graph is None:
+                set_model_context("is_prefill", False)
+                set_model_context("is_chunked", True)
+                self.model._set_jit_graph_name("chunked")
+                self.set_model_inputs(input_ids, positions,
+                                      intermediate_tensors, inputs_embeds)
+                self.chunked_graph = ms.jit(function=self.model,
+                                            jit_level="O0")
+            model_output = self.chunked_graph(**model_inputs)
         else:
             self.model.phase = "increment"
             if self.decode_graph is None:
                 set_model_context("is_prefill", False)
+                set_model_context("is_chunked", False)
                 self.model._set_jit_graph_name("decode")
                 self.set_model_inputs(input_ids, positions,
                                       intermediate_tensors, inputs_embeds)
