@@ -15,3 +15,8 @@
 from mrt.api import dag, jit
 
 __all__ = ['dag', 'jit']
+
+def register():
+    """Register the NPU platform."""
+
+    return "mrt.platform.InferrtPlatform"
