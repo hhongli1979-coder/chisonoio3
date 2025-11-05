@@ -1,0 +1,62 @@
+diff --git a/vllm/entrypoints/chat_utils.py b/vllm/entrypoints/chat_utils.py
+index b54649d5a..bcd67fd32 100644
+--- a/vllm/entrypoints/chat_utils.py
++++ b/vllm/entrypoints/chat_utils.py
+@@ -30,8 +30,8 @@ from openai.types.chat.chat_completion_content_part_input_audio_param import (
+     InputAudio)
+ from pydantic import TypeAdapter
+ # yapf: enable
+-from transformers import (PreTrainedTokenizer, PreTrainedTokenizerFast,
+-                          ProcessorMixin)
++from transformers import (PreTrainedTokenizer, PreTrainedTokenizerFast)
++from mindone.transformers import ProcessorMixin
+ # pydantic needs the TypedDict from typing_extensions
+ from typing_extensions import Required, TypeAlias, TypedDict
+ 
+diff --git a/vllm/transformers_utils/processor.py b/vllm/transformers_utils/processor.py
+index 70cd08263..8d586b9ea 100644
+--- a/vllm/transformers_utils/processor.py
++++ b/vllm/transformers_utils/processor.py
+@@ -63,7 +63,7 @@ def get_processor(
+     """Load a processor for the given model name via HuggingFace."""
+     # don't put this import at the top level
+     # it will call torch.cuda.device_count()
+-    from transformers import AutoProcessor
++    from mindone.transformers import AutoProcessor
+ 
+     processor_factory = (AutoProcessor if processor_cls == ProcessorMixin or
+                          isinstance(processor_cls, tuple) else processor_cls)
+@@ -91,11 +91,6 @@ def get_processor(
+         else:
+             raise e
+ 
+-    if not isinstance(processor, processor_cls):
+-        raise TypeError("Invalid type of HuggingFace processor. "
+-                        f"Expected type: {processor_cls}, but "
+-                        f"found type: {type(processor)}")
+-
+     return processor
+ 
+ 
+@@ -127,8 +122,8 @@ def get_feature_extractor(
+     via HuggingFace."""
+     # don't put this import at the top level
+     # it will call torch.cuda.device_count()
+-    from transformers import AutoFeatureExtractor
+-    from transformers.feature_extraction_utils import FeatureExtractionMixin
++    from mindone.transformers import AutoFeatureExtractor
++    from mindone.transformers.feature_extraction_utils import FeatureExtractionMixin
+     try:
+         feature_extractor = AutoFeatureExtractor.from_pretrained(
+             processor_name,
+@@ -178,8 +173,8 @@ def get_image_processor(
+     """Load an image processor for the given model name via HuggingFace."""
+     # don't put this import at the top level
+     # it will call torch.cuda.device_count()
+-    from transformers import AutoImageProcessor
+-    from transformers.image_processing_utils import BaseImageProcessor
++    from mindone.transformers import AutoImageProcessor
++    from mindone.transformers.image_processing_utils import BaseImageProcessor
+ 
+     try:
+         processor = AutoImageProcessor.from_pretrained(

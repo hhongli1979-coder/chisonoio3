@@ -38,8 +38,8 @@ from mindspore.ops.operations.nn_ops import FlashAttentionScore
 import ms_custom_ops
 from packaging.version import Version
 from transformers import PretrainedConfig
-from transformers import __version__ as TRANSFORMERS_VERSION
-from transformers.feature_extraction_utils import BatchFeature
+from mindone.transformers import __version__ as TRANSFORMERS_VERSION
+from mindone.transformers.feature_extraction_utils import BatchFeature
 
 from transformers.models.qwen3_omni_moe.configuration_qwen3_omni_moe import (
     Qwen3OmniMoeConfig,
@@ -48,10 +48,10 @@ from transformers.models.qwen3_omni_moe.configuration_qwen3_omni_moe import (
 # from transformers.models.qwen3_omni_moe.modeling_qwen3_omni_moe import (
 #     Qwen3OmniMoeAudioEncoder,
 # )
-from transformers.models.qwen3_omni_moe.processing_qwen3_omni_moe import (
+from mindone.transformers.models.qwen3_omni_moe.processing_qwen3_omni_moe import (
     Qwen3OmniMoeProcessor,
 )
-from transformers.models.whisper import WhisperFeatureExtractor
+from mindone.transformers.models.whisper import WhisperFeatureExtractor
 
 from vllm.config import VllmConfig
 from vllm.distributed import get_pp_group, \
