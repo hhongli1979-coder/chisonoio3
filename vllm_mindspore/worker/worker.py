@@ -21,6 +21,7 @@ import subprocess
 
 import psutil
 import torch
+from vllm.distributed import get_pp_group
 from vllm.logger import init_logger
 from vllm.model_executor import set_random_seed
 from vllm.sampling_params import SamplingParams
@@ -206,6 +207,18 @@ def _warm_up_model(self) -> None:
     kv_cache = self.cache_engine[0].gpu_cache
     is_mtp_model = self.speculative_config is not None and \
         self.model_config.hf_config.model_type == "deepseek_mtp"
+
+    def get_model(cls):
+        if cls.vllm_config.scheduler_config.is_multi_step:
+            return cls.model_runner._base_model_runner.model
+        return cls.model_runner.model
+
+    intermediate_tensors = None
+    model = get_model(self)
+    if not get_pp_group().is_first_rank:
+        intermediate_tensors = model.make_empty_intermediate_tensors(
+            batch_size=1, dtype=self.model_config.dtype, device=self.device)
+
     if is_mtp_model:
         # prefill mtp model
         model_input, previous_hidden_states = _prepare_input_for_warmup(
@@ -214,7 +227,7 @@ def _warm_up_model(self) -> None:
         self.model_runner.execute_model(
             model_input,
             kv_cache,
-            None,
+            intermediate_tensors,
             previous_hidden_states=previous_hidden_states)
 
     # warmup for decode
@@ -223,7 +236,7 @@ def _warm_up_model(self) -> None:
             self.model_config, self.model_runner._base_model_runner,
             self.cache_engine[0], False)
         self.model_runner._base_model_runner.execute_model(
-            model_input, kv_cache, None)
+            model_input, kv_cache, intermediate_tensors)
     else:
         model_input, previous_hidden_states = _prepare_input_for_warmup(
             self.model_config, self.model_runner, self.cache_engine[0], False,
@@ -231,7 +244,7 @@ def _warm_up_model(self) -> None:
         self.model_runner.execute_model(
             model_input,
             kv_cache,
-            None,
+            intermediate_tensors,
             previous_hidden_states=previous_hidden_states)
 
     torch.cuda.synchronize()
