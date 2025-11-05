@@ -48,7 +48,7 @@ from transformers.models.qwen2_vl import Qwen2VLImageProcessorFast
 from transformers.models.qwen2_vl.image_processing_qwen2_vl import (
     smart_resize as image_smart_resize,
 )
-from transformers.models.qwen3_vl import Qwen3VLProcessor, Qwen3VLVideoProcessor
+from transformers.models.qwen3_vl import Qwen3VLProcessor #, Qwen3VLVideoProcessor
 from transformers.models.qwen3_vl.configuration_qwen3_vl import (
     Qwen3VLConfig,
     Qwen3VLVisionConfig,
@@ -57,7 +57,6 @@ from transformers.models.qwen3_vl.video_processing_qwen3_vl import (
     smart_resize as video_smart_resize,
 )
 from transformers.video_utils import VideoMetadata
-)
 from vllm.config import VllmConfig
 from vllm.distributed import get_pp_group, \
     get_tensor_model_parallel_world_size, get_tensor_model_parallel_rank
@@ -100,7 +99,7 @@ from vllm_mindspore.model_executor.models.interfaces import (
     SupportsLoRA,
     SupportsMultiModal,
 )
-from vllm.utils.collection_utils import is_list_of
+from vllm.utils import is_list_of
 
 from vllm_mindspore.model_executor.models.utils import (WeightsMapper,
     maybe_prefix, _merge_multimodal_embeddings)
@@ -344,41 +343,32 @@ class Qwen3_VisionPatchMerger(nn.Cell):
         if norm_layer is None:
             norm_layer = partial(mint.nn.LayerNorm, eps=1e-6)
         self.use_postshuffle_norm = use_postshuffle_norm
-        self.ln_q = norm_layer(
-            self.hidden_size if use_postshuffle_norm else context_dim
+        self.norm = norm_layer(context_dim)
+        self.linear_fc1 = ColumnParallelLinear(
+            self.hidden_size,
+            self.hidden_size,
+            bias=True,
+            quant_config=quant_config,
+            prefix=f"{prefix}.linear_fc1",
         )
-        self.mlp = nn.CellList(
-            [
-                ColumnParallelLinear(
-                    self.hidden_size,
-                    self.hidden_size,
-                    bias=True,
-                    quant_config=quant_config,
-                    prefix=f"{prefix}.mlp.0",
-                    params_dtype=ms.bfloat16
-                ),
-                nn.GELU(),
-                RowParallelLinear(
-                    self.hidden_size,
-                    d_model,
-                    bias=True,
-                    quant_config=quant_config,
-                    prefix=f"{prefix}.mlp.2",
-                    params_dtype=ms.bfloat16
-                ),
-            ]
+        self.act_fn = nn.GELU()
+        self.linear_fc2 = RowParallelLinear(
+            self.hidden_size,
+            d_model,
+            bias=True,
+            quant_config=quant_config,
+            prefix=f"{prefix}.linear_fc2",
         )
 
     def construct(self, x: ms.Tensor) -> ms.Tensor:
         if self.use_postshuffle_norm:
-            x = self.ln_q(x.view(-1, self.hidden_size))
+            x = self.norm(x.view(-1, self.hidden_size))
         else:
-            x = self.ln_q(x).view(-1, self.hidden_size)
+            x = self.norm(x).view(-1, self.hidden_size)
 
-        mlp_fc1, mlp_act, mlp_fc2 = self.mlp
-        x_parallel, _ = mlp_fc1(x)
-        x_parallel = mlp_act(x_parallel)
-        out, _ = mlp_fc2(x_parallel)
+        x_parallel, _ = self.linear_fc1(x)
+        x_parallel = self.act_fn(x_parallel)
+        out, _ = self.linear_fc2(x_parallel)
         return out
 
 
@@ -394,16 +384,13 @@ class Qwen3_VisionTransformer(nn.Cell):
         self.vision_config = vision_config
         self.hidden_size = vision_config.hidden_size
         self.num_heads = vision_config.num_heads
-        self.image_size = vision_config.image_size
+        self.num_position_embeddings = vision_config.num_position_embeddings
         self.patch_size = vision_config.patch_size
         self.spatial_merge_size = vision_config.spatial_merge_size
         self.spatial_merge_unit = self.spatial_merge_size**2
         self.temporal_patch_size = vision_config.temporal_patch_size
-        self.num_grid_per_side = self.image_size // self.patch_size
-        self.apply_vit_abs_pos_embed = vision_config.apply_vit_abs_pos_embed
+        self.num_grid_per_side = int(self.num_position_embeddings**0.5)
         self.deepstack_visual_indexes = vision_config.deepstack_visual_indexes
-        # self.dtype = get_current_vllm_config().model_config.dtype
-        self.dtype = ms.bfloat16
 
         self.patch_embed = Qwen3_VisionPatchEmbed(
             patch_size=self.patch_size,
@@ -412,13 +399,7 @@ class Qwen3_VisionTransformer(nn.Cell):
             hidden_size=self.hidden_size,
         )
 
-        # vit pos embeding, TODO: spatial_patch_size vs patch_size
-        if self.apply_vit_abs_pos_embed:
-            self.pos_embed = mint.nn.Embedding(self.num_grid_per_side**2, self.hidden_size, dtype=self.dtype)
-        else:
-            self.pos_embed = Parameter(
-                mint.empty([1, self.num_grid_per_side**2, self.hidden_size], dtype=self.dtype)
-            )
+        self.pos_embed = mint.nn.Embedding(self.num_grid_per_side**2, self.hidden_size, dtype=self.dtype)
 
         norm_layer = partial(mint.nn.LayerNorm, eps=norm_eps)
         head_dim = self.hidden_size // self.num_heads
@@ -447,7 +428,7 @@ class Qwen3_VisionTransformer(nn.Cell):
             prefix=f"{prefix}.merger",
         )
         if self.deepstack_visual_indexes is not None:
-            self.merger_list = nn.CellList(
+            self.deepstack_merger_list = nn.CellList(
                 [
                     Qwen3_VisionPatchMerger(
                         d_model=vision_config.out_hidden_size,
@@ -456,15 +437,15 @@ class Qwen3_VisionTransformer(nn.Cell):
                         use_postshuffle_norm=True,
                         norm_layer=norm_layer,
                         quant_config=quant_config,
-                        prefix=f"{prefix}.merger_list.{layer_idx}",
+                        prefix=f"{prefix}.deepstack_merger_list.{layer_idx}",
                     )
                     for layer_idx in range(len(self.deepstack_visual_indexes))
                 ]
             )
 
-    # @property
-    # def dtype(self) -> ms.dtype:
-    #     return self.patch_embed.proj.weight.dtype
+    @property
+    def dtype(self) -> ms.dtype:
+        return self.patch_embed.proj.weight.dtype
 
     def construct(
         self,
@@ -477,8 +458,7 @@ class Qwen3_VisionTransformer(nn.Cell):
         hidden_states = x.astype(self.dtype)
         hidden_states = self.patch_embed(hidden_states)
 
-        if self.apply_vit_abs_pos_embed:
-            hidden_states = hidden_states + pos_embeds
+        hidden_states = hidden_states + pos_embeds
         # rotary_pos_emb = self.rot_pos_emb(grid_thw)
 
         # hidden_states = hidden_states.unsqueeze(1)
@@ -511,7 +491,7 @@ class Qwen3_VisionTransformer(nn.Cell):
         if deepstack_visual_indexes is not None:
             processed_hidden_states_list = [hidden_states]
             for idx, x in enumerate(hidden_states_list):
-                x = self.merger_list[idx](x)
+                x = self.deepstack_merger_list[idx](x)
                 processed_hidden_states_list.append(x)
             # we cat the original visual features and deepstack features
             # along the feature dim
@@ -579,17 +559,17 @@ class Qwen3VLProcessingInfo(Qwen2VLProcessingInfo):
     def get_hf_processor(self, **kwargs: object) -> Qwen3VLProcessor:
         return self.ctx.get_hf_processor(
             Qwen3VLProcessor,
-            use_fast=kwargs.pop("use_fast", True),
+            use_fast=False, #kwargs.pop("use_fast", True),
             **kwargs,
         )
 
     def get_tokenizer(self):
         return self.ctx.tokenizer
 
-    def get_image_processor(self, **kwargs: object) -> Qwen2VLImageProcessorFast:
+    def get_image_processor(self, **kwargs: object): #-> Qwen2VLImageProcessorFast:
         return self.get_hf_processor(**kwargs).image_processor
 
-    def get_video_processor(self, **kwargs: object) -> Qwen3VLVideoProcessor:
+    def get_video_processor(self, **kwargs: object): #-> Qwen3VLVideoProcessor:
         return self.get_hf_processor(**kwargs).video_processor
 
     def _get_vision_info(
@@ -649,7 +629,7 @@ class Qwen3VLProcessingInfo(Qwen2VLProcessingInfo):
 
     def _get_max_video_frames(self, max_tokens: int, start_num_frames: int = 2) -> int:
         return super()._get_max_video_frames(
-            max_tokens, start_num_frames=start_num_frames
+            max_tokens, # start_num_frames=start_num_frames
         )
 
     def get_num_frames_with_most_features(
@@ -658,7 +638,7 @@ class Qwen3VLProcessingInfo(Qwen2VLProcessingInfo):
         mm_counts: Mapping[str, int],
     ) -> int:
         return super().get_num_frames_with_most_features(
-            seq_len, mm_counts, max_frames_per_video=_MAX_FRAMES_PER_VIDEO
+            seq_len, mm_counts
         )
 
     def get_max_video_tokens(
@@ -866,7 +846,6 @@ class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo])
         prompt: str,
         mm_data: Mapping[str, object],
         mm_kwargs: Mapping[str, object],
-        tok_kwargs: Mapping[str, object],
     ) -> BatchFeature:
         mm_data = dict(mm_data)
         processor = self.info.get_hf_processor(**mm_kwargs)
@@ -911,7 +890,6 @@ class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo])
                     prompt="<|vision_start|><|video_pad|><|vision_end|>",
                     mm_data=video_mm_data,
                     mm_kwargs=video_mm_kwargs,
-                    tok_kwargs=tok_kwargs,
                 )
                 input_ids = video_outputs.pop("input_ids")
                 video_placeholder = processor.tokenizer.batch_decode(input_ids)[0]
@@ -934,7 +912,6 @@ class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo])
             prompt=prompt,
             mm_data=mm_data,
             mm_kwargs=mm_kwargs,
-            tok_kwargs=tok_kwargs,
         )
         combined_outputs = dict(
             processed_outputs,
@@ -1095,8 +1072,7 @@ class Qwen3LLMModel(Qwen3Model):
             hidden_states, residual = layer(
                 positions, hidden_states, key_caches[i - self.start_layer],
                 value_caches[i - self.start_layer], slot_mapping, attn_mask,
-                batch_valid_length, q_seq_lens, block_tables, residual,
-                None, None, None, None)
+                batch_valid_length, q_seq_lens, block_tables, residual)
 
             if deepstack_input_embeds is not None and i in range(self.deepstack_layers):
                 hidden_states = mint.add(hidden_states, deepstack_input_embeds[i])
@@ -1112,12 +1088,16 @@ class Qwen3LLMModel(Qwen3Model):
 class Qwen3LLMForCausalLM(Qwen3ForCausalLM):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "", deepstack_layers: int = 0):
         super(Qwen3ForCausalLM, self).__init__(vllm_config=vllm_config)
-        config = vllm_config.model_config.hf_config
+        config = vllm_config.model_config.hf_config.text_config
         quant_config = vllm_config.quant_config
         self.config = config
         self.quant_config = quant_config
+
+        qwen3_config = vllm_config.with_hf_config(
+            config, architectures=["Qwen3ForCausalLM"])
+
         self.model = Qwen3LLMModel(
-            vllm_config=vllm_config, prefix=maybe_prefix(prefix, "model"),
+            vllm_config=qwen3_config, prefix=maybe_prefix(prefix, "model"),
             deepstack_layers=deepstack_layers
         )
         self.lm_head = ParallelLMHead(
@@ -1171,7 +1151,7 @@ class Qwen3VLForConditionalGeneration(
         raise ValueError("Only image or video modality is supported")
 
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "model"):
-        super().__init__()
+        super().__init__(vllm_config=vllm_config, prefix=prefix)
 
         config = vllm_config.model_config.hf_config
         self.config = config
@@ -1179,12 +1159,16 @@ class Qwen3VLForConditionalGeneration(
         multimodal_config = vllm_config.model_config.multimodal_config
         self.multimodal_config = multimodal_config
 
+        self.vision_config = config.vision_config
         self.visual = Qwen3_VisionTransformer(
             config.vision_config,
             norm_eps=getattr(config, "rms_norm_eps", 1e-6),
             quant_config=quant_config,
             prefix=maybe_prefix(prefix, "visual"),
         )
+        self.visual.set_model_inputs()
+        self.visual.construct = ms.jit(function=self.visual, jit_level='O0')
+
         self.language_model = Qwen3LLMForCausalLM(
             vllm_config=vllm_config, prefix=maybe_prefix(prefix, "language_model")
         )
@@ -1214,8 +1198,9 @@ class Qwen3VLForConditionalGeneration(
         if self.use_deepstack and self.visual is not None:
             self.deepstack_input_embeds = [
                 mint.zeros(
-                    vllm_config.scheduler_config.max_num_batched_tokens,
-                    config.text_config.hidden_size,
+                    (vllm_config.scheduler_config.max_num_batched_tokens,
+                    config.text_config.hidden_size),
+                    dtype=self.model_config.dtype
                 )
                 for _ in range(self.deepstack_num_level)
             ]
@@ -1224,7 +1209,7 @@ class Qwen3VLForConditionalGeneration(
         self.visual_dim = config.vision_config.out_hidden_size
         self.multiscale_dim = self.visual_dim * self.deepstack_num_level
         head_dim = (self.vision_config.hidden_size // 
-                   self.vision_config.num_heads)
+                    self.vision_config.num_heads)
         self.rotary_pos_emb_full = Qwen2_5_VisionRotaryEmbedding(head_dim // 2)
 
     def common_preprocess(self, vllm_config, prefix=""):
@@ -1388,62 +1373,52 @@ class Qwen3VLForConditionalGeneration(
             )
 
     def _process_image_input(
-        self, image_input: Qwen2_5_VLImageInputs
+        self, image_input
     ) -> tuple[Tensor, ...]:
+        if image_input["type"] == "image_embeds":
+            return image_input["image_embeds"].type(self.visual.dtype)
+
         grid_thw = image_input["image_grid_thw"]
         assert grid_thw.ndim == 2
-        grid_thw_list = grid_thw.tolist()
 
-        if image_input["type"] == "image_embeds":
-            image_embeds = image_input["image_embeds"].type(self.visual.dtype)
-        else:
-            pixel_values = image_input["pixel_values"].type(self.visual.dtype)
-            # if self.use_data_parallel:
-            #     return run_dp_sharded_mrope_vision_model(
-            #         self.visual, pixel_values, grid_thw_list, rope_type="rope_3d"
-            #     )
-            # else:
-            #     image_embeds = self.visual(pixel_values, grid_thw=grid_thw_list)
-            image_embeds = self.visual(pixel_values, grid_thw=grid_thw_list)
-
+        rotary_pos_emb = self.rot_pos_emb(grid_thw)
+        pos_emb = self.fast_pos_embed_interpolate(grid_thw.tolist())
+        pixel_values = image_input["pixel_values"].type(self.visual.dtype)
+        grid_thw_1 = grid_thw.index_select(1, ms.Tensor([1])).reshape(-1)
+        grid_thw_2 = grid_thw.index_select(1, ms.Tensor([2])).reshape(-1)
+        grid_thw_0 = grid_thw.index_select(1, ms.Tensor([0])).reshape(-1)
+        batch_valid_length = mint.repeat_interleave(grid_thw_1 * grid_thw_2, grid_thw_0).astype(ms.int32)
+        image_embeds = self.visual(pixel_values, batch_valid_length, batch_valid_length,
+                                   rotary_pos_emb, pos_emb)
         # Split concatenated embeddings for each image item.
-        # Using prod on grid_thw_list instead of grid_thw.prod avoids CUDA sync
         merge_size = self.visual.spatial_merge_size
-        sizes = (
-            ms.tensor(grid_thw_list, dtype=ms.int64).prod(-1)
-            // (merge_size * merge_size)
-        ).tolist()
-        return image_embeds.split(sizes)
+        sizes = grid_thw.prod(-1) // merge_size // merge_size
+
+        return image_embeds.split(sizes.tolist())
 
     def _process_video_input(
         self, video_input: Qwen2_5_VLVideoInputs
     ) -> tuple[Tensor, ...]:
+        if video_input["type"] == "video_embeds":
+            return video_input["video_embeds"].type(self.visual.dtype)
+
         grid_thw = video_input["video_grid_thw"]
         assert grid_thw.ndim == 2
-        grid_thw_list = grid_thw.tolist()
 
-        if video_input["type"] == "video_embeds":
-            video_embeds = video_input["video_embeds"].type(self.visual.dtype)
-        else:
-            pixel_values_videos = video_input["pixel_values_videos"].type(
-                self.visual.dtype
-            )
-            # if self.use_data_parallel:
-            #     return run_dp_sharded_mrope_vision_model(
-            #         self.visual, pixel_values_videos, grid_thw_list, rope_type="rope_3d"
-            #     )
-            # else:
-            #     video_embeds = self.visual(pixel_values_videos, grid_thw=grid_thw_list)
-            video_embeds = self.visual(pixel_values_videos, grid_thw=grid_thw_list)
-
-        # Split concatenated embeddings for each video item.
-        # Using prod on grid_thw_list instead of grid_thw.prod avoids CUDA sync
+        rotary_pos_emb = self.rot_pos_emb(grid_thw)
+        pos_emb = self.fast_pos_embed_interpolate(grid_thw.tolist())
+        pixel_values = video_input["pixel_values"].type(self.visual.dtype)
+        grid_thw_1 = grid_thw.index_select(1, ms.Tensor([1])).reshape(-1)
+        grid_thw_2 = grid_thw.index_select(1, ms.Tensor([2])).reshape(-1)
+        grid_thw_0 = grid_thw.index_select(1, ms.Tensor([0])).reshape(-1)
+        batch_valid_length = mint.repeat_interleave(grid_thw_1 * grid_thw_2, grid_thw_0).astype(ms.int32)
+        image_embeds = self.visual(pixel_values, batch_valid_length, batch_valid_length,
+                                   rotary_pos_emb, pos_emb)
+        # Split concatenated embeddings for each image item.
         merge_size = self.visual.spatial_merge_size
-        sizes = (
-            ms.tensor(grid_thw_list, dtype=ms.int64).prod(-1)
-            // (merge_size * merge_size)
-        ).tolist()
-        return video_embeds.split(sizes)
+        sizes = grid_thw.prod(-1) // merge_size // merge_size
+
+        return image_embeds.split(sizes.tolist())
 
     def _parse_and_validate_multimodal_inputs(self, **kwargs: object) -> dict:
         mm_input_by_modality = {}
@@ -1643,3 +1618,164 @@ class Qwen3VLForConditionalGeneration(
             connector="visual.merger",
             tower_model="visual.",
         )
+
+    def rot_pos_emb(self, grid_thw: ms.Tensor) -> ms.Tensor:
+        spatial_merge_size = self.vision_config.spatial_merge_size
+        pos_ids = []
+        for t, h, w in grid_thw:
+            t, h, w = int(t.item()), int(h.item()), int(w.item())
+            hpos_ids = mint.arange(h).unsqueeze(1).expand((-1, w))
+            wpos_ids = mint.arange(w).unsqueeze(0).expand((h, -1))
+
+            hpos_ids = hpos_ids.reshape(
+                h // spatial_merge_size,
+                spatial_merge_size,
+                w // spatial_merge_size,
+                spatial_merge_size,
+            ).permute(0, 2, 1, 3).flatten()
+            wpos_ids = wpos_ids.reshape(
+                h // spatial_merge_size,
+                spatial_merge_size,
+                w // spatial_merge_size,
+                spatial_merge_size,
+            ).permute(0, 2, 1, 3).flatten()
+            pos_ids.append(
+                mint.tile(mint.stack([hpos_ids, wpos_ids], dim=-1), (t, 1)))
+        pos_ids = mint.cat(pos_ids, dim=0)
+        max_grid_size = int(grid_thw[:, 1:].max().item())
+        rotary_pos_emb_full = self.rotary_pos_emb_full(max_grid_size)
+        rotary_pos_emb = rotary_pos_emb_full[pos_ids].flatten(1)
+        return rotary_pos_emb
+
+    def fast_pos_embed_interpolate(self, grid_thw: list[list[int]]) -> ms.Tensor:
+        num_grid_per_side = self.visual.num_grid_per_side
+        m_size = self.visual.spatial_merge_size
+        hidden_dim = self.visual.pos_embed.embedding_dim
+
+        outputs = []
+        for t, h, w in grid_thw:
+            h_idxs = mint.linspace(
+                0, num_grid_per_side - 1, h, dtype=ms.float32
+            )
+            w_idxs = mint.linspace(
+                0, num_grid_per_side - 1, w, dtype=ms.float32
+            )
+
+            h_floor = h_idxs.astype(ms.int64)
+            w_floor = w_idxs.astype(ms.int64)
+            h_ceil = mint.clamp(h_floor + 1, 0, num_grid_per_side - 1)
+            w_ceil = mint.clamp(w_floor + 1, 0, num_grid_per_side - 1)
+
+            dh = h_idxs - h_floor
+            dw = w_idxs - w_floor
+
+            # Create meshgrid view for all h, w vars
+            dh_grid, dw_grid = mint.meshgrid(dh, dw, indexing="ij")
+            h_floor_grid, w_floor_grid = mint.meshgrid(h_floor, w_floor, indexing="ij")
+            h_ceil_grid, w_ceil_grid = mint.meshgrid(h_ceil, w_ceil, indexing="ij")
+            h_floor_grid_idx = h_floor_grid * num_grid_per_side
+            h_ceil_grid_idx = h_ceil_grid * num_grid_per_side
+
+            # original computation of weights
+            # w00 = (1 - dh_grid) * (1 - dw_grid)
+            # w01 = (1 - dh_grid) * dw_grid
+            # w10 = dh_grid * (1 - dw_grid)
+            # w11 = dh_grid * dw_grid
+            # we reuse w11 here to avoid duplicate
+            # dh_grid * dw_grid computation
+            w11 = dh_grid * dw_grid
+            w10 = dh_grid - w11
+            w01 = dw_grid - w11
+            w00 = 1 - dh_grid - dw_grid + w11
+
+            idx00 = h_floor_grid_idx + w_floor_grid
+            idx01 = h_floor_grid_idx + w_ceil_grid
+            idx10 = h_ceil_grid_idx + w_floor_grid
+            idx11 = h_ceil_grid_idx + w_ceil_grid
+
+            indices = mint.stack([idx00, idx01, idx10, idx11], dim=0).reshape(4, -1)
+            weights = mint.stack([w00, w01, w10, w11], dim=0).reshape(4, -1, 1)
+            weights = weights.astype(self.visual.dtype)
+
+            embeds = self.visual.pos_embed(indices)
+            weighted_embeds = embeds * weights
+            p0, p1, p2, p3 = weighted_embeds.unbind(dim=0)
+            combined = p0 + p1 + p2 + p3
+
+            combined = combined.view(h * w, hidden_dim)
+            repeated = combined.unsqueeze(0).expand(t, -1, -1)
+            repeated = repeated.view(
+                t, h // m_size, m_size, w // m_size, m_size, hidden_dim
+            )
+            repeated = repeated.permute(0, 1, 3, 2, 4, 5).reshape(-1, hidden_dim)
+            outputs.append(repeated)
+
+        return mint.cat(outputs, dim=0)
+
+    def set_model_inputs(self,
+                         input_ids=None,
+                         position_ids=None,
+                         intermediate_tensors=None,
+                         inputs_embeds=None):
+        if input_ids is None:
+            dyn_input_ids = None
+        else:
+            dyn_input_ids = ms.Tensor(shape=[None] * input_ids.ndim,
+                                      dtype=mstype.int32)
+
+        if position_ids is None:
+            dyn_position_ids = None
+        else:
+            dyn_position_ids = ms.Tensor(shape=[None] * position_ids.ndim,
+                                         dtype=mstype.int32)
+
+        if inputs_embeds is None:
+            dyn_inputs_embeds = None
+        else:
+            dyn_inputs_embeds = ms.Tensor(shape=[None] * inputs_embeds.ndim,
+                                          dtype=inputs_embeds.dtype)
+
+        if intermediate_tensors is None:
+            dyn_intermediate_tensors = None
+        else:
+            dyn_intermediate_tensors = ms.Tensor(
+                shape=[None] * intermediate_tensors.ndim,
+                dtype=intermediate_tensors.dtype)
+
+        block_size = self.cache_config.block_size
+        num_kv_heads = self.model_config.get_num_kv_heads(self.parallel_config)
+        head_size = self.model_config.get_head_size()
+        kv_cache_shape = (None, block_size, num_kv_heads, head_size)
+
+        kv_cache_dtype = (self.model_config.dtype
+                          if self.cache_config.cache_dtype == "auto" else
+                          self.cache_config.cache_dtype)
+        if kv_cache_dtype in STR_DTYPE_TO_MS_DTYPE:
+            kv_cache_dtype = STR_DTYPE_TO_MS_DTYPE[kv_cache_dtype]
+
+        num_layers = self.model_config.get_num_layers(self.parallel_config)
+
+        dyn_key_cache = Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype)
+        dyn_value_cache = Tensor(shape=kv_cache_shape, dtype=kv_cache_dtype)
+        dyn_key_caches = mutable([dyn_key_cache for _ in range(num_layers)])
+        dyn_value_caches = mutable(
+            [dyn_value_cache for _ in range(num_layers)])
+
+        dyn_slot_mapping = Tensor(shape=[None], dtype=mstype.int32)
+        dynamic_attention_mask = Tensor(shape=[None, None],
+                                        dtype=self.model_config.dtype)
+        dyn_batch_valid_length = Tensor(shape=[None], dtype=mstype.int32)
+        dyn_q_seq_lens = Tensor(shape=[None], dtype=mstype.int32)
+        dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
+        dyn_deepstack_input_embeds = Tensor(shape=[None, None, None],
+                                            dtype=self.model_config.dtype)
+
+        self.ready_model.set_inputs(
+            dyn_input_ids, dyn_position_ids, dyn_key_caches,
+            dyn_value_caches, dyn_slot_mapping, dynamic_attention_mask,
+            dyn_batch_valid_length, dyn_q_seq_lens, dyn_block_tables,
+            dyn_intermediate_tensors, dyn_inputs_embeds, dyn_deepstack_input_embeds)
+
+        dynamic_hidden_states = Tensor(shape=[None, None],
+                                       dtype=self.model_config.dtype)
+        self.ready_lm_head.set_inputs(dynamic_hidden_states)
