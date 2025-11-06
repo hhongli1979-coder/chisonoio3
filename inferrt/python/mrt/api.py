@@ -58,4 +58,3 @@ def dag(func=None, *, dump_compiler=False):
     if func is None:
         return decorator
     return decorator(func)
-
