@@ -26,9 +26,9 @@ declare_mlir_dialect_python_bindings(
 )
 
 # Define Python extension module
-set(_mopt_embed_capi_libs MLIRMrtCAPI)
 set(_mopt_private_libs 
   LLVMSupport
+  MLIRParser
   MLIRFuncDialect
   MLIRArithDialect
   MLIRTensorDialect
@@ -55,8 +55,6 @@ endforeach()
 declare_mlir_python_extension(MoptPythonExtension
   MODULE_NAME _mopt
   SOURCES MoptModule.cc
-  EMBED_CAPI_LINK_LIBS
-    ${_mopt_embed_capi_libs}
   PRIVATE_LINK_LIBS
     ${_mopt_private_libs}
 )
