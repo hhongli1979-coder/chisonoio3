@@ -40,20 +40,20 @@ from mindspore.ops.operations.nn_ops import FlashAttentionScore
 import ms_custom_ops
 from packaging.version import Version
 from transformers import PretrainedConfig
-from transformers import __version__ as TRANSFORMERS_VERSION
-from transformers.feature_extraction_utils import BatchFeature
+from mindone.transformers import __version__ as TRANSFORMERS_VERSION
+from mindone.transformers.feature_extraction_utils import BatchFeature
 
 from transformers import BatchFeature, PretrainedConfig
 from transformers.models.qwen2_vl import Qwen2VLImageProcessorFast
-from transformers.models.qwen2_vl.image_processing_qwen2_vl import (
+from mindone.transformers.models.qwen2_vl.image_processing_qwen2_vl import (
     smart_resize as image_smart_resize,
 )
-from transformers.models.qwen3_vl import Qwen3VLProcessor, Qwen3VLVideoProcessor
+from mindone.transformers.models.qwen3_vl import Qwen3VLProcessor, Qwen3VLVideoProcessor
 from transformers.models.qwen3_vl.configuration_qwen3_vl import (
     Qwen3VLConfig,
     Qwen3VLVisionConfig,
 )
-from transformers.models.qwen3_vl.video_processing_qwen3_vl import (
+from mindone.transformers.models.qwen3_vl.video_processing_qwen3_vl import (
     smart_resize as video_smart_resize,
 )
 from transformers.video_utils import VideoMetadata
