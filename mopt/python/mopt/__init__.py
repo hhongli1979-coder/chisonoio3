@@ -11,11 +11,11 @@ __version__ = '0.1.0'
 # Note: _mopt extension is in _mlir_libs subdirectory
 try:
     from mopt._mlir_libs._mopt import (
-        register_dialect,
+        register_mrt_dialect,
     )
     
     __all__ = [
-        'register_dialect',
+        'register_mrt_dialect',
         'get_llvm_lib_dir',  # Will be defined by setup.py
         '_mopt_enable_vendored_packages',  # Will be defined by setup.py
     ]

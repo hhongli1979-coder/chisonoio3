@@ -20,64 +20,34 @@
 #include "mlir/InitAllDialects.h"
 
 #include "mopt/Dialect/Mrt/MrtDialect.h"
-#include "stablehlo/dialect/StablehloOps.h"
-#include "stablehlo/dialect/ChloOps.h"
-#include "stablehlo/dialect/VhloOps.h"
 
 PYBIND11_MODULE(_mopt, m) {
-  m.doc() = "mopt bindings with optional StableHLO support";
+  m.doc() = "mopt python bindings";
 
-  m.def("register_dialect", [](py::object context) {
-    // Validate input
-    if (context.is_none()) {
-      throw std::invalid_argument("Context cannot be None");
-    }
-    
-    // Convert Python MLIR context to C++ MLIR context
-    MlirContext mlirCtx;
-    try {
-      mlirCtx = mlirPythonCapsuleToContext(context.ptr());
-    } catch (const std::exception& e) {
-      throw std::runtime_error(
-        std::string("Failed to extract MLIR context from Python object: ") + e.what()
-      );
-    }
-    
-    if (mlirContextIsNull(mlirCtx)) {
-      throw std::runtime_error("Extracted MLIR context is null");
-    }
-    
-    mlir::MLIRContext *cppContext = unwrap(mlirCtx);
+  // Register MRT dialect and standard MLIR dialects
+  // This is called from _site_initialize_0.py's context_init_hook
+  m.def("register_mrt_dialect", [](MlirContext context) {
+    mlir::MLIRContext *cppContext = unwrap(context);
     if (!cppContext) {
       throw std::runtime_error("Failed to unwrap MLIR context to C++ pointer");
     }
 
-    // Create a dialect registry and register all dialects to it
+    // Create a dialect registry and register dialects
     mlir::DialectRegistry registry;
-    
+
     // Register all MLIR standard dialects (builtin, func, arith, tensor, etc.)
     mlir::registerAllDialects(registry);
-    
+
     // Register the MRT dialect
     registry.insert<mrt::MrtDialect>();
-    
-    // Register StableHLO dialects
-    registry.insert<mlir::stablehlo::StablehloDialect>();
-    registry.insert<mlir::chlo::ChloDialect>();
-    registry.insert<mlir::vhlo::VhloDialect>();
-    
+
     // Apply the registry to the context
     cppContext->appendDialectRegistry(registry);
-    
+
     // Explicitly load critical dialects to ensure they are immediately available
     cppContext->loadDialect<mlir::func::FuncDialect>();
     cppContext->loadDialect<mlir::arith::ArithDialect>();
     cppContext->loadDialect<mlir::tensor::TensorDialect>();
     cppContext->loadDialect<mrt::MrtDialect>();
-    
-    // Load StableHLO dialects
-    cppContext->loadDialect<mlir::stablehlo::StablehloDialect>();
-    cppContext->loadDialect<mlir::chlo::ChloDialect>();
-    cppContext->loadDialect<mlir::vhlo::VhloDialect>();
   });
 }
