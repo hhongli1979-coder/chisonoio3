@@ -85,6 +85,9 @@ from vllm_mindspore.model_executor.models.model_base import NativeModel, \
 from vllm_mindspore.model_executor.models.attention_mask import \
     MultiModalLowerTriangularMask
 from vllm_mindspore.model_executor.models.qwen2_5_vl import _qwen2vl_field_config
+from vllm_mindspore.model_executor.layers.token_merge import (
+    TokenMergeTracker, TokenMergeConfig, TokenMergeBlock, generate_tome_config
+)
 
 import mindspore as ms
 from mindspore import mint, ops
@@ -256,7 +259,7 @@ class Glm4vVisionAttention(nn.Cell):
             batch_valid_length: Tensor,
             position_embeddings: tuple[ms.Tensor, ms.Tensor],
             q_seq_lens: Tensor
-    ) -> Tensor:
+    ) -> tuple[Tensor, Tensor]:
         seq_length = x.shape[0]
         qkv, _ = self.qkv(x)
         q, k, v = mint.split(
@@ -279,6 +282,7 @@ class Glm4vVisionAttention(nn.Cell):
         # q/k reshape to TH
         q = q.astype(origin_dtype)
         k = k.astype(origin_dtype)
+        k_bsnd = k
         q = q.reshape(seq_length, self.num_attention_heads_per_partition * self.hidden_size_per_attention_head)
         k = k.reshape(seq_length, self.num_attention_heads_per_partition * self.hidden_size_per_attention_head)
         v = v.reshape(seq_length, self.num_attention_heads_per_partition * self.hidden_size_per_attention_head)
@@ -296,7 +300,7 @@ class Glm4vVisionAttention(nn.Cell):
             q_seq_lens,
         )
         output, _ = self.proj(context_layer)
-        return output
+        return output, k_bsnd
 
 
 class Glm4vVisionBlock(nn.Cell):
@@ -306,6 +310,8 @@ class Glm4vVisionBlock(nn.Cell):
         dim: int,
         num_heads: int,
         mlp_hidden_dim: int,
+        tome_config: TokenMergeConfig,
+        tome_tracker: TokenMergeTracker,
         norm_layer: Optional[Callable[[int], nn.Cell]] = None,
         quant_config=None,
         prefix: str = "",
@@ -329,6 +335,8 @@ class Glm4vVisionBlock(nn.Cell):
             quant_config=quant_config,
             prefix=f"{prefix}.mlp",
         )
+        self.tp_size = get_tensor_model_parallel_world_size()
+        self.tome = TokenMergeBlock.create(dim, tome_config, tome_tracker)
 
     def construct(
             self,
@@ -336,16 +344,23 @@ class Glm4vVisionBlock(nn.Cell):
             batch_valid_length: Tensor,
             position_embeddings: tuple[ms.Tensor, ms.Tensor],
             q_seq_lens: Tensor,
-    ) -> Tensor:
-        x = x + self.attn(
+    ) -> tuple[Tensor, tuple[Tensor, Tensor], Tensor]:
+        attn_x, k = self.attn(
             self.norm1(x),
             batch_valid_length,
             position_embeddings,
             q_seq_lens
         )
+        x = x + attn_x
+
+        metric = mint.squeeze(k, 0)  # bsnd -> snd
+        metric = mint.mean(k, axis=1)  # snd -> sd
+        mint.distributed.all_reduce(k, op=ops.ReduceOp.SUM)
+        metric = mint.div(metric, self.tp_size)
+        x, position_embeddings, batch_valid_length = self.tome(x, metric, position_embeddings, batch_valid_length)
 
         x = x + self.mlp(self.norm2(x))
-        return x
+        return x, position_embeddings, batch_valid_length
 
 
 class Glm4vVisionPatchEmbed(nn.Cell):
@@ -555,6 +570,10 @@ class Glm4vVisionTransformer(nn.Cell):
             hidden_size=self.hidden_size,
         )
 
+        # Init TokenMerge
+        self.tome_tracker = TokenMergeTracker.create('tome', self.hidden_size)
+        tome_config = generate_tome_config('tome', depth, decay_ratio=0.1)  # TODO: read params from config
+
         norm_layer = partial(RMSNorm, eps=norm_eps)
         head_dim = self.hidden_size // self.num_heads
         self.blocks = nn.CellList([
@@ -565,6 +584,8 @@ class Glm4vVisionTransformer(nn.Cell):
                 norm_layer=norm_layer,
                 quant_config=quant_config,
                 prefix=f"{prefix}.blocks.{layer_idx}",
+                tome_config=tome_config[layer_idx],
+                tome_tracker=self.tome_tracker,
             ) for layer_idx in range(depth)
         ])
         self.merger = Glm4vPatchMerger(
@@ -624,16 +645,21 @@ class Glm4vVisionTransformer(nn.Cell):
                             image_type_ids[:, 1])
 
         # transformers
+        self.tome_tracker.init_track_data(batch_valid_length)
         for blk in self.blocks:
-            x = blk(
+            x, position_embeddings, batch_valid_length = blk(
                 x,
                 batch_valid_length,
                 position_embeddings,
                 q_seq_lens
             )
+            q_seq_lens = batch_valid_length
 
         # adapter
         x = self.post_layernorm(x)
+
+        x, batch_valid_length = self.tome_tracker.unmerge_tokens(x, batch_valid_length)
+        q_seq_lens = batch_valid_length
 
         hidden_size = x.shape[-1]
         x = x.view(-1, self.spatial_merge_size, self.spatial_merge_size,
