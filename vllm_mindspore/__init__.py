@@ -37,6 +37,8 @@ from vllm_mindspore.scripts import env_setup
 
 env_setup()
 
+is_dispatch_req_all_depend_core_client = True
+
 # 2. update the log configuration ahead of other modifications.
 import vllm_mindspore.logger  # noqa F401
 
@@ -81,9 +83,10 @@ vllm.engine.arg_utils.EngineArgs._is_v1_supported_oracle = (
 vllm.engine.arg_utils.EngineArgs._set_default_args_v1 = _set_default_args_v1
 
 import vllm.v1.engine.core
-from vllm_mindspore.v1.engine.core import shutdown
+from vllm_mindspore.v1.engine.core import shutdown, init_engine_core
 
 vllm.v1.engine.core.DPEngineCoreProc.shutdown = shutdown
+vllm.v1.engine.core.EngineCoreProc.__init__ = init_engine_core
 
 from vllm_mindspore.v1.core.kv_cache_utils import (get_kv_cache_config,
                                                    unify_kv_cache_configs)
@@ -565,11 +568,13 @@ vllm.entrypoints.cli.serve.CoreEngine = MsCoreEngine
 vllm.v1.engine.core_client.CoreEngine = MsCoreEngine
 vllm.v1.utils.CoreEngine = MsCoreEngine
 
-from vllm.v1.engine.core_client import DPAsyncMPClient
+if is_dispatch_req_all_depend_core_client:
+    from vllm.v1.engine.core_client import DPAsyncMPClient
 
-DPAsyncMPClient.get_core_engine_for_request = get_core_engine_for_request
-DPAsyncMPClient.add_request_async = add_request_async
-DPAsyncMPClient.process_engine_outputs = staticmethod(process_engine_outputs)
+    DPAsyncMPClient.get_core_engine_for_request = get_core_engine_for_request
+    DPAsyncMPClient.add_request_async = add_request_async
+    DPAsyncMPClient.process_engine_outputs = staticmethod(
+        process_engine_outputs)
 
 from vllm_mindspore.v1.engine.processor import (
     v1_process_validate_sampling_params, v1_process_validate_structured_output)
