@@ -559,7 +559,7 @@ class Qwen3VLProcessingInfo(Qwen2VLProcessingInfo):
     def get_hf_processor(self, **kwargs: object) -> Qwen3VLProcessor:
         return self.ctx.get_hf_processor(
             Qwen3VLProcessor,
-            kwargs.pop("use_fast", True),
+            use_fast=kwargs.pop("use_fast", True),
             **kwargs,
         )
 
