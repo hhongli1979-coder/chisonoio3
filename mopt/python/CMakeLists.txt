@@ -72,6 +72,19 @@ set(_source_components
     MoptPythonExtension
 )
 
+# 添加 StableHLO Python 扩展（如果已启用）
+if(TARGET StablehloPythonExtensions.Main)
+  list(APPEND _source_components
+    StablehloPythonSources
+    StablehloPythonExtensions
+    ChloPythonSources
+    ChloPythonExtensions
+    VhloPythonSources
+    VhloPythonExtensions
+  )
+  message(STATUS "StableHLO Python extensions will be included in mopt package")
+endif()
+
 # Aggregate CAPI library
 add_mlir_python_common_capi_library(MoptAggregateCAPI
   INSTALL_COMPONENT MoptPythonPackage
