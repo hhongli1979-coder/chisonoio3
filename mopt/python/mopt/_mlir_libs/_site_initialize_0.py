@@ -16,9 +16,12 @@ def context_init_hook(context):
     Args:
         context: MlirContext object to initialize
     """
-    from ._mopt import register_mrt_dialect
+    from ._mopt import register_mrt_dialect, register_all_dialects
+    from ._stablehlo import register_dialect as register_stablehlo_dialect
+
+    register_stablehlo_dialect(context)
     
-    # Register MRT dialect (will also register standard dialects)
+    # Register MRT dialect (our custom dialect)
     register_mrt_dialect(context)
     
     # Allow unregistered dialects for flexibility during development
