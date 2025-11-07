@@ -78,7 +78,7 @@ class UnquantizedEmbeddingMethod(QuantizeMethodBase):
         return mint.index_select(layer.weight, 0, input_)
 
     def process_weights_after_loading(self, layer):
-        if is_310p():
+        if isinstance(layer, ParallelLMHead) and is_310p():
             set_weight_format_to_nz(layer.weight)
 
 
