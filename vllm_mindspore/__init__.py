@@ -37,6 +37,47 @@ from vllm_mindspore.scripts import env_setup
 
 env_setup()
 
+####### patch transformers with mindone ########
+import transformers
+
+from mindone.transformers import ProcessorMixin
+transformers.ProcessorMixin = ProcessorMixin
+
+from mindone.transformers import AutoProcessor
+transformers.AutoProcessor = AutoProcessor
+
+from mindone.transformers import AutoFeatureExtractor
+from mindone.transformers.feature_extraction_utils import (
+    FeatureExtractionMixin)
+from mindone.transformers import AutoImageProcessor
+from mindone.transformers.image_processing_utils import (
+    BaseImageProcessor)
+transformers.AutoFeatureExtractor = AutoFeatureExtractor
+transformers.feature_extraction_utils.FeatureExtractionMixin = \
+    FeatureExtractionMixin
+transformers.AutoImageProcessor = AutoImageProcessor
+transformers.image_processing_utils.BaseImageProcessor = BaseImageProcessor
+
+from mindone.transformers.models.qwen2_vl.image_processing_qwen2_vl import (
+    smart_resize)
+transformers.models.qwen2_vl.image_processing_qwen2_vl.smart_resize = \
+    smart_resize
+
+from mindone.transformers import __version__ as TRANSFORMERS_VERSION
+from mindone.transformers.feature_extraction_utils import BatchFeature
+transformers.__version__ = TRANSFORMERS_VERSION
+transformers.feature_extraction_utils.BatchFeature = BatchFeature
+
+from mindone.transformers.models.qwen3_vl import (Qwen3VLProcessor,
+                                                  Qwen3VLVideoProcessor)
+transformers.models.qwen3_vl.Qwen3VLProcessor = Qwen3VLProcessor
+transformers.models.qwen3_vl.Qwen3VLVideoProcessor = Qwen3VLVideoProcessor
+
+from mindone.transformers.models.qwen3_vl.video_processing_qwen3_vl import (
+    smart_resize)
+transformers.models.qwen3_vl.video_processing_qwen3_vl.smart_resize = \
+    smart_resize
+
 # 2. update the log configuration ahead of other modifications.
 import vllm_mindspore.logger  # noqa F401
 
@@ -577,5 +618,10 @@ from vllm.v1.engine.processor import Processor
 
 Processor._validate_sampling_params = v1_process_validate_sampling_params
 Processor._validate_structured_output = v1_process_validate_structured_output
+
+from vllm_mindspore.entrypoints.chat_utils import _placeholder_str
+vllm.entrypoints.chat_utils.BaseMultiModalItemTracker._placeholder_str = \
+    _placeholder_str
+
 
 check_ready()
