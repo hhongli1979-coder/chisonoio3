@@ -105,11 +105,12 @@ def test_parse_mrt_ir():
         mopt.register_dialect(ctx)
         
         # MRT reshape 测试
-        # 注意：如果 MRT 方言没有 reshape 操作，使用通用的 builtin 操作
+        # mrt.reshape 需要两个输入：input 和 shape（tensor<1xi64>）
         mrt_ir = """
         module {
           func.func @reshape(%arg0: tensor<2x3xf32>) -> tensor<6xf32> {
-            %0 = "mrt.reshape"(%arg0) : (tensor<2x3xf32>) -> tensor<6xf32>
+            %shape = arith.constant dense<[6]> : tensor<1xi64>
+            %0 = mrt.reshape %arg0, %shape : (tensor<2x3xf32>, tensor<1xi64>) -> tensor<6xf32>
             return %0 : tensor<6xf32>
           }
         }
@@ -119,10 +120,10 @@ def test_parse_mrt_ir():
         print("   ✅ MRT IR 解析成功")
         print(f"   ℹ️  Module:\n{module}")
     except Exception as e:
-        print(f"   ⚠️  MRT IR 解析失败: {e}")
-        print(f"   ℹ️  这可能是因为 MRT 方言还没有定义 reshape 操作")
-        # 不算失败，因为可能 MRT 方言还在开发中
-        return True
+        print(f"   ❌ MRT IR 解析失败: {e}")
+        import traceback
+        traceback.print_exc()
+        return False
     return True
 
 
