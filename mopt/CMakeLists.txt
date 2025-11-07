@@ -49,6 +49,14 @@ endif()
 
 message(STATUS "Using StableHLO source: ${STABLEHLO_SOURCE_DIR}")
 
+# 设置 CMake 策略以避免告警
+if(POLICY CMP0148)
+  cmake_policy(SET CMP0148 NEW)  # 使用新的 FindPython 模块而非 FindPythonInterp
+endif()
+if(POLICY CMP0175)
+  cmake_policy(SET CMP0175 OLD)  # 保持旧的 add_custom_command 行为，兼容 StableHLO
+endif()
+
 # StableHLO 构建选项
 set(STABLEHLO_BUILD_EMBEDDED ON CACHE BOOL "" FORCE)
 set(STABLEHLO_ENABLE_BINDINGS_PYTHON OFF CACHE BOOL "" FORCE)

@@ -57,6 +57,9 @@ declare_mlir_python_extension(MoptPythonExtension
   SOURCES MoptModule.cc
   PRIVATE_LINK_LIBS
     ${_mopt_private_libs}
+    MoptCAPI
+  EMBED_CAPI_LINK_LIBS
+    MoptCAPI
 )
 
 set(_source_components
@@ -67,12 +70,15 @@ set(_source_components
     MoptPythonExtension
 )
 
+# Aggregate CAPI library
 add_mlir_python_common_capi_library(MoptAggregateCAPI
   INSTALL_COMPONENT MoptPythonPackage
   INSTALL_DESTINATION python_packages/mopt/_mlir_libs
   OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/python_packages/mopt/_mlir_libs"
   RELATIVE_INSTALL_ROOT ".."
   DECLARED_SOURCES ${_source_components}
+  EMBED_LIBS
+    MoptCAPI
 )
 
 # Create Python package

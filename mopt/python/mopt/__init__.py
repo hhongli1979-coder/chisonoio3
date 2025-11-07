@@ -10,9 +10,8 @@ __version__ = '0.1.0'
 # Import functions from the C++ extension module
 # Note: _mopt extension is in _mlir_libs subdirectory
 try:
-    from mopt._mlir_libs._mopt import (
-        register_mrt_dialect,
-    )
+    # Import CAPI registration function
+    from mopt._mlir_libs._mopt import register_mrt_dialect
     
     __all__ = [
         'register_mrt_dialect',
