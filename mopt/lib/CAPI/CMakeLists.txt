@@ -7,7 +7,7 @@ add_mlir_public_c_api_library(MoptCAPI
   LINK_LIBS PUBLIC
   MLIRIR
   MLIRSupport
-  MrtDialect
+  MLIRMrtDialect
 )
 
 # Add include directories
