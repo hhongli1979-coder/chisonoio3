@@ -14,6 +14,9 @@ declare_mlir_python_sources(MoptPythonSources.TopLevel
   ADD_TO_PARENT MoptPythonSources
   SOURCES
     __init__.py
+    # Include _mlir_libs package files (critical for auto-initialization)
+    _mlir_libs/__init__.py
+    _mlir_libs/_site_initialize_0.py
 )
 
 # Define dialect Python bindings
