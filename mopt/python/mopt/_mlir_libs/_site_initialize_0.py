@@ -16,7 +16,7 @@ def context_init_hook(context):
     Args:
         context: MlirContext object to initialize
     """
-    from ._mopt import register_mrt_dialect, register_all_dialects
+    from ._mopt import register_mrt_dialect
     from ._stablehlo import register_dialect as register_stablehlo_dialect
 
     register_stablehlo_dialect(context)
