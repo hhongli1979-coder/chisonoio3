@@ -14,23 +14,23 @@
  * limitations under the License.
  */
 
-#include "mlir/CAPI/IR.h"
-#include "mlir/IR/MLIRContext.h"
+#include "mopt-c/Dialects.h"
+#include "mlir-c/IR.h"
 #include "mlir/Bindings/Python/PybindAdaptors.h"
 
-#include "mopt/Dialect/Mrt/MrtDialect.h"
-
 PYBIND11_MODULE(_mopt, m) {
-  m.doc() = "mopt bindings";
+  m.doc() = "mopt python bindings";
 
-  m.def("register_dialect", [](py::object context) {
-    // Convert Python MLIR context to C++ MLIR context
-    mlir::MLIRContext *cppContext = unwrap(mlirPythonCapsuleToContext(context.ptr()));
-    if (!cppContext) {
-      throw std::runtime_error("Failed to unwrap MLIR context");
-    }
-
-    // Register the dialect directly with the C++ context
-    cppContext->getOrLoadDialect<mrt::MrtDialect>();
-  });
+  // Register MRT dialect using standard MLIR CAPI
+  // This is called from _site_initialize_0.py's context_init_hook
+  m.def(
+      "register_mrt_dialect",
+      [](MlirContext context, bool load) {
+        MlirDialectHandle handle = mlirGetDialectHandle__mrt__();
+        mlirDialectHandleRegisterDialect(handle, context);
+        if (load) {
+          mlirDialectHandleLoadDialect(handle, context);
+        }
+      },
+      py::arg("context"), py::arg("load") = true);
 }

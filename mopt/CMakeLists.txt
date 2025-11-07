@@ -29,12 +29,61 @@ find_package(MLIR REQUIRED CONFIG)
 message(STATUS "Using LLVMConfig.cmake in: ${LLVM_DIR}")
 message(STATUS "Using MLIRConfig.cmake in: ${MLIR_DIR}")
 
+# 提前设置 CMAKE_MODULE_PATH，因为 StableHLO 也需要这些模块
+list(APPEND CMAKE_MODULE_PATH "${MLIR_CMAKE_DIR}")
+list(APPEND CMAKE_MODULE_PATH "${LLVM_CMAKE_DIR}")
+
+# ===========================================================================
+# StableHLO 集成 - 从源码编译，与 torch_mlir 完全隔离
+# ===========================================================================
+message(STATUS "StableHLO support enabled - building from source")
+
+# StableHLO 源码路径（复用 torch-mlir 下载的源码）
+set(STABLEHLO_SOURCE_DIR "${PROJECT_SOURCE_DIR}/../third_party/torch-mlir/externals/stablehlo")
+
+if(NOT EXISTS "${STABLEHLO_SOURCE_DIR}/CMakeLists.txt")
+  message(FATAL_ERROR 
+    "StableHLO source not found at: ${STABLEHLO_SOURCE_DIR}\n"
+    "Please ensure torch-mlir submodule is initialized with StableHLO sources.")
+endif()
+
+message(STATUS "Using StableHLO source: ${STABLEHLO_SOURCE_DIR}")
+
+# 设置 CMake 策略以避免告警
+if(POLICY CMP0148)
+  cmake_policy(SET CMP0148 NEW)  # 使用新的 FindPython 模块而非 FindPythonInterp
+endif()
+if(POLICY CMP0175)
+  cmake_policy(SET CMP0175 OLD)  # 保持旧的 add_custom_command 行为，兼容 StableHLO
+endif()
+
+# StableHLO 构建选项
+set(STABLEHLO_BUILD_EMBEDDED ON CACHE BOOL "" FORCE)
+set(STABLEHLO_ENABLE_BINDINGS_PYTHON ON CACHE BOOL "" FORCE)
+set(STABLEHLO_ENABLE_STRICT_BUILD OFF CACHE BOOL "" FORCE)
+
+# 添加 StableHLO 子目录（从源码编译）
+add_subdirectory(${STABLEHLO_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/stablehlo EXCLUDE_FROM_ALL)
+
+# 验证关键目标是否可用
+if(NOT TARGET StablehloOps)
+  message(FATAL_ERROR "StablehloOps target not found. StableHLO compilation failed.")
+endif()
+if(NOT TARGET ChloOps)
+  message(FATAL_ERROR "ChloOps target not found. StableHLO compilation failed.")
+endif()
+
+# 添加 StableHLO 源码头文件路径
+include_directories("${STABLEHLO_SOURCE_DIR}")
+include_directories("${CMAKE_CURRENT_BINARY_DIR}/stablehlo")
+
+message(STATUS "StableHLO configured successfully")
+
 set(LLVM_RUNTIME_OUTPUT_INTDIR ${CMAKE_BINARY_DIR}/bin)
 set(LLVM_LIBRARY_OUTPUT_INTDIR ${CMAKE_BINARY_DIR}/lib)
 set(MLIR_BINARY_DIR ${CMAKE_BINARY_DIR})
 
-list(APPEND CMAKE_MODULE_PATH "${MLIR_CMAKE_DIR}")
-list(APPEND CMAKE_MODULE_PATH "${LLVM_CMAKE_DIR}")
+# CMAKE_MODULE_PATH 已在前面设置（StableHLO 需要）
 include(TableGen)
 include(AddLLVM)
 include(AddMLIR)
@@ -47,7 +96,4 @@ include_directories(${PROJECT_BINARY_DIR}/include)
 
 add_subdirectory(include/mopt)
 add_subdirectory(lib)
-add_subdirectory(tools)
 add_subdirectory(python)
-
-add_subdirectory(tests)

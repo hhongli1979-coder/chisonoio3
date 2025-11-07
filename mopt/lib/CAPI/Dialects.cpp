@@ -14,27 +14,12 @@
  * limitations under the License.
  */
 
-#include "mlir/CAPI/IR.h"
-#include "mlir/CAPI/Support.h"
+#include "mopt-c/Dialects.h"
 
-#include "mopt-c/Registration.h"
 #include "mopt/Dialect/Mrt/MrtDialect.h"
+#include "mlir/CAPI/Registration.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+using namespace mlir;
 
-void moptRegisterAllDialects(MlirContext context) {
-  mlir::DialectRegistry registry;
-  registry.insert<mrt::MrtDialect>();
-  unwrap(context)->appendDialectRegistry(registry);
-  unwrap(context)->loadAllAvailableDialects();
-}
+MLIR_DEFINE_CAPI_DIALECT_REGISTRATION(Mrt, mrt, mrt::MrtDialect)
 
-void moptRegisterAllPasses(void) {
-  // Register passes when they are implemented
-}
-
-#ifdef __cplusplus
-}
-#endif

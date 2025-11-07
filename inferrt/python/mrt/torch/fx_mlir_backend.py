@@ -28,11 +28,16 @@ from torch.fx.experimental.proxy_tensor import make_fx
 from torch.func import functionalize
 from torch._subclasses.fake_tensor import FakeTensorMode
 
-from torch_mlir import fx
-from torch_mlir.compiler_utils import OutputType
-
 from mrt.ir import GraphExecutor, Node, Op
 from mrt.torch.utils import from_torch, to_torch, update_tensor_data, get_collective_info_from_torch
+from mrt.torch._mlir_utils import (
+    setup_torch_mlir_path,
+    ensure_llvm_libs_loaded,
+    run_stablehlo_to_mrt_passes,
+    mlir_module_to_text,
+    parse_mlir_module_from_text,
+)
+from mrt.torch._decompositions import DEFAULT_DECOMPOSITIONS
 
 
 def _elemtype_to_torch_dtype(elem_ty) -> torch.dtype:
@@ -370,11 +375,52 @@ def apply_decompositions(
 
 
 def backend(gm: torch.fx.GraphModule, example_inputs: List[torch.Tensor]):
-    """FX backend entry point: decompose, import to StableHLO, and build executor."""
+    """FX backend entry point: FX GraphModule -> StableHLO -> MRT dialect -> GraphExecutor.
+
+    流程：
+    1. 使用 torch_mlir.fx.stateless_fx_import 将 FX GraphModule 导入为 StableHLO 模块
+    2. 将 StableHLO 模块序列化为文本
+    3. 从文本重新解析为 MLIR 模块（预留优化接口）
+    4. 运行 pass 将 StableHLO 转换为 MRT dialect
+    5. 将 MRT dialect 模块构建为 GraphExecutor
+
+    Args:
+        gm: torch.fx.GraphModule 实例
+        example_inputs: 示例输入列表，用于类型推断
+
+    Returns:
+        可调用的执行器函数
+    """
+    # 步骤 1: 设置 torch_mlir 的 Python 路径（import mopt，触发 vendoring）
+    setup_torch_mlir_path()
+    
+    # 步骤 2: 导入 torch_mlir（现在能找到了，会加载它自己的 MLIR 库）
+    from torch_mlir import fx  # type: ignore
+    from torch_mlir.compiler_utils import OutputType  # type: ignore
+    
+    # 步骤 3: 调用 ensure_llvm_libs_loaded()
+    # 它会检测到 torch_mlir 已导入，跳过加载白名单库，避免冲突
+    ensure_llvm_libs_loaded()
+
     get_collective_info_from_torch(gm)
 
-    gm = apply_decompositions(gm, example_inputs)
+    gm = apply_decompositions(gm, example_inputs, DEFAULT_DECOMPOSITIONS)
 
-    mlir_module = fx.stateless_fx_import(gm, output_type=OutputType.STABLEHLO)
+    # 使用 stateless_fx_import 导入 StableHLO 模块（保留原接口）
+    stablehlo_module = fx.stateless_fx_import(gm, output_type=OutputType.STABLEHLO)
 
+    # 转为文本，预留基于 stablehlo 的优化接口
+    # 注意：由于 torch_mlir 已经在 fx.stateless_fx_import 中导入，
+    # ensure_llvm_libs_loaded() 会检测到并跳过加载白名单中的 MLIR 库，
+    # 从而确保 parse_mlir_module_from_text 使用的是 torch_mlir 的 MLIR 库实例
+    stablehlo_text = mlir_module_to_text(stablehlo_module)
+
+    # 文本重新导入为 MLIR 模块
+    # 由于 torch_mlir 已加载，这里会复用 torch_mlir 的 MLIR 库和方言注册表
+    mlir_module = parse_mlir_module_from_text(stablehlo_text)
+
+    # StableHLO → MRT dialect
+    run_stablehlo_to_mrt_passes(mlir_module)
+
+    # MRT dialect → GraphExecutor
     return build_executor_from_mlir_module(mlir_module)
