@@ -25,6 +25,13 @@ from mindspore.common.initializer import initializer
 from vllm_mindspore.model_executor.layers.quantization.smooth_quant_modelslim \
     import A8W8DYNLinearMethod, A8W8LinearMethod, SmoothQuantModelSlimConfig
 
+from tests.st.python.utils.cases_parallel import cleanup_subprocesses
+
+
+def teardown_function():
+    """pytest calls the function after case function completed."""
+    cleanup_subprocesses()
+
 
 @pytest.fixture(params=[mstype.float16, mstype.bfloat16],
                 ids=["float16", "bfloat16"])

@@ -31,6 +31,13 @@ from vllm.entrypoints.openai.protocol import (ChatCompletionRequest,
                                               FunctionCall, ToolCall)
 from vllm.entrypoints.openai.tool_parsers import ToolParser, ToolParserManager
 
+from tests.st.python.utils.cases_parallel import cleanup_subprocesses
+
+
+def teardown_function():
+    """pytest calls the function after case function completed."""
+    cleanup_subprocesses()
+
 
 class StreamingToolReconstructor:
 

@@ -24,17 +24,15 @@ import cv2
 import numpy as np
 from PIL import Image
 from tests.st.python.utils.cases_parallel import cleanup_subprocesses
-from tests.st.python.utils.env_var_manager import EnvVarManager
 from tests.st.python.cases_parallel.similarity import compare_distance
 from transformers import AutoProcessor
 
 
 def teardown_function():
+    """pytest calls the function after case function completed."""
     cleanup_subprocesses()
 
 
-env_manager = EnvVarManager()
-env_manager.setup_mindformers_environment()
 # def env
 env_vars = {
     "ASCEND_CUSTOM_PATH": os.path.expandvars("$ASCEND_HOME_PATH/../"),
