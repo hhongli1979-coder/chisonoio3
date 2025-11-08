@@ -15,6 +15,7 @@
  */
 
 #include "ops/operator.h"
+#include <vector>
 
 namespace mrt {
 namespace ops {

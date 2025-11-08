@@ -62,6 +62,13 @@ class Operator {
   virtual ~Operator() = default;
 
   /**
+   * @brief Initialize the operator with input and output.
+   * @param input Vector of pointers to input data.
+   * @param output Pointer to the output data.
+   */
+  virtual void Init(const std::vector<ir::NodePtr> &inputs, const ir::ValuePtr &output) {}
+
+  /**
    *  @brief Infer the output shape based on input shape or value.
    *  @param input Vector of pointers to input data.
    *  @param output Pointer to the output data, the inferred output shape needs to be updated to the output. Note: The
