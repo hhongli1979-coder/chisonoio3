@@ -1,0 +1,25 @@
+{% import "common.j2" as common %}
+{{ common.license }}
+{% set upper_case_op_name = op_name|to_upper_case %}
+{% set capitalize_op_name = op_name|to_capitalize_case -%}
+
+#ifndef __OPS_OP_BASE_OP_{{ upper_case_op_name }}_H__
+#define __OPS_OP_BASE_OP_{{ upper_case_op_name }}_H__
+
+#include <vector>
+
+#include "ops/operator.h"
+
+namespace mrt {
+namespace ops {
+class Op{{ capitalize_op_name }} : public Operator {
+public:
+    Op{{ capitalize_op_name }}() = default;
+    ~Op{{ capitalize_op_name }}() override = default;
+
+    OpsErrorCode InferShape(const std::vector<const ir::Value *> &input, ir::Value *output) override;
+};
+
+}  // namespace ops
+}  // namespace mrt
+#endif  // __OPS_OP_BASE_OP_{{ upper_case_op_name }}_H__

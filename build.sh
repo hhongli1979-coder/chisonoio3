@@ -133,6 +133,11 @@ if [[ $BUILD_OPT == 1 ]]; then
     popd
 fi
 
+# Generate ops code
+if [[ $ENABLE_ASCEND == 1 && $BUILD_OPT == 1 ]]; then
+    bash "${CURRENT_PATH}/scripts/gen_code.sh"
+fi
+
 ##################################################
 # Build mrt
 ##################################################
