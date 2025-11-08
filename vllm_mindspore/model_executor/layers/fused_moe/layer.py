@@ -236,27 +236,29 @@ class FusedMoE(nn.Cell):
     """
 
     def __init__(
-            self,
-            num_experts: int,  # Global number of experts
-            top_k: int,
-            hidden_size: int,
-            intermediate_size: int,
-            params_dtype=None,
-            reduce_results: bool = False,
-            renormalize: bool = True,
-            use_grouped_topk: bool = False,
-            num_expert_group: Optional[int] = None,
-            topk_group: Optional[int] = None,
-            quant_config: Optional[QuantizationConfig] = None,
-            tp_size: Optional[int] = None,
-            ep_size: Optional[int] = None,
-            dp_size: Optional[int] = None,
-            prefix: str = "",
-            custom_routing_function: Optional[Callable] = None,
-            scoring_func: str = "softmax",
-            e_score_correction_bias: Optional[Tensor] = None,
-            apply_router_weight_on_input: bool = False,
-            activation: str = "silu"):
+        self,
+        num_experts: int,  # Global number of experts
+        top_k: int,
+        hidden_size: int,
+        intermediate_size: int,
+        params_dtype=None,
+        reduce_results: bool = False,
+        renormalize: bool = True,
+        use_grouped_topk: bool = False,
+        num_expert_group: Optional[int] = None,
+        topk_group: Optional[int] = None,
+        quant_config: Optional[QuantizationConfig] = None,
+        tp_size: Optional[int] = None,
+        ep_size: Optional[int] = None,
+        dp_size: Optional[int] = None,
+        prefix: str = "",
+        custom_routing_function: Optional[Callable] = None,
+        scoring_func: str = "softmax",
+        e_score_correction_bias: Optional[Tensor] = None,
+        apply_router_weight_on_input: bool = False,
+        activation: str = "silu",
+        num_redundant_experts: int = 0,
+    ):
         super().__init__()
 
         # TODO： to support apply_router_weight_on_input
@@ -277,7 +279,7 @@ class FusedMoE(nn.Cell):
                           get_dp_group().world_size),
                 vllm_parallel_config=vllm_config.parallel_config))
 
-        self.global_num_experts = num_experts
+        self.global_num_experts = num_experts + num_redundant_experts
 
         # Determine expert maps
         if self.use_ep:
