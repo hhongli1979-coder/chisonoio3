@@ -42,9 +42,11 @@ import transformers
 
 from mindone.transformers import ProcessorMixin
 transformers.ProcessorMixin = ProcessorMixin
+transformers.processing_utils.ProcessorMixin = ProcessorMixin
 
 from mindone.transformers import AutoProcessor
 transformers.AutoProcessor = AutoProcessor
+transformers.models.auto.processing_auto.AutoProcessor = AutoProcessor
 
 from mindone.transformers import AutoFeatureExtractor
 from mindone.transformers.feature_extraction_utils import (
