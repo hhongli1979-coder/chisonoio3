@@ -52,21 +52,20 @@ from mindone.transformers.feature_extraction_utils import (
 from mindone.transformers import AutoImageProcessor
 from mindone.transformers.image_processing_utils import (
     BaseImageProcessor)
+from mindone.transformers import __version__ as TRANSFORMERS_VERSION
+from mindone.transformers.feature_extraction_utils import BatchFeature
 transformers.AutoFeatureExtractor = AutoFeatureExtractor
 transformers.feature_extraction_utils.FeatureExtractionMixin = \
     FeatureExtractionMixin
 transformers.AutoImageProcessor = AutoImageProcessor
 transformers.image_processing_utils.BaseImageProcessor = BaseImageProcessor
+transformers.__version__ = TRANSFORMERS_VERSION
+transformers.feature_extraction_utils.BatchFeature = BatchFeature
 
 from mindone.transformers.models.qwen2_vl.image_processing_qwen2_vl import (
     smart_resize)
 transformers.models.qwen2_vl.image_processing_qwen2_vl.smart_resize = \
     smart_resize
-
-from mindone.transformers import __version__ as TRANSFORMERS_VERSION
-from mindone.transformers.feature_extraction_utils import BatchFeature
-transformers.__version__ = TRANSFORMERS_VERSION
-transformers.feature_extraction_utils.BatchFeature = BatchFeature
 
 from mindone.transformers.models.qwen3_vl import (Qwen3VLProcessor,
                                                   Qwen3VLVideoProcessor)
