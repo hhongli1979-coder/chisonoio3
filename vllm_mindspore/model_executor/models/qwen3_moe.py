@@ -58,7 +58,7 @@ from vllm_mindspore.model_executor.models.model_base import NativeModel
 from vllm_mindspore.model_executor.models.utils import (
     extract_layer_index, is_pp_missing_parameter,
     make_empty_intermediate_tensors_factory, make_layers, maybe_prefix)
-from vllm_mindspore.utils import is_310p, cast_weight_for_310p
+from vllm_mindspore.utils import is_310p
 
 logger = init_logger(__name__)
 
@@ -450,9 +450,6 @@ class Qwen3MoeModel(nn.Cell):
 
         loaded_params: set[str] = set()
         for name, loaded_weight in weights:
-            if is_310p():
-                loaded_weight = loaded_weight[:]
-                loaded_weight = cast_weight_for_310p(loaded_weight)
             for (param_name, weight_name, shard_id) in stacked_params_mapping:
                 # Skip non-stacked layers and experts (experts handled below).
                 if weight_name not in name:
