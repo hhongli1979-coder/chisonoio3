@@ -63,6 +63,8 @@ def _placeholder_str(self, modality, current_count: int) -> Optional[str]:
             return "<|media_start|>image<|media_content|><|media_pad|><|media_end|>" # noqa: E501
         if model_type in ["qwen3_omni_moe", "qwen3_vl"]:
             return "<|vision_start|><|image_pad|><|vision_end|>"
+        if model_type == "glm4v":
+            return "<|begin_of_image|><|image|><|end_of_image|>"
 
         raise TypeError(f"Unknown {modality} model type: {model_type}")
     elif modality == "audio":
@@ -92,6 +94,8 @@ def _placeholder_str(self, modality, current_count: int) -> Optional[str]:
                                             hf_config.video_token_index)
         if model_type in ["qwen3_omni_moe", "qwen3_vl"]:
             return "<|vision_start|><|video_pad|><|vision_end|>"
+        if model_type == "glm4v":
+            return "<|begin_of_video|><|video|><|end_of_video|>"
         raise TypeError(f"Unknown {modality} model type: {model_type}")
     else:
         raise TypeError(f"Unknown modality: {modality}")
