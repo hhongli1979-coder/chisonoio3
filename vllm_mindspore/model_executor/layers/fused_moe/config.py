@@ -41,6 +41,7 @@ class FusedMoEParallelConfig:
     ep_rank: int
 
     use_ep: bool  # whether to use EP or not
+    use_eplb: bool
 
     @property
     def use_all2all_kernels(self):
@@ -145,11 +146,14 @@ class FusedMoEParallelConfig:
                                           dp_rank=dp_rank,
                                           ep_size=1,
                                           ep_rank=0,
-                                          use_ep=False)
+                                          use_ep=False,
+                                          use_eplb=False)
         # DP + EP / TP + EP / DP + TP + EP
         assert use_ep
 
         vllm_config = get_current_vllm_config()
+        use_eplb = vllm_config.additional_config is not None and \
+                   vllm_config.additional_config.get("enable_omni_placement", False)
         # custom_ep_size is used for tp + ep parallel,
         # which is not supported in original vllm.
         if vllm_config.additional_config is not None and \
@@ -167,7 +171,8 @@ class FusedMoEParallelConfig:
                                           dp_rank=dp_rank,
                                           ep_size=ep_size,
                                           ep_rank=ep_rank,
-                                          use_ep=True)
+                                          use_ep=True,
+                                          use_eplb=use_eplb)
         else:
             # In EP, each device owns a set of experts fully.
             # There is no tensor parallel update tp_size, tp_rank,
@@ -180,7 +185,8 @@ class FusedMoEParallelConfig:
                                           dp_rank=dp_rank,
                                           ep_size=ep_size,
                                           ep_rank=ep_rank,
-                                          use_ep=True)
+                                          use_ep=True,
+                                          use_eplb=use_eplb)
 
 
 @dataclass

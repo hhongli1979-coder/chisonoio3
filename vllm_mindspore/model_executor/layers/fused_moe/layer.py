@@ -28,10 +28,11 @@ from mindspore import Parameter, Tensor, mint, nn, ops
 from vllm.config import get_current_vllm_config
 from vllm.distributed import (get_dp_group, get_ep_group,
                               get_tensor_model_parallel_world_size,
-                              get_tp_group)
+                              get_tp_group, get_world_group)
 from vllm.logger import init_logger
 from vllm.model_executor.layers.quantization.base_config import (
     QuantizationConfig)
+from omni.accelerators.placement.omni_placement.omni_planner import OmniPlanner
 
 from vllm_mindspore.distributed.communication_op import (get_dp_group_name,
                                                          ReduceFromModelParallelRegion)
@@ -46,6 +47,7 @@ from vllm_mindspore.model_executor.model_loader.weight_utils import (
 from vllm_mindspore.model_executor.models.native_common import get_ms_tensor
 from vllm_mindspore.model_executor.utils import (set_weight_attrs,
                                                  get_model_context)
+from vllm_mindspore.external.tensor_convert import tensor_torch2ms
 
 logger = init_logger(__name__)
 
@@ -83,10 +85,27 @@ class FusedMoEMethodBase(QuantizeMethodBase):
 class UnquantizedFusedMoEMethod(FusedMoEMethodBase, nn.Cell):
     """MoE method without quantization."""
 
-    def __init__(self, moe: FusedMoEConfig):
+    def __init__(self, moe: FusedMoEConfig, prefix: str):
         super().__init__()
-        self.fused_experts = FusedExperts(moe)
         self.moe = moe
+        self.planner = None
+        self.moe_layer_idx = None
+        self.use_eplb = self.moe.moe_parallel_config.use_eplb
+        if self.use_eplb:
+            self.global_rank = get_world_group().rank_in_group
+            self.redundancy_shared_expert_num = 0
+            self.planner = OmniPlanner(            # ToDo: add config_file="omni_placement_config_path",
+                device="npu",
+                rank=self.global_rank,
+                world_size=self.moe.ep_size,
+                num_experts=self.moe.num_experts,
+                num_redundancy_shared_expert_rank=self.redundancy_shared_expert_num)
+            self.moe_layer_idx = OmniPlanner.get_deepseek_v3_moe_layer_idx(prefix,
+                                                                       first_k_dense_replace=0)
+            self.expert_mapping = self.planner.expert_mapping_on_current_layer(self.moe_layer_idx, is_prefill=False)
+            self.expert_mapping = tensor_torch2ms(self.expert_mapping)
+
+        self.fused_experts = FusedExperts(self.moe, self.planner, self.moe_layer_idx)
 
     def create_weights(self, layer: nn.Cell, num_experts: int,
                        hidden_size: int, intermediate_size_per_partition: int,
@@ -178,6 +197,15 @@ class UnquantizedFusedMoEMethod(FusedMoEMethodBase, nn.Cell):
             scoring_func=scoring_func,
             e_score_correction_bias=e_score_correction_bias,
             indices_type=None)
+
+        if self.use_eplb:
+            x, topk_ids, topk_weights = self.planner.plan(layer_idx_moe=self.moe_layer_idx,
+                                                          tokens=x,
+                                                          token_expert_ids=topk_ids,
+                                                          token_expert_scores=topk_weights,
+                                                          top_k=top_k,
+                                                          expert_mapping=self.expert_mapping,
+                                                          is_prefill=False)
 
         return self.fused_experts(
             hidden_states=x,
@@ -355,7 +383,7 @@ class FusedMoE(nn.Cell):
         quant_method: Optional[QuantizeMethodBase] = None
 
         if quant_config is None:
-            quant_method = UnquantizedFusedMoEMethod(moe)
+            quant_method = UnquantizedFusedMoEMethod(moe, prefix)
         else:
             quant_method = quant_config.get_quant_method(self, prefix)
 
