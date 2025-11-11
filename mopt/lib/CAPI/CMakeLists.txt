@@ -1,15 +1,23 @@
-add_mlir_public_c_api_library(MLIRMrtCAPI
-  Registration.cc
+add_mlir_public_c_api_library(MoptCAPI
+  Dialects.cc
+  Passes.cc
 
   ADDITIONAL_HEADER_DIRS
-  ${PROJECT_SOURCE_DIR}/include/mopt
+  ${PROJECT_SOURCE_DIR}/include/mopt-c/
 
-  ENABLE_AGGREGATION
+  DEPENDS
+  MoptPassIncGen
 
   LINK_LIBS PUBLIC
   MLIRIR
   MLIRSupport
   MLIRMrtDialect
+  MoptPasses
 )
 
-mopt_target_includes(MLIRMrtCAPI)
+# Add include directories
+target_include_directories(MoptCAPI PUBLIC
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+  $<BUILD_INTERFACE:${PROJECT_BINARY_DIR}/include>
+)
+
