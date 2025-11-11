@@ -19,6 +19,10 @@ keywords = ["inference", "runtime", "machine learning", "deep learning", "pytorc
 requires-python = ">=3.9"
 dependencies = ["torch"]
 
+# 添加 entry_points 配置
+[project.entry-points."vllm.platform_plugins"]
+ascend = "mrt:register"
+
 [project.optional-dependencies]
 dev = ["pytest>=6.0.0", "black>=21.0.0"]
 
