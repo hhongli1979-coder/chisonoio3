@@ -7,7 +7,7 @@ vLLM-MindSpore Plugin
 </p>
 
 <p align="center">
-<a href="README_en.md"><b>English</b></a> | <a href="README.md"><b>中文</b></a>
+| <a href="README_en.md"><b>English</b></a> | <a href="README.md"><b>中文</b></a> |
 </p>
 
 ---
