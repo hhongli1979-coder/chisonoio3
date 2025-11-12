@@ -1,5 +1,22 @@
 check_debug_log_out()
 
+if(ENABLE_ASCEND)
+    if(DEFINED ENV{ASCEND_CUSTOM_PATH})
+    set(ASCEND_PATH $ENV{ASCEND_CUSTOM_PATH})
+    else()
+        set(ASCEND_PATH /usr/local/Ascend)
+    endif()
+
+    include_directories(${ASCEND_PATH}/latest/include/)
+    include_directories(${ASCEND_PATH}/latest/lib64/)
+    include_directories(${ASCEND_PATH}/latest/aarch64-linux/include/experiment)
+    link_directories(${ASCEND_PATH}/latest/lib64/)
+
+    add_compile_definitions(ENABLE_TORCH_NPU)
+    link_directories(${TORCH_NPU_LIB_PATH})
+    include_directories(${TORCH_NPU_INCLUDE})
+endif()
+
 add_subdirectory(op_def)
 
 add_library(kernel SHARED kernel_lib.cc op_register.cc custom_op_register.cc operator.cc)

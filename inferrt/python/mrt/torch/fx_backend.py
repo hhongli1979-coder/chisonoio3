@@ -172,15 +172,77 @@ def _get_op(target):
                 return getattr(Op, op_name)
 
         if isinstance(target, torch._ops.OpOverloadPacket):
-            node_module = target.__module__
-            if not node_module.startswith(
-                "torch._ops.aten"
-            ) and not node_module.startswith("torch._ops.prims"):
-                return Op.custom_call
+            return Op.custom_call
     return None
 
 
-def _flatten_args(op: Op, node: Node) -> List[Argument]:
+def _argument_to_real_value(value_type, value, arg_N):
+    """
+    Convert a torch fx value to its real value.
+
+    Args:
+        value_type (torch.dtype): The type of the value.
+        value (Any): The value of the argument.   
+
+    Returns:
+        Any: The real value of the argument.
+    """
+    if isinstance(value_type, torch.OptionalType):
+        return _argument_to_real_value(value_type.getElementType(), value, arg_N)
+    elif isinstance(value_type, torch.ListType):
+        if isinstance(value, list):
+            return value
+        else:
+            if value is None:
+                return value
+            elif not arg_N:
+                return [value]
+            return [value for _ in range(arg_N)]
+    return value
+
+
+def _create_args(schema: torch.FunctionSchema, node: Node) -> List[Argument]:
+    """
+    Create a list of Argument objects from a torch fx node.
+
+    Args:
+        schema (torch.FunctionSchema): The schema of the node.
+        node (torch.fx.Node): The FX node whose arguments should be created.
+
+    Returns:
+        List[Argument]: A list of Argument objects in the node's arguments, preserving order.
+    """
+    flat_args = list()
+    args = node.args
+    kwargs = node.kwargs
+    arg_idx = 0
+    if len(args) + len(kwargs) > len(schema.arguments):
+        return flat_args, False
+
+    for arg in args:
+        if schema.arguments[arg_idx].kwarg_only:
+            return flat_args, False
+        real_arg = _argument_to_real_value(schema.arguments[arg_idx].real_type, arg, schema.arguments[arg_idx].N)
+        flat_args.append(real_arg)
+        arg_idx += 1
+
+    consumed_kwargs = 0
+    for argument in schema.arguments[arg_idx:]:
+        if argument.name in kwargs:
+            real_arg = _argument_to_real_value(argument.real_type, kwargs[argument.name], argument.N)
+            flat_args.append(real_arg)
+            consumed_kwargs += 1
+        elif hasattr(argument, "default_value"):
+            flat_args.append(argument.default_value)
+        else:
+            return flat_args, False
+
+    if consumed_kwargs != len(kwargs):
+        return flat_args, False
+    return flat_args, True
+
+
+def _flatten_args(op: Op, node: Node) ->List[Argument]:
     """
     Flatten the arguments of a given FX node into a flat list of Argument objects.
 
@@ -191,27 +253,24 @@ def _flatten_args(op: Op, node: Node) -> List[Argument]:
     Returns:
         List[Argument]: A flat list of all Argument objects in the node's arguments, preserving order.
     """
-    flat_args = list(node.args)
-    # for custom op
-    if op == Op.custom_call:
-        op_name = node.target.__name__
-        flat_args = [op_name] + flat_args
-        return flat_args
+    flat_args = list()
     kwargs = node.kwargs
     if not kwargs:
+        flat_args = list(node.args)
         return flat_args
     if not isinstance(node.target, OpOverloadPacket):
         raise RuntimeError(
             f"Unsupported node target for keyword only args: {node.target}"
         )
     schemas = node.target._schemas
-    if len(schemas) != 1:
-        raise RuntimeError("Currently, do not support op overload")
-    schema = next(iter(schemas.values()))
-    for argument in schema.arguments:
-        if not argument.kwarg_only:
-            continue
-        flat_args.append(kwargs[argument.name])
+    found = False
+    for _, schema in schemas.items():
+        flat_args, found = _create_args(schema, node)
+        if found:
+            break
+    if not found:
+        err_msg = f"Failed to find a valid schema for {node.target} with arguments {node.args} and kwargs {node.kwargs}"
+        raise ValueError(err_msg)
     return flat_args
 
 
@@ -282,6 +341,9 @@ def backend(gm: GraphModule, example_inputs: List[torch.Tensor]):
                     raise NotImplementedError(f"Unsupported op: {node.target}")
 
                 flat_node_args = _flatten_args(op, node)
+                if op == Op.custom_call:
+                    op_name = node.target._qualified_op_name
+                    flat_node_args = [op_name] + flat_node_args
                 input_nodes = _map_args(flat_node_args, env, executor)
                 hook_func = get_arg_mapping_hook(op)
                 if hook_func is not None:

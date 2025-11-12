@@ -72,6 +72,20 @@ void Storage::FreeMemory() {
                      "reference memory passed in from external sources.";
   }
 
+  if (fromAten_) {
+    if (deleter_ && ctx_) {
+      deleter_(ctx_);
+    } else if (deleter_) {
+      deleter_(data_);
+    }
+    data_ = nullptr;
+    deleter_ = nullptr;
+    ctx_ = nullptr;
+    fromAten_ = false;
+    ownsData_ = false;
+    return;
+  }
+
   CHECK_IF_NULL(data_);
   alloc_.Free(data_);
   data_ = nullptr;
