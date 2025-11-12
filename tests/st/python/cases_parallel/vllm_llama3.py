@@ -22,13 +22,16 @@ from unittest.mock import patch
 import os
 
 from tests.st.python.utils.cases_parallel import cleanup_subprocesses
-from tests.st.python.utils.env_var_manager import EnvVarManager
+
+
+def teardown_function():
+    """pytest calls the function after case function completed."""
+    cleanup_subprocesses()
+
 
 import vllm_mindspore
 from vllm import LLM, SamplingParams
 
-env_manager = EnvVarManager()
-env_manager.setup_mindformers_environment()
 # def env
 env_vars = {
     "ASCEND_CUSTOM_PATH": os.path.expandvars("$ASCEND_HOME_PATH/../"),

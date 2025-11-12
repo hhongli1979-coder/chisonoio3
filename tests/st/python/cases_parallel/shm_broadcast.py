@@ -38,15 +38,11 @@ from vllm.utils import get_ip, get_open_port, get_distributed_init_method
 
 from tests.st.python.test_ds_online import env_vars
 from tests.st.python.utils.cases_parallel import cleanup_subprocesses
-from tests.st.python.utils.env_var_manager import EnvVarManager
 
 
 def teardown_function():
+    """pytest calls the function after case function completed."""
     cleanup_subprocesses()
-
-
-env_manager = EnvVarManager()
-env_manager.setup_mindformers_environment()
 
 
 def get_arrays(n: int, seed: int = 0) -> list[np.ndarray]:

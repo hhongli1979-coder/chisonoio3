@@ -26,10 +26,14 @@ import shlex
 import signal
 import time
 
-from tests.st.python.utils.env_var_manager import EnvVarManager
+from tests.st.python.utils.cases_parallel import cleanup_subprocesses
 
-env_manager = EnvVarManager()
-env_manager.setup_mindformers_environment()
+
+def teardown_function():
+    """pytest calls the function after case function completed."""
+    cleanup_subprocesses()
+
+
 env_vars = {
     "vLLM_MODEL_BACKEND": "MindFormers",
     "MS_ENABLE_LCCL": "off",
