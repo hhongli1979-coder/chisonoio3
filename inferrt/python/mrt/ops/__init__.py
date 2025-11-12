@@ -16,6 +16,6 @@
 # pylint: disable=redefined-builtin
 
 # Export functions from load module
-from mrt.ops.load import compile, load, load_library, CustomOpLoader
+from mrt.ops.load import compile, load, load_library, compile_aten_op, load_aten_op, CustomOpLoader
 
-__all__ = ['compile', 'load', 'load_library', 'CustomOpLoader']
+__all__ = ['compile', 'load', 'load_library', 'compile_aten_op', 'load_aten_op', 'CustomOpLoader']

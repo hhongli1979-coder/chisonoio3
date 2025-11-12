@@ -20,6 +20,10 @@
 #include "ops/cpu/cpu_custom_operator.h"
 #include "ops/custom_op_register.h"
 
+#ifdef ATEN_CUSTOM_OP
+#include "ops/utils/custom_aten_convert.h"
+#endif
+
 #ifdef ASCEND_CUSTOM_OP
 #include "ops/ascend/aclnn/aclnn_custom_operator.h"
 #endif

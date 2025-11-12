@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import List, Optional, Union, Dict, Any
 import logging
 import mrt
+from mrt.ops.aten_custom_code_gen import generate_aten_custom_code
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -81,7 +82,7 @@ class CustomOpLoader:
         cache_dir.mkdir(parents=True, exist_ok=True)
         return cache_dir
 
-    def _get_build_dir(self, name: str, build_directory: Optional[str]) -> Path:
+    def get_build_dir(self, name: str, build_directory: Optional[str]) -> Path:
         """
         Get the build directory path.
         """
@@ -203,7 +204,8 @@ class CustomOpLoader:
                 raise FileNotFoundError(f"Source file not found: {source}")
 
             dst_source = build_dir / source_path.name
-            shutil.copy2(source_path, dst_source)
+            if source_path != dst_source:
+                shutil.copy2(source_path, dst_source)
             dst_sources.append(str(dst_source))
 
         backend_env = self._get_backend_environment(backend)
@@ -234,8 +236,8 @@ class CustomOpLoader:
         python_include_path = sysconfig.get_path('include', scheme='posix_prefix')
         python_includes = [python_include_path] if python_include_path else []
         all_cflags = [f'-isystem {include}' for include in python_includes]
-        all_cflags += extra_cflags + ['-std=c++17', '-fstack-protector-all', '-fPIC', '-pie',
-                                     '-shared', '-DENABLE_FAST_HASH_TABLE=1']
+        all_cflags += ['-std=c++17', '-fstack-protector-all', '-fPIC', '-pie']
+        all_cflags += ['-shared', '-DENABLE_FAST_HASH_TABLE=1'] + extra_cflags
         try:
             # pylint: disable=import-outside-toplevel
             import torch
@@ -349,7 +351,7 @@ class CustomOpLoader:
         self._check_validate_sources(sources)
         self._check_ninja_available()
 
-        build_dir = self._get_build_dir(name, build_directory)
+        build_dir = self.get_build_dir(name, build_directory)
         compile_hash = self._calculate_compile_hash(
             name, sources, extra_cflags, extra_ldflags,
             extra_include_paths, build_directory, backend
@@ -599,3 +601,99 @@ def load_library(lib_path: str) -> bool:
         bool: True if successful, False otherwise
     """
     return _loader.load_library(lib_path)
+
+def compile_aten_op(code_file, op_name, func_name,
+                    extra_cflags: Optional[List[str]] = None,
+                    extra_ldflags: Optional[List[str]] = None,
+                    extra_include_paths: Optional[List[str]] = None,
+                    backend: str = "Ascend",
+                    debug_mode: bool = False,
+                    build_directory: Optional[str] = None):
+    """
+    Compile a torch npu custom operator from a C++ source file.
+
+    Args:
+        code_file: Path to the C++ source file containing the operator implementation
+        op_name: Name of the custom operator (used for library naming)
+        func_name: Name of the function implementing the operator
+        extra_cflags: Additional compiler flags (e.g., ["-O2", "-std=c++17"])
+        extra_ldflags: Additional linker flags (e.g., ["-lmy_lib"])
+        extra_include_paths: Additional include paths (e.g., ["/path/to/headers"])
+        backend: Target backend for compilation ("Ascend" or "CPU")
+        debug_mode: Whether to compile with debug symbols (enables -g flag)
+        build_directory: Custom directory for build artifacts. If None, uses cache_dir as build directory (optional)
+
+    Returns:
+        Optional[str]: Path to the compiled dynamic library if successful, None otherwise
+    """
+    try:
+        # pylint: disable=import-outside-toplevel
+        import torch
+    except ImportError as e:
+        logging.error("torch not found, please install it first")
+        raise ImportError("torch not found, please install it first") from e
+    torch_path = os.path.realpath(os.path.dirname(torch.__file__))
+    torch_lib_path = os.path.join(torch_path, "lib")
+    build_dir = _loader.get_build_dir(op_name, build_directory)
+    new_code_file = generate_aten_custom_code(code_file, op_name, func_name, build_dir, backend)
+    extra_cflags = extra_cflags or []
+    extra_include_paths = extra_include_paths or []
+    extra_ldflags = extra_ldflags or []
+
+    extra_cflags.append("-DATEN_CUSTOM_OP")
+    extra_include_paths.append(os.path.join(torch_path, "include"))
+    extra_include_paths.append(os.path.join(torch_path, "include", "torch", "csrc", "api", "include"))
+    extra_ldflags.append(f"-L{torch_lib_path}")
+    extra_ldflags.append("-ltorch")
+    extra_ldflags.append("-lc10")
+
+    if backend == "Ascend":
+        try:
+            # pylint: disable=import-outside-toplevel
+            import torch_npu
+        except ImportError as e:
+            logging.error("torch_npu not found, please install it first")
+            raise ImportError("torch_npu not found, please install it first") from e
+        torch_npu_path = os.path.realpath(os.path.dirname(torch_npu.__file__))
+        torch_npu_lib_path = os.path.join(torch_npu_path, "lib")
+        extra_include_paths.append(os.path.join(torch_npu_path, "include"))
+        extra_ldflags.append(f"-L{torch_npu_lib_path}")
+        extra_ldflags.append("-ltorch_npu")
+
+    lib_path = compile(name=op_name,
+                       sources=[new_code_file],
+                       extra_cflags=extra_cflags,
+                       extra_include_paths=extra_include_paths,
+                       extra_ldflags=extra_ldflags,
+                       backend=backend,
+                       debug_mode=debug_mode,
+                       build_directory=build_directory)
+    return lib_path
+
+def load_aten_op(sources, op_name, func_name,
+                 extra_cflags: Optional[List[str]] = None,
+                 extra_ldflags: Optional[List[str]] = None,
+                 extra_include_paths: Optional[List[str]] = None,
+                 backend: str = "Ascend",
+                 debug_mode: bool = False,
+                 build_directory: Optional[str] = None):
+    """
+    Compile and load a torch npu custom operator from a C++ source file.
+
+    Args:
+        sources: Path to C++ source file(s) containing custom operators
+        op_name: Name of the custom operator (used for library naming)
+        func_name: Name of the function implementing the operator
+        extra_cflags: Additional compiler flags (e.g., ["-O2", "-std=c++17"])
+        extra_ldflags: Additional linker flags (e.g., ["-lmy_lib"])
+        extra_include_paths: Additional include paths (e.g., ["/path/to/headers"])
+        backend: Target backend for compilation ("Ascend" or "CPU")
+        debug_mode: Whether to compile with debug symbols (enables -g flag)
+        build_directory: Custom directory for build artifacts. If None, uses cache_dir as build directory (optional)
+
+    Returns:
+        bool: True if successful, False otherwise
+    """
+    lib_path = compile_aten_op(sources, op_name, func_name, extra_cflags, extra_ldflags,
+                               extra_include_paths, backend, debug_mode, build_directory)
+    return load_library(lib_path) if lib_path else False
