@@ -29,11 +29,12 @@ from mindspore.ops.auto_generate import (GroupedMatmulV4, MoeDistributeCombine,
                                          MoeDistributeDispatch,
                                          MoeGatingTopKSoftmax,
                                          MoeInitRoutingV2, MoeTokenUnpermute)
+from omni.accelerators.placement.omni_placement.omni_planner import OmniPlanner
 
 from vllm_mindspore.distributed.communication_op import get_ep_group_name
 from vllm_mindspore.model_executor.layers.fused_moe.config import MoeMode
 from vllm_mindspore.utils import is_910b
-
+from vllm_mindspore.external.tensor_convert import tensor_ms2torch
 
 def fused_topk(
     hidden_states: Tensor,
@@ -67,7 +68,7 @@ def grouped_topk(
 
 class FusedExperts(nn.Cell):
 
-    def __init__(self, moe_config):
+    def __init__(self, moe_config, planner: OmniPlanner=None, moe_layer_idx: int=None):
         super().__init__()
         self.group_matmul_ops = GroupedMatmulV4()
         self.moe_init_routing_op = MoeInitRoutingV2()
@@ -113,6 +114,10 @@ class FusedExperts(nn.Cell):
             # the start index of experts for current ep rank
             self.expert_start_index = 0 if self.ep_rank == 0 else int(
                 experts_num_map_cu_np[self.ep_rank - 1])
+
+        self.use_eplb = moe_config.moe_parallel_config.use_eplb
+        self.planner = planner
+        self.moe_layer_idx = moe_layer_idx
 
     def construct(self,
                   hidden_states: Tensor,
@@ -258,6 +263,10 @@ class FusedExperts(nn.Cell):
             group_ep=self.ep_group,
             tp_world_size=self.dispatch_tp_world_size,
             global_bs=self.max_bs)
+
+        if self.use_eplb:
+            group_list_torch = tensor_ms2torch(group_list)
+            self.planner.record_activation(self.moe_layer_idx, group_list_torch, support_multi_stream=False)
 
         # GroupMatmul
         expert_output = self._ffn(sorted_input_tensor, w1, w2, group_list,
