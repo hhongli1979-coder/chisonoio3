@@ -48,6 +48,8 @@ from transformers.video_utils import VideoMetadata
 from vllm.config import VllmConfig, get_current_vllm_config
 from vllm.distributed import get_pp_group
 from vllm.logger import init_logger
+from vllm_mindspore.model_executor.model_loader.weight_utils import (
+    convert_loaded_weight, default_weight_loader)
 from vllm.model_executor.models.module_mapping import MultiModelKeys
 from vllm.multimodal import MULTIMODAL_REGISTRY
 from vllm.multimodal.inputs import (MultiModalDataDict, MultiModalFieldConfig,
@@ -76,7 +78,8 @@ from vllm_mindspore.model_executor.model_loader.weight_utils import (
 from vllm_mindspore.model_executor.models.attention_mask import (
     MultiModalLowerTriangularMask)
 from vllm_mindspore.model_executor.models.interfaces import (
-    MultiModalEmbeddings, SupportsMultiModal)
+    MultiModalEmbeddings, SupportsMultiModal,
+    SupportsLoRA, supports_moe_dp_tp)
 from vllm_mindspore.model_executor.models.model_base import (AttentionWrapper,
                                                              NativeModel)
 from vllm_mindspore.model_executor.models.qwen2_5_vl import (
@@ -123,7 +126,7 @@ class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
                 head_num=self.num_attention_heads_per_partition,
                 scale_value=1 / math.sqrt(self.hidden_size_per_attention_head),
                 input_layout="TH")
-        self.apply_rope = self._custom_ops_rope if is_custom_rope_available \
+        self.apply_rope = self._custom_ops_rope if is_custom_rope_available and self.is_310p \
             else self._native_rope
         #TODO: now the _custom_ops_rope not ready yet,
         # use custom rope in the future.
@@ -501,7 +504,7 @@ class Qwen3_VisionTransformer(nn.Cell):
                 param = params_dict[name]
                 # Conv3d -> nn.Dense needs to flatten the weight
                 if "patch_embed.proj.weight" in name:
-                    loaded_weight = loaded_weight[:]
+                    loaded_weight = convert_loaded_weight(loaded_weight)
                     loaded_weight = loaded_weight.reshape(
                         loaded_weight.shape[0], -1)
                     param.set_data(ms.Tensor(loaded_weight, dtype=param.dtype))
@@ -1695,11 +1698,30 @@ class Qwen3VLForConditionalGeneration(
         dyn_deepstack_input_embeds = Tensor(shape=[None, None, None],
                                             dtype=self.model_config.dtype)
 
-        self.ready_model.set_inputs(
-            dyn_input_ids, dyn_position_ids, dyn_key_caches, dyn_value_caches,
-            dyn_slot_mapping, dynamic_attention_mask, dyn_batch_valid_length,
-            dyn_q_seq_lens, dyn_block_tables, dyn_intermediate_tensors,
-            dyn_inputs_embeds, dyn_deepstack_input_embeds)
+        if supports_moe_dp_tp(self):
+            dyn_dp_pad_index = (Tensor(shape=[None], dtype=mstype.int32)
+                                if self.moe_dp_need_pad else None)
+            dyn_dp_unpad_index = (Tensor(shape=[None], dtype=mstype.int32)
+                                  if self.moe_dp_need_pad else None)
+            dyn_dp_pad_index_with_offset = (Tensor(shape=[None],
+                                                   dtype=mstype.int32)
+                                            if self.moe_dp_need_pad else None)
+            dyn_dp_unpad_index_total_with_offset = (Tensor(
+                shape=[None], dtype=mstype.int32) if self.moe_dp_need_pad else
+                                                    None)
+            self.ready_model.set_inputs(
+                dyn_input_ids, dyn_position_ids, dyn_key_caches,
+                dyn_value_caches, dyn_slot_mapping, dynamic_attention_mask,
+                dyn_batch_valid_length, dyn_q_seq_lens, dyn_block_tables,
+                dyn_intermediate_tensors, dyn_inputs_embeds, dyn_dp_pad_index,
+                dyn_dp_unpad_index, dyn_dp_pad_index_with_offset,
+                dyn_dp_unpad_index_total_with_offset, dyn_deepstack_input_embeds)
+        else:
+            self.ready_model.set_inputs(
+                dyn_input_ids, dyn_position_ids, dyn_key_caches, dyn_value_caches,
+                dyn_slot_mapping, dynamic_attention_mask, dyn_batch_valid_length,
+                dyn_q_seq_lens, dyn_block_tables, dyn_intermediate_tensors,
+                dyn_inputs_embeds, dyn_deepstack_input_embeds)
 
         dynamic_hidden_states = Tensor(shape=[None, None],
                                        dtype=self.model_config.dtype)
