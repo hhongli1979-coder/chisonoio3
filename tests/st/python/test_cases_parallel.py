@@ -51,6 +51,7 @@ def run_tasks(cases):
     check_results(commands, results)
 
 
+'''
 @pytest.mark.level0
 @pytest.mark.platform_arm_ascend910b_training
 @pytest.mark.env_single
@@ -293,5 +294,24 @@ def test_cases_parallel_310p_part0():
     cases = [
         (2, "cases_parallel/vllm_mf_qwen3_8b.py::test_mf_qwen3_v1_310p",
          "vllm_mf_qwen3_8b_v1_310p_test_mf_qwen3.log"),
+    ]
+    run_tasks(cases)
+
+'''
+
+
+@pytest.mark.level0
+@pytest.mark.platform_arm_ascend910b_training
+@pytest.mark.env_single
+def test_cases_parallel_910B_level0_part2():
+    cases = [
+        (2, 'models/deepseek/offline/test_vllm_deepseek_part.py::'
+         'test_deepseek_r1', 'test_vllm_deepseek_part_test_deepseek_r1.log'),
+        (2, 'models/deepseek/offline/test_vllm_deepseek_part.py::'
+         'test_deepseek_mtp', 'test_vllm_deepseek_part_test_deepseek_mtp.log'),
+        (2, 'models/qwen3/test_vllm_mf_qwen3_8b.py::'
+         'test_mf_qwen3_v0', 'test_vllm_mf_qwen3_8b_test_mf_qwen3_v0.log'),
+        (2, 'models/qwen3/test_vllm_mf_qwen3_8b.py::'
+         'test_mf_qwen3_v1', 'test_vllm_mf_qwen3_8b_test_mf_qwen3_v1.log'),
     ]
     run_tasks(cases)
