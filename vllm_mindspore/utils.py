@@ -321,7 +321,7 @@ def get_ascend_soc_version():
             res = subprocess.check_output([sys.executable,
                                            str(temp_file)]).decode()
 
-            return res.splitlines()[0]
+            return res.splitlines()
 
     raise ValueError("The get_ascend_soc_version function is only "
                      "supported on MindSpore 2.6 and above.")
@@ -329,12 +329,12 @@ def get_ascend_soc_version():
 
 def is_310p():
     device = get_ascend_soc_version()
-    return device in ['310p', 'ascend310p']
+    return '310p' in device or 'ascend310p' in device
 
 
 def is_910b():
     device = get_ascend_soc_version()
-    return '910b' in device.lower()
+    return '910b' in device or 'ascend910b' in device
 
 
 def check_ready():
