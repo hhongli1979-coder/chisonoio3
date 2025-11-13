@@ -62,7 +62,6 @@ from vllm.distributed import get_pp_group, \
     get_tensor_model_parallel_world_size, get_tensor_model_parallel_rank
 from vllm.distributed import utils as dist_utils
 from vllm.logger import init_logger
-from vllm.model_executor import SamplingMetadata
 from vllm.multimodal.parse import (MultiModalDataItems)
 from vllm_mindspore.model_executor.layers.layernorm import RMSNorm
 from vllm_mindspore.model_executor.layers.linear import (ColumnParallelLinear,
@@ -846,6 +845,7 @@ class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo])
         prompt: str,
         mm_data: Mapping[str, object],
         mm_kwargs: Mapping[str, object],
+        tok_kwargs: Mapping[str, object],
     ) -> BatchFeature:
         mm_data = dict(mm_data)
         processor = self.info.get_hf_processor(**mm_kwargs)
@@ -912,6 +912,7 @@ class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo])
             prompt=prompt,
             mm_data=mm_data,
             mm_kwargs=mm_kwargs,
+            tok_kwargs=tok_kwargs,
         )
         combined_outputs = dict(
             processed_outputs,
@@ -965,9 +966,9 @@ class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo])
         merge_length = image_processor.merge_size**2
 
         def get_image_replacement_qwen3vl(item_idx: int):
-            # out_item = out_mm_kwargs["image"][item_idx]
-            # grid_thw = out_item["image_grid_thw"].data
-            grid_thw = out_mm_kwargs["image_grid_thw"][item_idx]
+            out_item = out_mm_kwargs["image"][item_idx]
+            grid_thw = out_item["image_grid_thw"].data
+            # grid_thw = out_mm_kwargs["image_grid_thw"][item_idx]
 
             assert isinstance(grid_thw, Tensor)
 
@@ -975,9 +976,9 @@ class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo])
             return [hf_processor.image_token_id] * num_tokens
 
         def get_video_replacement_qwen3vl(item_idx: int):
-            # out_item = out_mm_kwargs["video"][item_idx]
-            # grid_thw = out_item["video_grid_thw"].data
-            grid_thw = out_mm_kwargs["video_grid_thw"][item_idx]
+            out_item = out_mm_kwargs["video"][item_idx]
+            grid_thw = out_item["video_grid_thw"].data
+            # grid_thw = out_mm_kwargs["video_grid_thw"][item_idx]
 
             assert isinstance(grid_thw, Tensor)
 
@@ -1582,9 +1583,8 @@ class Qwen3VLForConditionalGeneration(
     def compute_logits(
         self,
         hidden_states: ms.Tensor,
-        sampling_metadata: SamplingMetadata,
     ) -> ms.Tensor | None:
-        return self.language_model.compute_logits(hidden_states, sampling_metadata)
+        return self.language_model.compute_logits(hidden_states)
 
     def load_weights(self, weights: Iterable[tuple[str, ms.Tensor]]) -> set[str]:
         params_dict = self.get_params_dict()

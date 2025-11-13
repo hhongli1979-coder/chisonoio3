@@ -53,7 +53,6 @@ from vllm.distributed import get_pp_group, \
     get_tensor_model_parallel_world_size, get_tensor_model_parallel_rank
 from vllm.distributed import utils as dist_utils
 from vllm.logger import init_logger
-from vllm.model_executor import SamplingMetadata
 from vllm.model_executor.layers.quantization import QuantizationConfig
 from vllm.model_executor.models.module_mapping import MultiModelKeys
 
@@ -1589,10 +1588,8 @@ class Qwen2_5_VLForConditionalGeneration(NativeModel, SupportsMultiModal):
     def compute_logits(
         self,
         hidden_states: ms.Tensor,
-        sampling_metadata: SamplingMetadata,
     ) -> Optional[ms.Tensor]:
-        logits = self.logits_processor(self.lm_head, hidden_states,
-                                       sampling_metadata)
+        logits = self.logits_processor(self.lm_head, hidden_states)
         return logits
 
     def load_weights(

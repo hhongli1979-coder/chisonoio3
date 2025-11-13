@@ -405,6 +405,8 @@ class MRotaryEmbedding(RotaryEmbedding):
         second_per_grid_ts: Optional[list[float]] = None,
         context_len: int = 0,
         seq_len: Optional[int] = None,
+        audio_feature_lengths: Optional[mindspore.Tensor] = None,
+        use_audio_in_video: bool = False,
     ) -> tuple[list[list[int]], int]:
         """Get mrope input positions and delta value."""
 
@@ -1142,16 +1144,25 @@ class MRotaryEmbedding(RotaryEmbedding):
                       seq_len + mrope_position_delta)) for _ in range(3)
         ]
 
+    # @staticmethod
+    # def get_next_input_positions_tensor(
+    #     mrope_position_delta: int,
+    #     context_len: int,
+    #     seq_len: int,
+    # ) -> mindspore.Tensor:
+    #     return mint.arange(
+    #         int(mrope_position_delta + context_len),
+    #         int(mrope_position_delta + seq_len),
+    #     ).broadcast_to((3, -1))
     @staticmethod
-    def get_next_input_positions_tensor(
-        mrope_position_delta: int,
-        context_len: int,
-        seq_len: int,
-    ) -> mindspore.Tensor:
-        return mint.arange(
+    def get_next_input_positions_tensor(out: mindspore.Tensor, out_offset: int,
+                                        mrope_position_delta: int,
+                                        context_len: int, num_new_tokens: int):
+        values = mint.arange(
             int(mrope_position_delta + context_len),
-            int(mrope_position_delta + seq_len),
+            int(mrope_position_delta + context_len + num_new_tokens),
         ).broadcast_to((3, -1))
+        out[:, out_offset:out_offset + num_new_tokens] = values
 
 
 class InferMRotaryEmbedding(InferRotaryEmbedding):
