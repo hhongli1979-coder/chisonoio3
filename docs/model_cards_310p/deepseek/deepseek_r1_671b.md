@@ -15,7 +15,7 @@ DeepSeek-R1是由深度求索(DeepSeek)公司研发的高性能AI推理模型，
 
 ## 下载模型权重
 
-从 [https://modelers.cn/models/MindSpore-Lab/R1-A8W4](https://modelers.cn/models/MindSpore-Lab/R1-A8W4) 上下载模型权重
+从 [https://modelers.cn/models/MindSpore-Lab/DeepSeek-R1-A8W4-2025H1](https://modelers.cn/models/MindSpore-Lab/DeepSeek-R1-A8W4-2025H1) 上下载模型权重
 
 之后步骤以下载到`/home/ckpt/deepseek_r1_671b` 目录为例。
 
