@@ -588,3 +588,8 @@ Processor._validate_sampling_params = v1_process_validate_sampling_params
 Processor._validate_structured_output = v1_process_validate_structured_output
 
 check_ready()
+
+from vllm_mindspore.utils import view
+from mindspore import Tensor
+
+Tensor.view = view
