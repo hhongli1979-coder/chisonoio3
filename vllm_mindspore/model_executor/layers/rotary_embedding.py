@@ -419,6 +419,8 @@ class MRotaryEmbedding(RotaryEmbedding):
                 second_per_grid_ts=second_per_grid_ts,
                 context_len=context_len,
                 seq_len=seq_len,
+                audio_feature_lengths=audio_feature_lengths,
+                use_audio_in_video=use_audio_in_video
             )
 
         return llm_positions.tolist(), mrope_position_delta
@@ -433,6 +435,8 @@ class MRotaryEmbedding(RotaryEmbedding):
         second_per_grid_ts: Optional[list[float]] = None,
         context_len: int = 0,
         seq_len: Optional[int] = None,
+        audio_feature_lengths: Optional[mindspore.Tensor] = None,
+        use_audio_in_video: bool = False,
     ) -> tuple[mindspore.Tensor, int]:
         """Get mrope input positions and delta value."""
         from vllm.transformers_utils.config import thinker_uses_mrope
@@ -445,12 +449,10 @@ class MRotaryEmbedding(RotaryEmbedding):
                 second_per_grid_ts=second_per_grid_ts,
                 context_len=context_len,
                 seq_len=seq_len,
-                # audio_feature_lengths=audio_feature_lengths,
-                # use_audio_in_video=use_audio_in_video,
-                audio_feature_lengths=None,
-                use_audio_in_video=False,
+                audio_feature_lengths=audio_feature_lengths,
+                use_audio_in_video=use_audio_in_video,
             )
-        elif "qwen3_vl" in hf_config.model_type:
+        elif hf_config.model_type in ["qwen3_vl", "qwen3_vl_moe"]:
             return cls._qwen3_vl_get_input_positions_tensor(
                 input_tokens=input_tokens,
                 hf_config=hf_config,
@@ -459,10 +461,8 @@ class MRotaryEmbedding(RotaryEmbedding):
                 second_per_grid_ts=second_per_grid_ts,
                 context_len=context_len,
                 seq_len=seq_len,
-                audio_feature_lengths=None,
-                use_audio_in_video=False,
             )
-        elif "glm4v" in hf_config.model_type:
+        elif hf_config.model_type in ["glm4v", "glm4v_moe"]:
             return cls._glm4v_get_input_positions_tensor(
                 input_tokens=input_tokens,
                 hf_config=hf_config,
@@ -491,8 +491,6 @@ class MRotaryEmbedding(RotaryEmbedding):
         context_len: int = 0,
         seq_len: int | None = None,
         second_per_grid_ts: list[float] | None = None,
-        audio_feature_lengths: Tensor | None = None,
-        use_audio_in_video: bool = False,
     ) -> tuple[Tensor, int]:
         """Get mrope input positions and delta value."""
 
