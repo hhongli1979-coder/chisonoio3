@@ -21,7 +21,7 @@ mstype_str_to_np_type = {
     "Uint64": np.uint64,
     "Float16": np.float16,
     "Float32": np.float32,
-    "Bfloat16": bfloat16,
+    "BFloat16": bfloat16,
 }
 
 
