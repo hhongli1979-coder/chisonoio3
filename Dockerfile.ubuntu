@@ -1,0 +1,107 @@
+FROM ubuntu:arm64-22.04
+
+# 设置环境变量
+ENV DEBIAN_FRONTEND=noninteractive
+ENV TZ=Asia/Shanghai
+
+# 配置主机名和 APT 源
+RUN sh -c "echo '127.0.0.1 $(hostname)' >> /etc/hosts" && \
+    echo "deb [trusted=yes] http://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/ jammy main restricted" > /etc/apt/sources.list && \
+    echo "deb [trusted=yes] http://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/ jammy multiverse" >> /etc/apt/sources.list && \
+    echo "deb [trusted=yes] http://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/ jammy universe" >> /etc/apt/sources.list && \
+    echo "deb [trusted=yes] http://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/ jammy-backports main restricted universe multiverse" >> /etc/apt/sources.list && \
+    echo "deb [trusted=yes] http://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/ jammy-security main restricted" >> /etc/apt/sources.list && \
+    echo "deb [trusted=yes] http://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/ jammy-security multiverse" >> /etc/apt/sources.list && \
+    echo "deb [trusted=yes] http://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/ jammy-security universe" >> /etc/apt/sources.list && \
+    echo "deb [trusted=yes] http://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/ jammy-updates main restricted" >> /etc/apt/sources.list && \
+    echo "deb [trusted=yes] http://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/ jammy-updates multiverse" >> /etc/apt/sources.list && \
+    echo "deb [trusted=yes] http://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/ jammy-updates universe" >> /etc/apt/sources.list
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    tree \
+    unzip \
+    openssl \
+    patchelf \
+    jq \
+    git \
+    git-lfs \
+    pkg-config \
+    lbzip2 \
+    bzip2 \
+    make \
+    sudo \
+    build-essential \
+    curl \
+    wget \
+    cmake \
+    pciutils \
+    ca-certificates \
+    netbase \
+    tzdata \
+    wget \
+    vim \
+    gnupg \
+    dpkg-dev \
+    xz-utils \
+    zlib1g-dev \
+    jq \
+    aria2 \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /root
+
+# 安装 Miniconda
+RUN aria2c -x 16 -s 16 https://mirrors.tuna.tsinghua.edu.cn/anaconda/miniconda/Miniconda3-py311_25.1.1-2-Linux-aarch64.sh && \
+    bash /root/Miniconda3-py311_25.1.1-2-Linux-aarch64.sh -b && \
+    rm /root/Miniconda3-py311_25.1.1-2-Linux-aarch64.sh
+ENV PATH="/root/miniconda3/bin:$PATH"
+ENV PYTHONPATH="/root/miniconda3/lib/python3.11/site-packages:$PYTHONPATH"
+
+# 配置 pip 国内镜像源
+RUN pip config set global.index-url 'https://pypi.tuna.tsinghua.edu.cn/simple/' && \
+    pip config set global.trusted-host 'pypi.tuna.tsinghua.edu.cn'
+
+# 安装 Python 包
+RUN pip install decorator sympy attrs==25.1.0
+
+# 设置 Python 和 pip 的默认版本
+RUN sudo update-alternatives --install /usr/bin/python python /root/miniconda3/bin/python 1 && \
+    sudo update-alternatives --install /usr/bin/python3-config python3-config /root/miniconda3/bin/python3-config 1 && \
+    sudo update-alternatives --install /usr/bin/pip pip /root/miniconda3/bin/pip 1
+
+# 初始化 Conda 环境
+RUN conda init
+
+# 使用 aria2c 下载 Ascend 工具包和内核
+RUN aria2c -x 16 -s 16 "https://ascend-repo.obs.cn-east-2.myhuaweicloud.com/CANN/CANN%208.0.0/Ascend-cann-toolkit_8.0.0_linux-aarch64.run" -o Ascend-cann-toolkit_8.0.0_linux-aarch64.run && \
+    aria2c -x 16 -s 16 "https://ascend-repo.obs.cn-east-2.myhuaweicloud.com/CANN/CANN%208.0.0/Ascend-cann-kernels-910b_8.0.0_linux-aarch64.run" -o Ascend-cann-kernels-910b_8.0.0_linux-aarch64.run && \
+    chmod a+x *.run && \
+    bash /root/Ascend-cann-toolkit_8.0.0_linux-aarch64.run --install -q && \
+    bash /root/Ascend-cann-kernels-910b_8.0.0_linux-aarch64.run --install -q && \
+    rm /root/Ascend-cann-toolkit_8.0.0_linux-aarch64.run /root/Ascend-cann-kernels-910b_8.0.0_linux-aarch64.run
+
+# 配置环境变量
+ENV ASCEND_TOOLKIT_HOME=/usr/local/Ascend/ascend-toolkit/latest
+ENV LD_LIBRARY_PATH=/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common:${ASCEND_TOOLKIT_HOME}/lib64:${ASCEND_TOOLKIT_HOME}/lib64/plugin/opskernel:${ASCEND_TOOLKIT_HOME}/lib64/plugin/nnengine:${ASCEND_TOOLKIT_HOME}/opp/built-in/op_impl/ai_core/tbe/op_tiling/lib/linux/${ARCH}:${ASCEND_TOOLKIT_HOME}/tools/aml/lib64:${ASCEND_TOOLKIT_HOME}/tools/aml/lib64/plugin:$LD_LIBRARY_PATH
+ENV PYTHONPATH=${PYTHONPATH}:${ASCEND_TOOLKIT_HOME}/python/site-packages:${ASCEND_TOOLKIT_HOME}/opp/built-in/op_impl/ai_core/tbe
+ENV PATH=/usr/local/bin:${ASCEND_TOOLKIT_HOME}/bin:${ASCEND_TOOLKIT_HOME}/compiler/ccec_compiler/bin:${ASCEND_TOOLKIT_HOME}/tools/ccec_compiler/bin:$PATH
+ENV ASCEND_AICPU_PATH=${ASCEND_TOOLKIT_HOME}
+ENV ASCEND_OPP_PATH=${ASCEND_TOOLKIT_HOME}/opp
+ENV TOOLCHAIN_HOME=${ASCEND_TOOLKIT_HOME}/toolkit
+ENV ASCEND_HOME_PATH=${ASCEND_TOOLKIT_HOME}
+ENV LCCL_DETERMINISTIC=0
+
+WORKDIR /workspace/mindspore-vllm
+COPY . /workspace/mindspore-vllm
+
+ENV VLLM_TARGET_DEVICE=empty
+RUN cd vllm-v0.6.6.post1 && \
+    pip install -e . && \
+    cd ..
+
+RUN pip install -r requirements.txt --progress-bar on && \
+    pip install -e . && \
+    pip uninstall torch torch-npu torchvision -y
+
+# 默认启动 bash
+CMD ["/bin/bash"]
