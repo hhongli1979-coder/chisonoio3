@@ -432,6 +432,10 @@ from vllm_mindspore.forward_context import set_forward_context
 vllm.v1.worker.gpu_model_runner.GPUModelRunner.set_forward_context = (
     set_forward_context)
 
+from vllm_mindspore.v1.worker.gpu_model_runner import capture_model
+
+vllm.v1.worker.gpu_model_runner.GPUModelRunner.capture_model = capture_model
+
 import vllm.v1.worker.block_table
 from vllm_mindspore.v1.worker.block_table import BlockTable
 

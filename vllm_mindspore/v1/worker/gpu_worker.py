@@ -31,6 +31,11 @@ def compile_or_warm_up_model(self) -> None:
     default_max_num_reqs = 1  # For MindSpore, we only do one more decode here.
     # Only pp_last_rank requires _dummy_sampler_run,
     # and only pp_last_rank can _dummy_sampler_run.
+
+    # capture decode aclgraph
+    if not self.model_config.enforce_eager:
+        self.model_runner.capture_model()
+
     if get_pp_group().is_last_rank:
         self.model_runner._dummy_sampler_run(
             self.model_runner._dummy_run(num_tokens=default_max_num_reqs))
