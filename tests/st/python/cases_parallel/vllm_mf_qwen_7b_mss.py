@@ -14,16 +14,19 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """test mf qwen mss."""
+import pytest
+from unittest.mock import patch
 
 import os
-from tests.st.python import utils
+from tests.st.python.utils.cases_parallel import cleanup_subprocesses
+from tests.st.python.utils.env_var_manager import EnvVarManager
 
 
 def teardown_function():
-    utils.cleanup_subprocesses()
+    cleanup_subprocesses()
 
 
-env_manager = utils.EnvVarManager()
+env_manager = EnvVarManager()
 # def env
 env_vars = {
     "ASCEND_CUSTOM_PATH": os.path.expandvars("$ASCEND_HOME_PATH/../"),
@@ -38,16 +41,21 @@ env_vars = {
     "VLLM_USE_V1": "0"
 }
 # set env
-env_manager.setup_ai_environment(env_vars)
-import vllm_mindspore
-from vllm import LLM, SamplingParams
+env_manager.setup_ai_environment(dict())
+# import vllm_mindspore
+# from vllm import LLM, SamplingParams
 
 
+@patch.dict(os.environ, env_vars)
+@pytest.mark.twocards
+@pytest.mark.level0
+@pytest.mark.platform_arm_ascend910b_training
 def test_mf_qwen_7b_mss():
     """
     test case qwen_7b_mss
     """
-
+    import vllm_mindspore
+    from vllm import LLM, SamplingParams
     # Sample prompts.
     prompts = [
         "I love Beijing, because",

@@ -15,21 +15,25 @@
 # limitations under the License.
 # ============================================================================
 """test mf qwen2.5 vl 7B."""
+import pytest
+from unittest.mock import patch
+
 import os
 
 import cv2
 import numpy as np
 from PIL import Image
-from tests.st.python import utils
+from tests.st.python.utils.cases_parallel import cleanup_subprocesses
+from tests.st.python.utils.env_var_manager import EnvVarManager
 from tests.st.python.cases_parallel.similarity import compare_distance
 from transformers import AutoProcessor
 
 
 def teardown_function():
-    utils.cleanup_subprocesses()
+    cleanup_subprocesses()
 
 
-env_manager = utils.EnvVarManager()
+env_manager = EnvVarManager()
 # def env
 env_vars = {
     "ASCEND_CUSTOM_PATH": os.path.expandvars("$ASCEND_HOME_PATH/../"),
@@ -42,9 +46,9 @@ env_vars = {
     "ATB_LLM_LCOC_ENABLE": "0",
 }
 # set env
-env_manager.setup_ai_environment(env_vars)
-import vllm_mindspore
-from vllm import LLM, SamplingParams
+env_manager.setup_ai_environment(dict())
+# import vllm_mindspore
+# from vllm import LLM, SamplingParams
 
 PROMPT_TEMPLATE = (
     "<|im_start|>system\nYou are a helpful assistant.<|im_end|>"
@@ -62,6 +66,7 @@ def pil_image() -> Image.Image:
 
 
 def generate_llm_engine(enforce_eager=False, tensor_parallel_size=1):
+    from vllm import LLM
     # Create an LLM.
     llm = LLM(model=model_path,
               gpu_memory_utilization=0.9,
@@ -75,6 +80,7 @@ def generate_llm_engine(enforce_eager=False, tensor_parallel_size=1):
 
 
 def forward_and_check(llm):
+    from vllm import SamplingParams
     inputs = [{
         "prompt": PROMPT_TEMPLATE,
         "multi_modal_data": {
@@ -157,12 +163,15 @@ def prepare_text(processor: AutoProcessor, prompt: str):
                                          add_generation_prompt=True)
     return text
 
-
+@patch.dict(os.environ, env_vars)
+@pytest.mark.twocards
+@pytest.mark.level0
+@pytest.mark.platform_arm_ascend910b_training
 def test_qwen2_5_vl_7b_v1():
     """
     test case qwen2.5 vl 7B
     """
-
+    import vllm_mindspore
     llm = generate_llm_engine(enforce_eager=False, tensor_parallel_size=2)
     forward_and_check(llm)
 
@@ -170,11 +179,15 @@ def test_qwen2_5_vl_7b_v1():
     env_manager.unset_all()
 
 
+@patch.dict(os.environ, env_vars)
+@pytest.mark.onecard
+@pytest.mark.level0
+@pytest.mark.platform_arm_ascend910b_training
 def test_qwen2_5_vl_7b_v1_enforce_eager():
     """
     test case qwen2.5 vl 7B with eager mode
     """
-
+    import vllm_mindspore
     llm = generate_llm_engine(enforce_eager=True, tensor_parallel_size=1)
     forward_and_check(llm)
 
@@ -182,7 +195,15 @@ def test_qwen2_5_vl_7b_v1_enforce_eager():
     env_manager.unset_all()
 
 
+@patch.dict(os.environ, env_vars)
+@pytest.mark.onecard
+@pytest.mark.level0
+@pytest.mark.platform_arm_ascend910b_training
 def test_qwen2_5_vl_7b_v1_video_infer():
+
+    import vllm_mindspore
+    from vllm import LLM, SamplingParams
+
     frames = video_to_ndarrays(video_path, num_frames=10)
     print("frames shape", frames.shape)
 
@@ -236,3 +257,5 @@ def test_qwen2_5_vl_7b_v1_video_infer():
         generated_text = output.outputs[0].text
         print(f"Prompt: {prompt!r}, Generated text: {generated_text!r}")
         compare_distance(generated_text, expect, bench_sim=0.95)
+
+    env_manager.unset_all()

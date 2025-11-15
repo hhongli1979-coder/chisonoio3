@@ -17,16 +17,18 @@
 
 # type: ignore
 # isort: skip_file
+from unittest.mock import patch
 
 import os
-from tests.st.python import utils
+from tests.st.python.utils.env_var_manager import EnvVarManager
+from tests.st.python.utils.cases_parallel import cleanup_subprocesses
 
 
 def teardown_function():
-    utils.cleanup_subprocesses()
+    cleanup_subprocesses()
 
 
-env_manager = utils.EnvVarManager()
+env_manager = EnvVarManager()
 # def env
 env_vars = {
     "MINDFORMERS_MODEL_CONFIG":
@@ -43,16 +45,18 @@ env_vars = {
     "VLLM_USE_V1": "0"
 }
 # set env
-env_manager.setup_ai_environment(env_vars)
-import vllm_mindspore
-from vllm import LLM, SamplingParams
+env_manager.setup_ai_environment(dict())
+# import vllm_mindspore
+# from vllm import LLM, SamplingParams
 
 
+@patch.dict(os.environ, env_vars)
 def test_deepseek_r1_mss():
     """
     test case deepseek r1 w8a8 mss
     """
-
+    import vllm_mindspore
+    from vllm import LLM, SamplingParams
     # Sample prompts.
     prompts = [
         "介绍下北京故宫",

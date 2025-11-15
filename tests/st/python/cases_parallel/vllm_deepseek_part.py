@@ -14,16 +14,19 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """test mf deepseek r1."""
+import pytest
+from unittest.mock import patch
 
 import os
-from tests.st.python import utils
+from tests.st.python.utils.cases_parallel import cleanup_subprocesses
+from tests.st.python.utils.env_var_manager import EnvVarManager
 
 
 def teardown_function():
-    utils.cleanup_subprocesses()
+    cleanup_subprocesses()
 
 
-env_manager = utils.EnvVarManager()
+env_manager = EnvVarManager()
 # def env
 env_vars = {
     "ASCEND_CUSTOM_PATH": os.path.expandvars("$ASCEND_HOME_PATH/../"),
@@ -38,16 +41,18 @@ env_vars = {
     "VLLM_USE_V1": "0"
 }
 # set env
-env_manager.setup_ai_environment(env_vars)
-import vllm_mindspore  # noqa: F401, E402
-from vllm import LLM, SamplingParams  # noqa: E402
+env_manager.setup_ai_environment(dict())
+# import vllm_mindspore  # noqa: F401, E402
+# from vllm import LLM, SamplingParams  # noqa: E402
 
-
+@patch.dict(os.environ, env_vars)
+@pytest.mark.twocards
 def test_deepseek_r1():
     """
     test case deepseek r1 w8a8
     """
-
+    import vllm_mindspore  # noqa: F401, E402
+    from vllm import LLM, SamplingParams  # noqa: E402
     # Sample prompts.
     prompts = [
         "You are a helpful assistant.<｜User｜>将文本分类为中性、负面或正面。"
@@ -81,11 +86,16 @@ def test_deepseek_r1():
     env_manager.unset_all()
 
 
+@patch.dict(os.environ, env_vars)
+@pytest.mark.twocards
+@pytest.mark.level0
+@pytest.mark.platform_arm_ascend910b_training
 def test_deepseek_mtp():
     """
     test case deepseek mtp with main model of r1-w8a8
     """
-
+    import vllm_mindspore  # noqa: F401, E402
+    from vllm import LLM, SamplingParams  # noqa: E402
     # Sample prompts.
     prompts = [
         "You are a helpful assistant.<｜User｜>将文本分类为中性、负面或正面。"

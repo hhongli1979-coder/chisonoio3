@@ -19,9 +19,11 @@ for offline inference.
 
 """
 import pytest
+from unittest.mock import patch
 import os
 
-from tests.st.python.utils import EnvVarManager, cleanup_subprocesses
+from tests.st.python.utils.env_var_manager import EnvVarManager
+from tests.st.python.utils.cases_parallel import cleanup_subprocesses
 
 import vllm_mindspore  # noqa: F401
 from typing import Optional
@@ -49,7 +51,7 @@ env_vars = {
     "VLLM_USE_V1": "1",
 }
 # set env
-env_manager.setup_ai_environment(env_vars)
+env_manager.setup_ai_environment(dict())
 
 
 def create_test_prompts(
@@ -108,8 +110,12 @@ def initialize_engine() -> LLMEngine:
         max_num_batched_tokens=400)
     return LLMEngine.from_engine_args(engine_args)
 
-
+@patch.dict(os.environ, env_vars)
+@pytest.mark.twocards
+@pytest.mark.level0
+@pytest.mark.platform_arm_ascend910b_training
 def test_multilora_inference():
+    # import vllm_mindspore  # noqa: F401
     """test function that sets up and runs the prompt processing."""
     engine = initialize_engine()
     lora_path = "/home/workspace/mindspore_dataset/weight/Qwen2.5-7B-Lora-Law"
