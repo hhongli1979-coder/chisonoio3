@@ -95,9 +95,9 @@ get_package_url() {
     
     if [[ "$package" == "mindspore" ]]; then
         local python_v="cp$(python3 --version 2>&1 | grep -oP 'Python \K\d+\.\d+' | tr -d .)"
-        local wheel_url=$(curl -k -s "$base_url" | sed -n 's/.*href="\([^"]*\.whl\)".*/\1/p' | grep -v sha256 | grep "${python_v}-${python_v}" | head -n 1)
+        local wheel_url=$(wget --no-check-certificate --quiet --timeout=30 --tries=3 -O - "$base_url" | sed -n 's/.*href="\([^"]*\.whl\)".*/\1/p' | grep -v sha256 | grep "${python_v}-${python_v}" | head -n 1)
     else
-        local wheel_url=$(curl -k -s "$base_url" | sed -n 's/.*href="\([^"]*\.whl\)".*/\1/p' | grep -v sha256 | head -n 1)
+        local wheel_url=$(wget --no-check-certificate --quiet --timeout=30 --tries=3 -O - "$base_url" | sed -n 's/.*href="\([^"]*\.whl\)".*/\1/p' | grep -v sha256 | head -n 1)
     fi
     
     echo "${base_url}${wheel_url}"
