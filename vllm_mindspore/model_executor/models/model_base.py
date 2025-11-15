@@ -33,10 +33,10 @@ from vllm.sequence import IntermediateTensors
 from vllm_mindspore.model_executor.models.attention_mask import (
     LowerTriangularMask)
 from vllm_mindspore.model_executor.models.utils import is_use_ringmla
-from vllm_mindspore.model_executor.utils import set_model_context
-from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE, create_kv_cache
-from vllm_mindspore.v1.attention.backends.ms_attn import MsAttentionMetadata
+from vllm_mindspore.model_executor.utils import set_model_context, get_model_context
+from vllm_mindspore.utils import FORMAT_TYPE, STR_DTYPE_TO_MS_DTYPE, is_310p, create_kv_cache
 
+from vllm_mindspore.v1.attention.backends.ms_attn import MsAttentionMetadata
 
 class AttentionWrapper:
 
@@ -47,12 +47,33 @@ class AttentionWrapper:
             vllm_config.parallel_config)
         head_size = vllm_config.model_config.get_head_size()
         num_block = 0
-        self.kv_shape = [num_block, block_size, num_kv_heads, head_size]
-        self.kv_cache = [
-            (create_kv_cache(self.kv_shape, vllm_config.model_config.dtype),
-             create_kv_cache(self.kv_shape, vllm_config.model_config.dtype))
-            for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
-        ]
+
+        if is_310p():
+            self.kv_shape = [num_block, block_size, num_kv_heads * head_size]
+            self.kv_cache = [
+                (
+                    ops.auto_generate.format_cast(
+                        ms.mint.zeros(
+                            self.kv_shape, dtype=vllm_config.model_config.dtype
+                        ),
+                        FORMAT_TYPE['nz'],
+                    ),
+                    ops.auto_generate.format_cast(
+                        ms.mint.zeros(
+                            self.kv_shape, dtype=vllm_config.model_config.dtype
+                        ),
+                        FORMAT_TYPE['nz'],
+                    ),
+                )
+                for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
+            ]
+        else:
+            self.kv_shape = [num_block, block_size, num_kv_heads, head_size]
+            self.kv_cache = [
+                (create_kv_cache(self.kv_shape, vllm_config.model_config.dtype),
+                create_kv_cache(self.kv_shape, vllm_config.model_config.dtype))
+                for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
+            ]
 
         self.attn_type = AttentionType.DECODER
 
@@ -74,7 +95,22 @@ class MLAAttentionWrapper(AttentionWrapper):
         if kv_cache_dtype is None:
             kv_cache_dtype = vllm_config.model_config.dtype
         self.dtype = kv_cache_dtype
-        if not self.use_ringmla:
+        self.use_mla_op = bool(
+            vllm_config.additional_config
+            and vllm_config.additional_config.get('use_mla_op') == 1)
+        if is_310p():
+            self.kv_cache = [
+                (
+                    ops.auto_generate.format_cast(
+                        ms.mint.zeros(
+                            self.kv_shape, dtype=vllm_config.model_config.dtype
+                        ),
+                        FORMAT_TYPE['nz'],
+                    ),
+                )
+                for _ in range(vllm_config.parallel_config.pipeline_parallel_size)
+            ]
+        elif not self.use_mla_op or not self.use_ringmla:
             self.kv_cache = [
                 (
                     create_kv_cache(
@@ -124,6 +160,7 @@ class MsModelBase:
         config = vllm_config.model_config.hf_config
         lora_config = vllm_config.lora_config
 
+        self.vllm_config = vllm_config
         self.config = config
         self.model_config = vllm_config.model_config
         self.lora_config = lora_config
@@ -360,8 +397,8 @@ class MsModelBase:
         model_inputs = {}
         model_inputs["input_ids"] = input_ids
         model_inputs["batch_valid_length"] = ms.from_numpy(seq_lens_np)
-        model_inputs["block_tables"] = attn_metadata.block_tables
-        model_inputs["slot_mapping"] = attn_metadata.slot_mapping
+        model_inputs["block_tables"] = attn_metadata.block_tables + 0
+        model_inputs["slot_mapping"] = attn_metadata.slot_mapping + 0
         model_inputs["position_ids"] = position_ids
         model_inputs["q_seq_lens"] = q_seq_lens
         model_inputs["attention_mask"] = attention_mask
@@ -376,12 +413,14 @@ class NativeModel(MsModelBase):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
         super().__init__(vllm_config=vllm_config, prefix=prefix)
         self.quant_config = vllm_config.quant_config
-        if vllm_config.lora_config is not None:
+        #if vllm_config.lora_config is not None:
             # native model lora only support pynative mode now
-            vllm_config.model_config.enforce_eager = True
+        #    vllm_config.model_config.enforce_eager = True
         self.is_eager_mode = vllm_config.model_config.enforce_eager
         self.prefill_graph = None
+        self.lora_prefill_graph = None
         self.decode_graph = None
+        self.lora_decode_graph = None
 
     @property
     def ready_model(self) -> nn.Cell:
@@ -445,7 +484,9 @@ class NativeModel(MsModelBase):
         block_size = self.cache_config.block_size
         num_kv_heads = self.model_config.get_num_kv_heads(self.parallel_config)
         head_size = self.model_config.get_head_size()
-        kv_cache_shape = (None, block_size, num_kv_heads, head_size)
+        kv_cache_shape = (None, block_size, num_kv_heads * head_size) \
+            if is_310p() else (None, block_size, num_kv_heads,
+                                       head_size)
 
         kv_cache_dtype = (self.model_config.dtype
                           if self.cache_config.cache_dtype == "auto" else
@@ -522,23 +563,79 @@ class NativeModel(MsModelBase):
 
         # graph mode
         if is_prefill:
-            self.model.phase = "prefill"
-            if self.prefill_graph is None:
+            # self.model.phase = "prefill"
+            # if self.prefill_graph is None:
+            #     set_model_context("is_prefill", True)
+            #     self.model._set_jit_graph_name("prefill")
+            #     self.set_model_inputs(input_ids, positions,
+            #                           intermediate_tensors, inputs_embeds)
+            #     self.prefill_graph = ms.jit(function=self.model,
+            #                                 jit_level="O0")
+            # model_output = self.prefill_graph(**model_inputs)
+            if self.prefill_graph is None or self.lora_prefill_graph is None:
                 set_model_context("is_prefill", True)
+                if get_model_context("no_lora"):
+                    self.model.phase = "prefill"
+                    self.model._set_jit_graph_name("prefill")
+                    self.set_model_inputs(input_ids, positions,
+                                      intermediate_tensors, inputs_embeds)
+                    self.prefill_graph = ms.jit(function=self.model,
+                                                jit_level="O0")
+                else:
+                    self.model.phase = "prefill_lora"
+                    self.model._set_jit_graph_name("prefill_lora")
+                    self.set_model_inputs(input_ids, positions,
+                                      intermediate_tensors, inputs_embeds)
+                    self.lora_prefill_graph = ms.jit(function=self.model,
+                                                jit_level="O0")
+            if get_model_context("no_lora"):
+                self.model.phase = "prefill"
                 self.model._set_jit_graph_name("prefill")
                 self.set_model_inputs(input_ids, positions,
-                                      intermediate_tensors, inputs_embeds)
-                self.prefill_graph = ms.jit(function=self.model,
-                                            jit_level="O0")
-            model_output = self.prefill_graph(**model_inputs)
+                                    intermediate_tensors, inputs_embeds)
+                model_output = self.prefill_graph(**model_inputs)
+            else:
+                self.model.phase = "prefill_lora"
+                self.model._set_jit_graph_name("prefill_lora")
+                self.set_model_inputs(input_ids, positions,
+                                    intermediate_tensors, inputs_embeds)
+                model_output = self.lora_prefill_graph(**model_inputs)
         else:
-            self.model.phase = "increment"
-            if self.decode_graph is None:
+            # self.model.phase = "increment"
+            # if self.decode_graph is None:
+            #     set_model_context("is_prefill", False)
+            #     self.model._set_jit_graph_name("decode")
+            #     self.set_model_inputs(input_ids, positions,
+            #                           intermediate_tensors, inputs_embeds)
+            #     self.decode_graph = ms.jit(function=self.model, jit_level="O0")
+            # model_output = self.decode_graph(**model_inputs)
+            if self.decode_graph is None or self.lora_decode_graph is None:
                 set_model_context("is_prefill", False)
+                if get_model_context("no_lora"):
+                    self.model.phase = "increment"
+                    self.model._set_jit_graph_name("decode")
+                    self.set_model_inputs(input_ids, positions,
+                                          intermediate_tensors, inputs_embeds)
+                    self.decode_graph = ms.jit(function=self.model, jit_level="O0")
+                else:
+                    self.model.phase = "increment_lora"
+                    self.model._set_jit_graph_name("decode_lora")
+                    self.set_model_inputs(input_ids, positions,
+                                      intermediate_tensors, inputs_embeds)
+                    self.lora_decode_graph = ms.jit(function=self.model,
+                                                jit_level="O0")
+            if get_model_context("no_lora"):
+                self.model.phase = "increment"
                 self.model._set_jit_graph_name("decode")
                 self.set_model_inputs(input_ids, positions,
-                                      intermediate_tensors, inputs_embeds)
-                self.decode_graph = ms.jit(function=self.model, jit_level="O0")
-            model_output = self.decode_graph(**model_inputs)
+                                        intermediate_tensors, inputs_embeds)
+                model_output = self.decode_graph(**model_inputs)
+            else:
+                self.model.phase = "increment_lora"
+                self.model._set_jit_graph_name("decode_lora")
+                self.set_model_inputs(input_ids, positions,
+                                    intermediate_tensors, inputs_embeds)
+                model_output = self.lora_decode_graph(**model_inputs)
+
 
         return model_output

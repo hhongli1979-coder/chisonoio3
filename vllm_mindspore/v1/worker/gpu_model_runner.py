@@ -41,7 +41,7 @@ from vllm_mindspore.model_executor.layers.rotary_embedding import (
     InferMRotaryEmbedding as MRotaryEmbedding)
 from vllm_mindspore.model_executor.models.utils import is_use_ringmla
 from vllm_mindspore.utils import (create_kv_cache, get_dtype_size,
-                                  get_valid_dtype, is_310p)
+                                  get_valid_dtype, is_310p, FORMAT_TYPE)
 from vllm_mindspore.v1.kv_cache_interface import MLAQuantFullAttentionSpec
 
 logger = init_logger(__name__)
@@ -401,11 +401,11 @@ def _reshape_kv_cache_tensors(
     Reshape the KV cache tensors to the desired shape and dtype.
 
     Args:
-        kv_cache_config: The KV cache config 
-        kv_cache_raw_tensors: The KV cache buffer of each layer, with 
+        kv_cache_config: The KV cache config
+        kv_cache_raw_tensors: The KV cache buffer of each layer, with
         correct size but uninitialized shape.
     Returns:
-        Dict[str, Tensor]: A map between layer names to their 
+        Dict[str, Tensor]: A map between layer names to their
         corresponding memory buffer for KV cache.
     """
     # Determine whether deepseek use mla op
@@ -482,6 +482,14 @@ def _reshape_kv_cache_tensors(
                                                   (num_blocks, block_size, -1))
                         cache_block_nz = ops.auto_generate.format_cast(
                             cache_block, 29)
+                        kv_cache_layer.append(cache_block_nz)
+                    elif is_310p():
+                        from mindspore.common.api import _pynative_executor
+                        cache_block_nz = ops.auto_generate.format_cast(cache_block, FORMAT_TYPE['nz'])
+                        _pynative_executor.sync()
+                        import gc
+                        del cache_block
+                        gc.collect()
                         kv_cache_layer.append(cache_block_nz)
                     else:
                         kv_cache_layer.append(cache_block)

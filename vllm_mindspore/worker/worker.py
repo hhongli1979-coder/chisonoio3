@@ -15,13 +15,15 @@
 # limitations under the License.
 """Adapted functions for mindspore in Worker."""
 
+from typing import List
 import math
-import os
 import subprocess
+import os
 
 import psutil
 import torch
 from vllm.logger import init_logger
+from vllm.lora.request import LoRARequest
 from vllm.model_executor import set_random_seed
 from vllm.sampling_params import SamplingParams
 from vllm.sequence import SequenceGroupMetadata
@@ -158,6 +160,9 @@ def wrapper_worker_bind_cpu(fun):
         # Bind CPU with wrapper when workers are initializing.
         # Support 910B, 910C and 310P.
         local_rank = kwargs.get("local_rank")
+        parallel_config = kwargs.get("vllm_config").parallel_config
+        local_rank = (parallel_config.data_parallel_rank_local *
+                      parallel_config.world_size + local_rank)
         bind_cpu(local_rank)
         fun(*arg, **kwargs)
 
@@ -168,7 +173,8 @@ def _prepare_input_for_warmup(model_config,
                               model_runner,
                               cache_engine,
                               is_prefill,
-                              is_mtp_model=False):
+                              is_mtp_model=False,
+                              use_lora=False):
     bs = 1
     seq_len = model_runner.scheduler_config.max_num_batched_tokens \
         if is_prefill else 1
@@ -177,6 +183,20 @@ def _prepare_input_for_warmup(model_config,
     block_tables_num = [
         i for i in range(math.ceil(seq_len / cache_engine.block_size))
     ]
+
+    dummy_lora_requests: List[LoRARequest] = []
+    if use_lora:
+        assert model_runner.lora_manager is not None
+        LORA_WARMUP_RANK = 8
+        with model_runner.lora_manager.dummy_lora_cache():
+            dummy_lora_request = LoRARequest(
+                lora_name=f"warmup_for_decode",
+                lora_int_id=1,
+                lora_path="/not/a/real/path",
+            )
+            model_runner.lora_manager.add_dummy_lora(dummy_lora_request,
+                                                rank=LORA_WARMUP_RANK)
+            dummy_lora_requests = dummy_lora_request
 
     # adapter multi modal warm up
     seq_data = dummy_data.seq_data
@@ -190,7 +210,7 @@ def _prepare_input_for_warmup(model_config,
             seq_data={idx: seq_data},
             sampling_params=SamplingParams(),
             block_tables={idx: block_tables_num},
-            lora_request=None,
+            lora_request=dummy_lora_requests if use_lora else None,
             multi_modal_data=None,
             multi_modal_placeholders=None,
         ) for idx in range(bs)
@@ -238,6 +258,16 @@ def _warm_up_model(self) -> None:
             previous_hidden_states=previous_hidden_states)
 
     torch.cuda.synchronize()
+
+    if self.vllm_config.lora_config is not None:
+        # warmup for lora prefill
+        #model_input, _ = _prepare_input_for_warmup(self.model_config, self.model_runner, self.cache_engine[0], True, False, True)
+        #self.model_runner.execute_model(model_input, kv_cache, None)
+        #torch.cuda.synchronize()
+        # warmup for lora decode
+        model_input, _ = _prepare_input_for_warmup(self.model_config, self.model_runner, self.cache_engine[0], False, False, True)
+        self.model_runner.execute_model(model_input, kv_cache, None)
+        torch.cuda.synchronize()
 
     # Reset the seed to ensure that the random state is not affected by
     # the model initialization and profiling.
