@@ -64,20 +64,20 @@ transformers.image_processing_utils.BaseImageProcessor = BaseImageProcessor
 transformers.__version__ = TRANSFORMERS_VERSION
 transformers.feature_extraction_utils.BatchFeature = BatchFeature
 
-from mindone.transformers.models.qwen2_vl.image_processing_qwen2_vl import (
-    smart_resize)
-transformers.models.qwen2_vl.image_processing_qwen2_vl.smart_resize = \
-    smart_resize
+# from mindone.transformers.models.qwen2_vl.image_processing_qwen2_vl import (
+#     smart_resize)
+# transformers.models.qwen2_vl.image_processing_qwen2_vl.smart_resize = \
+#     smart_resize
 
-from mindone.transformers.models.qwen3_vl import (Qwen3VLProcessor,
-                                                  Qwen3VLVideoProcessor)
-transformers.models.qwen3_vl.Qwen3VLProcessor = Qwen3VLProcessor
-transformers.models.qwen3_vl.Qwen3VLVideoProcessor = Qwen3VLVideoProcessor
+# from mindone.transformers.models.qwen3_vl import (Qwen3VLProcessor,
+#                                                   Qwen3VLVideoProcessor)
+# transformers.models.qwen3_vl.Qwen3VLProcessor = Qwen3VLProcessor
+# transformers.models.qwen3_vl.Qwen3VLVideoProcessor = Qwen3VLVideoProcessor
 
-from mindone.transformers.models.qwen3_vl.video_processing_qwen3_vl import (
-    smart_resize)
-transformers.models.qwen3_vl.video_processing_qwen3_vl.smart_resize = \
-    smart_resize
+# from mindone.transformers.models.qwen3_vl.video_processing_qwen3_vl import (
+#     smart_resize)
+# transformers.models.qwen3_vl.video_processing_qwen3_vl.smart_resize = \
+#     smart_resize
 import importlib
 import sys
 import types
@@ -672,9 +672,9 @@ from vllm.v1.engine.processor import Processor
 Processor._validate_sampling_params = v1_process_validate_sampling_params
 Processor._validate_structured_output = v1_process_validate_structured_output
 
-from vllm_mindspore.entrypoints.chat_utils import _placeholder_str
-vllm.entrypoints.chat_utils.BaseMultiModalItemTracker._placeholder_str = \
-    _placeholder_str
+# from vllm_mindspore.entrypoints.chat_utils import _placeholder_str
+# vllm.entrypoints.chat_utils.BaseMultiModalItemTracker._placeholder_str = \
+#     _placeholder_str
 
 
 check_ready()
