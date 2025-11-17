@@ -15,6 +15,9 @@
  */
 
 #include "mopt-c/Passes.h"
-#include "mopt/Passes.h"
+#include "mopt/Conversion/Passes.h"
 
-void mlirRegisterMoptPasses() { mlir::registerMoptPasses(); }
+void mlirRegisterMoptPasses() {
+  // Register all conversion passes
+  mlir::registerMoptConversionPasses();
+}
