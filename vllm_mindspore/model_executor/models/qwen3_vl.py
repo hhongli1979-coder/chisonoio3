@@ -119,17 +119,12 @@ from vllm_mindspore.model_executor.models.qwen2_5_vl import (
     Qwen2_5_VLImageEmbeddingInputs,
     Qwen2_5_VLImagePixelInputs
 )
-from vllm_mindspore.model_executor.models.qwen2_audio import (
-    Qwen2AudioProcessingInfo,
-    Qwen2AudioInputs,
-)
 from vllm_mindspore.utils import is_310p
 from vllm_mindspore.model_executor.layers.logits_processor import (
     LogitsProcessor)
 from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import (
     ParallelLMHead)
 from vllm_mindspore.model_executor.models.vision import get_llm_pos_ids_for_vision
-
 
 from vllm_mindspore.model_executor.layers.rotary_embedding import _apply_rotary_emb
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
@@ -174,18 +169,23 @@ class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
         #               self.hidden_size_per_attention_head)
         # k = k.reshape(1, seq_length, self.num_attention_heads_per_partition,
         #               self.hidden_size_per_attention_head)
-        q = q.reshape(seq_length, self.num_attention_heads_per_partition,
-                      self.hidden_size_per_attention_head)
-        k = k.reshape(seq_length, self.num_attention_heads_per_partition,
-                      self.hidden_size_per_attention_head)
+        # q = q.reshape(seq_length, self.num_attention_heads_per_partition,
+        #               self.hidden_size_per_attention_head)
+        # k = k.reshape(seq_length, self.num_attention_heads_per_partition,
+        #               self.hidden_size_per_attention_head)
+        q = q.reshape(seq_length, 
+                      self.num_attention_heads_per_partition*self.hidden_size_per_attention_head)
+        k = k.reshape(seq_length, 
+                      self.num_attention_heads_per_partition*self.hidden_size_per_attention_head)
 
         cos, sin = position_embeddings
         origin_dtype = q.dtype
         # q, k = ms_custom_ops.apply_rotary_pos_emb_ext(q.astype(ms.float32),
         #                                               k.astype(ms.float32),
         #                                               cos, sin, "BSND", "half")
-        q = _apply_rotary_emb(q, cos, sin, True)
-        k = _apply_rotary_emb(k, cos, sin, True)
+        # q = _apply_rotary_emb(q, cos, sin, True)
+        # k = _apply_rotary_emb(k, cos, sin, True)
+        q, k = ms_custom_ops.rope(q, k, cos, sin, batch_valid_length, 2, 1)
 
         # q/k reshape to TH
         q = q.astype(origin_dtype)
@@ -558,7 +558,7 @@ class Qwen3VLProcessingInfo(Qwen2VLProcessingInfo):
     def get_hf_processor(self, **kwargs: object) -> Qwen3VLProcessor:
         return self.ctx.get_hf_processor(
             Qwen3VLProcessor,
-            use_fast=kwargs.pop("use_fast", True),
+            kwargs.pop("use_fast", True),
             **kwargs,
         )
 
