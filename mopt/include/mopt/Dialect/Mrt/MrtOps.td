@@ -357,4 +357,24 @@ def Mrt_SplitOp : Mrt_Op<"split", [Pure]> {
   }];
 }
 
+
+def Mrt_ScatterNdUpdateOp : Mrt_Op<"scatter_nd_update"> {
+  let summary = "aclnnScatterNdUpdate";
+  let description = [{
+    Operation for ScatterNDUpdate computation.
+    Accepts input, indices, updates tensors.
+    Return the updated input tensor as result, which is a in-place ops.
+  }];
+
+  let arguments = (ins
+    AnyRankedTensor:$input,
+    AnyRankedTensor:$indices,
+    AnyRankedTensor:$updates
+  );
+
+  let results = (outs
+    AnyRankedTensor:$outs
+  );
+}
+
 #endif // MRT_DIALECT_MRT_OPS_TD
