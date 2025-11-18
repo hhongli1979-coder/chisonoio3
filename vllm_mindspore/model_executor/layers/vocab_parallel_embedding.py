@@ -25,6 +25,7 @@ from typing import Optional
 import mindspore as ms
 from mindspore import Parameter, Tensor, mint, nn, ops
 from mindspore.common.dtype import typing
+from mindspore.common.initializer import initializer
 from vllm.config import get_current_vllm_config
 from vllm.distributed import (divide, get_tensor_model_parallel_rank,
                               get_tensor_model_parallel_world_size)
@@ -36,8 +37,9 @@ from vllm_mindspore.distributed.communication_op import (
 from vllm_mindspore.model_executor.layers.quantization.base_config import (
     QuantizeMethodBase, method_has_implemented_embedding)
 from vllm_mindspore.model_executor.model_loader.weight_utils import (
-    split_loaded_weight)
+    convert_loaded_weight, split_loaded_weight)
 from vllm_mindspore.model_executor.utils import set_weight_attrs
+from vllm_mindspore.utils import is_310p, set_weight_format_to_nz
 
 DEFAULT_VOCAB_PADDING_SIZE = 64
 
@@ -49,9 +51,9 @@ class UnquantizedEmbeddingMethod(QuantizeMethodBase):
                        output_partition_sizes: list[int], input_size: int,
                        output_size: int, params_dtype, **extra_weight_attrs):
         """Create weights for embedding layer."""
-        weight = Parameter(mint.zeros(
-            (sum(output_partition_sizes), input_size_per_partition),
-            dtype=params_dtype),
+        weight_shape = (int(sum(output_partition_sizes)),
+                        int(input_size_per_partition))
+        weight = Parameter(initializer("zeros", weight_shape, params_dtype),
                            requires_grad=False)
         set_weight_attrs(weight, {"input_dim": 1, "output_dim": 0})
         layer.insert_param_to_cell("weight", weight)
@@ -75,6 +77,10 @@ class UnquantizedEmbeddingMethod(QuantizeMethodBase):
 
     def embedding(self, layer: nn.Cell, input_: Tensor) -> Tensor:
         return mint.index_select(layer.weight, 0, input_)
+
+    def process_weights_after_loading(self, layer):
+        if isinstance(layer, ParallelLMHead) and is_310p():
+            set_weight_format_to_nz(layer.weight)
 
 
 def get_masked_input_and_mask(
@@ -335,12 +341,13 @@ class VocabParallelEmbedding(nn.Cell):
         return output
 
     def weight_loader(self, param: Parameter, loaded_weight: Tensor):
+        param.init_data()
         output_dim = getattr(param, "output_dim", None)
         get_tensor_model_parallel_rank()
         # If parameter does not have output dim, then it should
         # be copied onto all gpus (e.g. g_idx for act_order gptq).
         if output_dim is None:
-            loaded_weight = loaded_weight[:]
+            loaded_weight = convert_loaded_weight(loaded_weight)
             assert param.data.shape == loaded_weight.shape
             if param.data.shape != loaded_weight.shape:
                 raise ValueError(

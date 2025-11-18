@@ -26,6 +26,7 @@ import mindspore as ms
 import numpy as np
 from mindspore import Parameter, Tensor, mint, nn, ops
 from mindspore._c_expression.typing import Type as MSDtype
+from mindspore.common.initializer import initializer
 from vllm.config import get_current_vllm_config
 from vllm.distributed import (divide, get_tensor_model_parallel_rank,
                               get_tensor_model_parallel_world_size,
@@ -36,8 +37,9 @@ from vllm_mindspore.distributed.communication_op import (
 from vllm_mindspore.model_executor.layers.quantization.base_config import (
     QuantizationConfig, QuantizeMethodBase)
 from vllm_mindspore.model_executor.model_loader.weight_utils import (
-    split_loaded_weight)
+    convert_loaded_weight, split_loaded_weight)
 from vllm_mindspore.model_executor.utils import set_weight_attrs
+from vllm_mindspore.utils import is_310p, set_weight_format_to_nz
 
 WEIGHT_LOADER_V2_SUPPORTED = [
     "CompressedTensorsLinearMethod", "AWQMarlinLinearMethod",
@@ -91,14 +93,10 @@ class UnquantizedLinearMethod(LinearMethodBase):
     def create_weights(self, layer: nn.Cell, input_size_per_partition: int,
                        output_partition_sizes: list[int], input_size: int,
                        output_size: int, params_dtype, **extra_weight_attrs):
-        weight = Parameter(
-            mint.zeros(
-                (int(sum(output_partition_sizes)),
-                 int(input_size_per_partition)),
-                dtype=params_dtype,
-            ),
-            requires_grad=False,
-        )
+        weight_shape = (int(sum(output_partition_sizes)),
+                        int(input_size_per_partition))
+        weight = Parameter(initializer("zeros", weight_shape, params_dtype),
+                           requires_grad=False)
         self.input_size_per_partition = int(input_size_per_partition)
         self.output_size_per_partition = int(sum(output_partition_sizes))
         set_weight_attrs(weight, {"input_dim": 1, "output_dim": 0})
@@ -116,6 +114,10 @@ class UnquantizedLinearMethod(LinearMethodBase):
             x = mint.add(x, bias)
         x = x.view(output_shape)
         return x
+
+    def process_weights_after_loading(self, layer):
+        if is_310p():
+            set_weight_format_to_nz(layer.weight)
 
 
 class LinearBase(nn.Cell):
@@ -214,7 +216,7 @@ class ReplicatedLinear(LinearBase):
             self.bias = None
 
     def weight_loader(self, param: Parameter, loaded_weight: Tensor):
-        loaded_weight = loaded_weight[:]
+        loaded_weight = convert_loaded_weight(loaded_weight)
         if len(loaded_weight.shape) == 0:
             loaded_weight = loaded_weight.reshape(1)
 
@@ -222,6 +224,7 @@ class ReplicatedLinear(LinearBase):
             f"Tried to load weights of size {loaded_weight.size()}"
             f"to a parameter of size {param.size()}")
 
+        param.init_data()
         param.set_data(ms.from_numpy(loaded_weight))
 
     def construct(
@@ -349,6 +352,7 @@ class ColumnParallelLinear(LinearBase):
         return output, output_bias
 
     def weight_loader(self, param, loaded_weight):
+        param.init_data()
         tp_rank = get_tensor_model_parallel_rank()
         output_dim = getattr(param, "output_dim", None)
         shard_size = self.output_size_per_partition
@@ -416,6 +420,7 @@ class MergedColumnParallelLinear(ColumnParallelLinear):
                       param,
                       loaded_weight,
                       loaded_shard_id: Optional[int] = None):
+        param.init_data()
         output_dim = getattr(param, "output_dim", None)
         tp_rank = get_tensor_model_parallel_rank()
         tp_size = get_tensor_model_parallel_world_size()
@@ -524,6 +529,7 @@ class QKVParallelLinear(ColumnParallelLinear):
                       param,
                       loaded_weight,
                       loaded_shard_id: Optional[str] = None):
+        param.init_data()
         output_dim = getattr(param, "output_dim", None)
         tp_rank = get_tensor_model_parallel_rank()
 
@@ -699,6 +705,7 @@ class RowParallelLinear(LinearBase):
         return output, output_bias
 
     def weight_loader(self, param, loaded_weight):
+        param.init_data()
         tp_rank = get_tensor_model_parallel_rank()
         input_dim = getattr(param, "input_dim", None)
         shard_size = self.input_size_per_partition

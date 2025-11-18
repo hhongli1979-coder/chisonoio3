@@ -17,11 +17,13 @@
 
 # isort:skip_file
 
+import os
 import sys
 import warnings
 import msadapter  # noqa: F401
 from vllm_mindspore.ray_patch import patch_ray
 
+ms_backend = os.environ.get("VLLM_MS_MODEL_BACKEND")
 patch_ray()
 
 if "vllm" in sys.modules:
@@ -127,10 +129,11 @@ vllm.utils.memory_profiling = ms_memory_profiling
 import vllm.lora.utils
 
 from vllm_mindspore.model_executor.layers.linear import LinearBase
-from vllm_mindspore.lora.utils import _all_lora_classes
+from vllm_mindspore.lora.utils import _all_lora_classes, replace_submodule
 
 vllm.lora.utils._all_lora_classes = _all_lora_classes
 vllm.lora.utils.LinearBase = LinearBase
+vllm.lora.utils.replace_submodule = replace_submodule
 
 import vllm.lora.models
 from vllm_mindspore.lora.models import (
@@ -233,12 +236,14 @@ V0Worker.init_device = wrapper_worker_init_device(V0Worker.init_device)
 from vllm_mindspore.worker.model_runner import (
     _get_cuda_graph_pad_size,
     _dummy_run,
+    profile_run,
     _get_supported_attention_backends,
 )
 
 vllm.worker.model_runner.ModelInputForGPUBuilder._get_cuda_graph_pad_size = (
     _get_cuda_graph_pad_size)
 vllm.worker.model_runner.GPUModelRunnerBase._dummy_run = _dummy_run
+vllm.worker.model_runner.GPUModelRunnerBase.profile_run = profile_run
 
 import vllm.worker.multi_step_model_runner
 
@@ -288,8 +293,9 @@ from .config import (_verify_quantization, _verify_args, vllm_config_post_init,
 
 vllm.config.ModelConfig._verify_quantization = _verify_quantization
 vllm.config.VllmConfig.__post_init__ = vllm_config_post_init
-vllm.config.VllmConfig._get_quantization_config = staticmethod(
-    vllm_config_get_quantization_config)
+if ms_backend == "MindFormers":
+    vllm.config.VllmConfig._get_quantization_config = staticmethod(
+        vllm_config_get_quantization_config)
 vllm.config.SchedulerConfig._verify_args = _verify_args
 vllm.config.CompilationConfig.model_post_init = model_post_init
 vllm.config._get_and_verify_dtype = _get_and_verify_dtype
@@ -339,6 +345,22 @@ from vllm.model_executor.layers.rejection_sampler import RejectionSampler
 RejectionSampler._smallest_positive_value = _smallest_positive_value
 RejectionSampler._smallest_positive_value.__set_name__(
     RejectionSampler, "_smallest_positive_value")
+
+from vllm_mindspore.model_executor.model_loader.utils import (
+    ms_device_loading_context)
+
+vllm.model_executor.model_loader.utils.device_loading_context = (
+    ms_device_loading_context)
+
+from vllm_mindspore.model_executor.layers.quantization.base_config import (
+    QuantizeMethodBase)
+
+vllm.model_executor.model_loader.utils.QuantizeMethodBase = QuantizeMethodBase
+
+from vllm_mindspore.distributed.parallel_state import gc_broadcast_tensor_dict
+
+vllm.distributed.parallel_state.GroupCoordinator.broadcast_tensor_dict = (
+    gc_broadcast_tensor_dict)
 
 ######### for multi-model
 from vllm_mindspore.inputs.registry import call_hf_processor
@@ -550,6 +572,36 @@ sys.modules["vllm.entrypoints.openai.tool_parsers.deepseekv3_tool_parser"] = (
 
 from vllm_mindspore.entrypoints.__main__ import (
     patch_server_run_api_server_worker_proc, )
+
+from vllm_mindspore.model_executor.layers.quantization import (
+    get_quantization_config, QuantizationMethods)
+from vllm_mindspore.model_executor.model_loader.weight_utils import (
+    get_quant_config)
+
+vllm.model_executor.layers.quantization.get_quantization_config = (
+    get_quantization_config)
+vllm.config.get_quantization_config = get_quantization_config
+vllm.model_executor.model_loader.weight_utils.get_quantization_config = (
+    get_quantization_config)
+vllm.model_executor.layers.quantization.QuantizationMethods = (
+    QuantizationMethods)
+vllm.model_executor.model_loader.weight_utils.get_quant_config = (
+    get_quant_config)
+vllm.config.get_quant_config = get_quant_config
+
+from vllm_mindspore.model_executor.model_loader.utils import (
+    process_weights_after_loading)
+
+vllm.model_executor.model_loader.utils.process_weights_after_loading = (
+    process_weights_after_loading)
+vllm.model_executor.model_loader.base_loader.process_weights_after_loading = (
+    process_weights_after_loading)
+
+from vllm_mindspore.model_executor.model_loader.default_loader import (
+    _prepare_weights)
+from vllm.model_executor.model_loader.default_loader import DefaultModelLoader
+
+DefaultModelLoader._prepare_weights = _prepare_weights
 
 patch_server_run_api_server_worker_proc()
 

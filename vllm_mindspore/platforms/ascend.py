@@ -26,11 +26,14 @@ import vllm.envs as envs
 from vllm.logger import init_logger
 from vllm.platforms.interface import Platform, PlatformEnum, _Backend
 
+from vllm_mindspore.utils import is_310p
+
 if TYPE_CHECKING:
     from vllm.config import ModelConfig, VllmConfig
 else:
     ModelConfig = None
     VllmConfig = None
+from vllm_mindspore.model_executor.utils import get_model_context
 
 logger = init_logger(__name__)
 
@@ -70,7 +73,6 @@ class AscendPlatform(Platform):
     def check_and_update_config(cls, vllm_config: VllmConfig) -> None:
         parallel_config = vllm_config.parallel_config
         scheduler_config = vllm_config.scheduler_config
-        model_config = vllm_config.model_config
 
         if parallel_config.worker_cls == "auto":
             if scheduler_config.is_multi_step:
@@ -166,7 +168,10 @@ class AscendPlatform(Platform):
         return True
 
     def get_punica_wrapper(cls) -> str:
-        return "vllm_mindspore.lora.punica_wrapper.punica_npu.PunicaWrapperNPU"
+        if get_model_context("enforce_eager"):
+            return "vllm_mindspore.lora.punica_wrapper.punica_npu.PunicaWrapperNPU"  # noqa E501
+        else:
+            return "vllm_mindspore.lora.punica_wrapper.punica_npu.InferPunicaWrapperNPU"  # noqa E501
 
     @classmethod
     def use_all_gather(cls) -> bool:
@@ -191,3 +196,10 @@ class AscendPlatform(Platform):
                 if ASCEND_QUANTIZATION_METHOD not in quant_action.choices:
                     quant_action.choices.extend(ASCEND_QUANTIZATION_METHOD)
                     logger.debug("--quantization support ascend/golden-stick.")
+
+    @property
+    def supported_dtypes(self) -> list[torch.dtype]:
+        if is_310p():
+            # bfloat16 is not supported on the 310p due to hardware limitations.
+            return [torch.float16, torch.float32]
+        return [torch.bfloat16, torch.float16, torch.float32]
