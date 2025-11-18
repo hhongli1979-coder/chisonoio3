@@ -95,6 +95,12 @@ _pynative_executor.set_enable_grad(False)
 
 logger = init_logger(__name__)
 
+try:
+    from ms_custom_ops import grid_sample
+    _is_grid_sample_available = True
+except ImportError:
+    _is_grid_sample_available = False
+
 # For profile run
 _MAX_FRAMES_PER_VIDEO = 600
 
@@ -457,9 +463,6 @@ class Glm4vVisionEmbeddings(nn.Cell):
             # Prepare 2D position embedding
             orig_size_sq = pos_embed_weight.shape[0]
             orig_size = int(orig_size_sq**0.5)  # 24
-            pos_embed_2d = (pos_embed_weight.view(
-                orig_size, orig_size,
-                hidden_size).unsqueeze(0).astype(ms.float32)) # (24, 24, 1536) -> (1, 24, 24, 1536)
 
             # Calculate target dimensions for each patch
             h_values = image_shapes[:, 1]
@@ -478,19 +481,36 @@ class Glm4vVisionEmbeddings(nn.Cell):
             grid = (mint.stack((norm_w, norm_h),
                                 dim=-1).unsqueeze(0).unsqueeze(2))
 
-            # Perform bicubic interpolation
-            interpolated_embed_fp32 = ms_custom_ops.grid_sample(
-                pos_embed_2d,
-                grid,
-                # mode="bicubic",
-                "bilinear", # mode
-                "border", # padding_mode
-                False, # align_corners
-            )
+            if _is_grid_sample_available:
+                pos_embed_2d = (pos_embed_weight.view(
+                    orig_size, orig_size,
+                    hidden_size).unsqueeze(0).astype(ms.float32)) # (24, 24, 1536) -> (1, 24, 24, 1536)
+                interpolated_embed_fp32 = ms_custom_ops.grid_sample(
+                    pos_embed_2d,
+                    grid,
+                    "bilinear", # mode
+                    "border", # padding_mode
+                    False, # align_corners
+                )
+                # Reshape and convert back to original dtype
+                adapted_pos_embed_fp32 = (
+                    interpolated_embed_fp32.squeeze(0).squeeze(-2)) # (1, 10724, 1, 1536) -> (10724, 1536)
+            else:
+                pos_embed_2d = (pos_embed_weight.view(
+                    orig_size, orig_size,
+                    hidden_size).permute(2, 0,
+                                        1).unsqueeze(0).astype(ms.float32)) # (24, 24, 1536) -> (1, 1536, 24, 24)
+                interpolated_embed_fp32 = F.grid_sample(
+                    pos_embed_2d,
+                    grid,
+                    # mode="bicubic",
+                    mode="bilinear",
+                    align_corners=False,
+                    padding_mode="border",
+                )
+                adapted_pos_embed_fp32 = (
+                    interpolated_embed_fp32.squeeze(0).squeeze(-1).permute(1, 0))
 
-            # Reshape and convert back to original dtype
-            adapted_pos_embed_fp32 = (
-                interpolated_embed_fp32.squeeze(0).squeeze(-2)) # (1, 10724, 1, 1536) -> (10724, 1536)
             adapted_pos_embed = adapted_pos_embed_fp32.to(
                 pos_embed_weight.dtype)
 
@@ -1514,10 +1534,8 @@ class Glm4vForConditionalGeneration(NativeModel, SupportsMultiModal):
     def compute_logits(
         self,
         hidden_states: Tensor,
-        sampling_metadata: SamplingMetadata,
     ) -> Optional[Tensor]:
-        return self.wrap_model.compute_logits(hidden_states,
-                                         sampling_metadata)
+        return self.wrap_model.compute_logits(hidden_states)
 
     def load_weights(self, weights: Iterable[tuple[str,
                                                    Tensor]]) -> set[str]:
@@ -2540,9 +2558,8 @@ class Glm4vMultiModalProcessor(BaseMultiModalProcessor[Glm4vProcessingInfo]):
         prompt: str,
         mm_data: Mapping[str, object],
         mm_kwargs: Mapping[str, object],
-        # tok_kwargs: Mapping[str, object],
+        tok_kwargs: Mapping[str, object],
     ) -> BatchFeature:
-        # tok_kwargs = {}
         mm_data = dict(mm_data)
         processor = self.info.get_hf_processor(**mm_kwargs)
 
@@ -2588,7 +2605,7 @@ class Glm4vMultiModalProcessor(BaseMultiModalProcessor[Glm4vProcessingInfo]):
                     prompt="<|begin_of_video|><|video|><|end_of_video|>",
                     mm_data=video_mm_data,
                     mm_kwargs=mm_kwargs,
-                    # tok_kwargs=tok_kwargs,
+                    tok_kwargs=tok_kwargs,
                 )
                 input_ids = video_outputs.pop("input_ids")
                 input_ids[input_ids == processor.image_token_id] = (
@@ -2614,7 +2631,7 @@ class Glm4vMultiModalProcessor(BaseMultiModalProcessor[Glm4vProcessingInfo]):
             prompt=prompt,
             mm_data=mm_data,
             mm_kwargs=mm_kwargs,
-            # tok_kwargs=tok_kwargs,
+            tok_kwargs=tok_kwargs,
         )
         combined_outputs = dict(
             processed_outputs,
@@ -2650,18 +2667,16 @@ class Glm4vMultiModalProcessor(BaseMultiModalProcessor[Glm4vProcessingInfo]):
         merge_length = image_processor.merge_size**2
 
         def get_image_replacement_glm4v(item_idx: int):
-            # out_item = out_mm_kwargs["image"][item_idx]
-            # grid_thw = out_item["image_grid_thw"].data
-            grid_thw = out_mm_kwargs["image_grid_thw"][item_idx]
+            out_item = out_mm_kwargs["image"][item_idx]
+            grid_thw = out_item["image_grid_thw"].data
             assert isinstance(grid_thw, Tensor)
 
             num_tokens = int(grid_thw.prod()) // merge_length
             return [hf_processor.image_token_id] * num_tokens
 
         def get_video_replacement_glm4v(item_idx: int):
-            # out_item = out_mm_kwargs["video"][item_idx]
-            # grid_thw = out_item["video_grid_thw"].data
-            grid_thw = out_mm_kwargs["video_grid_thw"][item_idx]
+            out_item = out_mm_kwargs["video"][item_idx]
+            grid_thw = out_item["video_grid_thw"].data
             assert isinstance(grid_thw, Tensor)
 
             video, metadata = mm_items["video"][item_idx]
