@@ -578,4 +578,8 @@ from vllm.v1.engine.processor import Processor
 Processor._validate_sampling_params = v1_process_validate_sampling_params
 Processor._validate_structured_output = v1_process_validate_structured_output
 
+from vllm_mindspore.model_executor.models.adapters import as_embedding_model as ms_as_embedding_model
+vllm.model_executor.models.adapters.as_embedding_model = ms_as_embedding_model
+
+
 check_ready()
