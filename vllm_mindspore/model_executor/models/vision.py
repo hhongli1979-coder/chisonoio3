@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+
 from mindspore import Tensor, mint
 
 def get_llm_pos_ids_for_vision(
