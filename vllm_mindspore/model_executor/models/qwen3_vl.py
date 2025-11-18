@@ -86,6 +86,7 @@ from vllm_mindspore.model_executor.models.qwen3 import (Qwen3ForCausalLM,
 from vllm_mindspore.model_executor.models.utils import (
     WeightsMapper, _merge_multimodal_embeddings, maybe_prefix)
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
+from vllm_mindspore.model_executor.layers.rotary_embedding import _apply_rotary_emb
 
 _pynative_executor.set_enable_grad(False)
 
