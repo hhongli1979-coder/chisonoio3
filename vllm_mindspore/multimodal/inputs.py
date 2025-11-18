@@ -122,7 +122,7 @@ def flat_build_elems(
     return [field_factory(data[cast(slice, s)]) for s in self.slices]
 
 
-def batched_reduce_data(self, batch: list[NestedTensors]) -> NestedTensors:
+def batched_reduce_data(self, batch: list[NestedTensors], *, pin_memory=False) -> NestedTensors:
     # NOTE: vLLM-MindSpore Plugin:
     # Currently mindspore does not support operating tensors in a
     # multi-threaded environment, so convert tensors to numpy.
@@ -139,7 +139,7 @@ def batched_reduce_data(self, batch: list[NestedTensors]) -> NestedTensors:
     return batch
 
 
-def flat_reduce_data(self, batch: list[NestedTensors]) -> NestedTensors:
+def flat_reduce_data(self, batch: list[NestedTensors], *, pin_memory=False) -> NestedTensors:
     # NOTE: vLLM-MindSpore Plugin:
     # Currently mindspore does not support operating tensors in a
     # multi-threaded environment, so convert tensors to numpy.

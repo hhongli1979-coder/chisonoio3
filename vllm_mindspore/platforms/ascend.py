@@ -110,10 +110,18 @@ class AscendPlatform(Platform):
 
         # Cache between p0 and p1 effective only one-on-one situations. In data
         # parallelelism, it is a one-to-many scenario, cache should be disabled.
-        if (model_config.multimodal_config is not None
-                and not model_config.disable_mm_preprocessor_cache
-                and parallel_config.data_parallel_size > 1):
-            model_config.multimodal_config.disable_mm_preprocessor_cache = True
+        # if (model_config.multimodal_config is not None
+        #         and not model_config.disable_mm_preprocessor_cache
+        #         and parallel_config.data_parallel_size > 1):
+        #     model_config.multimodal_config.disable_mm_preprocessor_cache = True
+        #     logger.info(
+        #         "Disable mm preprocessor cache for data parallel size %d.",
+        #         parallel_config.data_parallel_size)
+        mm_config = model_config.multimodal_config
+        if (mm_config is not None
+            and mm_config.mm_processor_cache_gb != 0
+            and parallel_config.data_parallel_size > 1):
+            mm_config.mm_processor_cache_gb = 0
             logger.info(
                 "Disable mm preprocessor cache for data parallel size %d.",
                 parallel_config.data_parallel_size)
