@@ -24,119 +24,72 @@
 # limitations under the License.
 """Inference-only Qwen3VL model compatible with HuggingFace weights."""
 
+import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import partial
 from typing import Any, Optional
 
-import math
-import numpy as np
-# import torch
-from mindspore import Parameter, Tensor, mint, nn, mutable
-from mindspore.common import dtype as mstype
-import mindspore.mint.nn.functional as F
 import mindspore as ms
-from mindspore import ops
+import mindspore.mint.nn.functional as F
+import numpy as np
+from mindspore import Parameter, Tensor, mint, mutable, nn
+from mindspore.common import dtype as mstype
+from mindspore.common.api import _pynative_executor
 from mindspore.ops.operations.nn_ops import FlashAttentionScore
-import ms_custom_ops
-from packaging.version import Version
-from transformers import PretrainedConfig
-from transformers import __version__ as TRANSFORMERS_VERSION
 from transformers.feature_extraction_utils import BatchFeature
-
-from transformers import BatchFeature, PretrainedConfig
-from transformers.models.qwen2_vl import Qwen2VLImageProcessorFast
 from transformers.models.qwen2_vl.image_processing_qwen2_vl import (
-    smart_resize as image_smart_resize,
-)
-from transformers.models.qwen3_vl import Qwen3VLProcessor, Qwen3VLVideoProcessor
-from transformers.models.qwen3_vl.configuration_qwen3_vl import (
-    Qwen3VLConfig,
-    Qwen3VLVisionConfig,
-)
+    smart_resize as image_smart_resize)
+from transformers.models.qwen3_vl import (Qwen3VLProcessor,
+                                          Qwen3VLVideoProcessor)
+from transformers.models.qwen3_vl.configuration_qwen3_vl import Qwen3VLConfig
 from transformers.models.qwen3_vl.video_processing_qwen3_vl import (
-    smart_resize as video_smart_resize,
-)
+    smart_resize as video_smart_resize)
 from transformers.video_utils import VideoMetadata
-from vllm.config import VllmConfig
-from vllm.distributed import get_pp_group, \
-    get_tensor_model_parallel_world_size, get_tensor_model_parallel_rank
-from vllm.distributed import utils as dist_utils
+from vllm.config import VllmConfig, get_current_vllm_config
+from vllm.distributed import get_pp_group
 from vllm.logger import init_logger
-from vllm.multimodal.parse import (MultiModalDataItems)
-from vllm_mindspore.model_executor.layers.layernorm import RMSNorm
-from vllm_mindspore.model_executor.layers.linear import (ColumnParallelLinear,
-                                               MergedColumnParallelLinear,
-                                               QKVParallelLinear,
-                                               RowParallelLinear)
-from vllm_mindspore.model_executor.layers.activation import SiluAndMul
-from vllm_mindspore.model_executor.model_loader.weight_utils import default_weight_loader
 from vllm.model_executor.models.module_mapping import MultiModelKeys
 from vllm.multimodal import MULTIMODAL_REGISTRY
-from vllm.multimodal.inputs import (MultiModalKwargs,
-                                    MultiModalDataDict,
-                                    MultiModalFieldConfig)
-from vllm.multimodal.parse import (MultiModalDataItems,
+from vllm.multimodal.inputs import (MultiModalDataDict, MultiModalFieldConfig,
+                                    MultiModalKwargs)
+from vllm.multimodal.parse import (ImageSize, MultiModalDataItems,
                                    MultiModalDataParser)
-from vllm.multimodal.processing import (
-    BaseMultiModalProcessor,
-    PlaceholderFeaturesInfo,
-    PromptReplacement,
-    PromptUpdate,
-)
-from vllm.sequence import IntermediateTensors
-from vllm.transformers_utils.config import uses_mrope
-from vllm.model_executor.models.utils import init_vllm_registered_model
-from vllm.config import get_current_vllm_config
 from vllm.multimodal.processing import (BaseMultiModalProcessor,
-                                        BaseProcessingInfo, PromptReplacement,
-                                        PromptUpdate, PromptUpdateDetails)
+                                        PromptReplacement, PromptUpdate,
+                                        PromptUpdateDetails)
 from vllm.multimodal.profiling import BaseDummyInputsBuilder
-from vllm.transformers_utils.tokenizer import decode_tokens, encode_tokens
-from vllm.multimodal.parse import ImageSize
-from vllm_mindspore.model_executor.models.interfaces import (
-    MultiModalEmbeddings,
-    SupportsLoRA,
-    SupportsMultiModal,
-)
+from vllm.sequence import IntermediateTensors
 from vllm.utils import is_list_of
 
-from vllm_mindspore.model_executor.models.utils import (WeightsMapper,
-    maybe_prefix, _merge_multimodal_embeddings)
-from vllm_mindspore.model_executor.models.model_base import NativeModel, \
-    AttentionWrapper
-from vllm_mindspore.model_executor.models.attention_mask import \
-    MultiModalLowerTriangularMask
-from vllm_mindspore.model_executor.models.qwen2_5_vl import (
-    _qwen2vl_field_config,
-    Qwen2_5_VisionAttention,
-    Qwen2_5_VisionRotaryEmbedding,
-    Qwen2_5_VLProcessingInfo,
-    Qwen2VLProcessingInfo,
-    Qwen2_5_VLVideoInputs,
-    Qwen2_5_VLImageInputs,
-    Qwen2_5_VLVideoPixelInputs,
-    Qwen2_5_VLVideoEmbeddingInputs,
-    Qwen2_5_VLImageEmbeddingInputs,
-    Qwen2_5_VLImagePixelInputs
-)
-from vllm_mindspore.utils import is_310p
+import ms_custom_ops
+from vllm_mindspore.model_executor.layers.linear import (ColumnParallelLinear,
+                                                         RowParallelLinear)
 from vllm_mindspore.model_executor.layers.logits_processor import (
     LogitsProcessor)
 from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import (
     ParallelLMHead)
-from vllm_mindspore.model_executor.models.vision import get_llm_pos_ids_for_vision
-
-from vllm_mindspore.model_executor.layers.rotary_embedding import _apply_rotary_emb
+from vllm_mindspore.model_executor.model_loader.weight_utils import (
+    default_weight_loader)
+from vllm_mindspore.model_executor.models.attention_mask import (
+    MultiModalLowerTriangularMask)
+from vllm_mindspore.model_executor.models.interfaces import (
+    MultiModalEmbeddings, SupportsMultiModal)
+from vllm_mindspore.model_executor.models.model_base import (AttentionWrapper,
+                                                             NativeModel)
+from vllm_mindspore.model_executor.models.qwen2_5_vl import (
+    Qwen2_5_VisionAttention, Qwen2_5_VisionRotaryEmbedding,
+    Qwen2_5_VLImageEmbeddingInputs, Qwen2_5_VLImageInputs,
+    Qwen2_5_VLImagePixelInputs, Qwen2_5_VLVideoEmbeddingInputs,
+    Qwen2_5_VLVideoInputs, Qwen2_5_VLVideoPixelInputs, Qwen2VLProcessingInfo)
+from vllm_mindspore.model_executor.models.qwen3 import (Qwen3ForCausalLM,
+                                                        Qwen3Model)
+from vllm_mindspore.model_executor.models.utils import (
+    WeightsMapper, _merge_multimodal_embeddings, maybe_prefix)
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
-from vllm_mindspore.model_executor.models.qwen3 import (Qwen3Model,
-                                                        Qwen3ForCausalLM)
 
-from mindspore.common.api import _pynative_executor
 _pynative_executor.set_enable_grad(False)
 
-
 logger = init_logger(__name__)
-
 
 _ACTIVATION_REGISTRY = {"gelu_pytorch_tanh": mint.nn.GELU(approximate="tanh")}
 
@@ -145,18 +98,17 @@ _MAX_FRAMES_PER_VIDEO = 24576
 
 
 class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.flash_attention_score = FlashAttentionScore(head_num=self.num_attention_heads_per_partition,
-                                                         scale_value=1 / math.sqrt(self.hidden_size_per_attention_head),
-                                                         input_layout="TH")
-    def construct(
-            self,
-            x: Tensor,
-            batch_valid_length: Tensor,
-            position_embeddings: tuple[ms.Tensor, ms.Tensor],
-            q_seq_lens: Tensor
-    ) -> Tensor:
+        self.flash_attention_score = FlashAttentionScore(
+            head_num=self.num_attention_heads_per_partition,
+            scale_value=1 / math.sqrt(self.hidden_size_per_attention_head),
+            input_layout="TH")
+
+    def construct(self, x: Tensor, batch_valid_length: Tensor,
+                  position_embeddings: tuple[ms.Tensor, ms.Tensor],
+                  q_seq_lens: Tensor) -> Tensor:
         seq_length = x.shape[0]
         qkv, _ = self.qkv(x)
         q, k, v = mint.split(
@@ -173,10 +125,12 @@ class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
         #               self.hidden_size_per_attention_head)
         # k = k.reshape(seq_length, self.num_attention_heads_per_partition,
         #               self.hidden_size_per_attention_head)
-        q = q.reshape(seq_length, 
-                      self.num_attention_heads_per_partition*self.hidden_size_per_attention_head)
-        k = k.reshape(seq_length, 
-                      self.num_attention_heads_per_partition*self.hidden_size_per_attention_head)
+        q = q.reshape(
+            seq_length, self.num_attention_heads_per_partition *
+            self.hidden_size_per_attention_head)
+        k = k.reshape(
+            seq_length, self.num_attention_heads_per_partition *
+            self.hidden_size_per_attention_head)
 
         cos, sin = position_embeddings
         origin_dtype = q.dtype
@@ -190,9 +144,15 @@ class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
         # q/k reshape to TH
         q = q.astype(origin_dtype)
         k = k.astype(origin_dtype)
-        q = q.reshape(seq_length, self.num_attention_heads_per_partition * self.hidden_size_per_attention_head)
-        k = k.reshape(seq_length, self.num_attention_heads_per_partition * self.hidden_size_per_attention_head)
-        v = v.reshape(seq_length, self.num_attention_heads_per_partition * self.hidden_size_per_attention_head)
+        q = q.reshape(
+            seq_length, self.num_attention_heads_per_partition *
+            self.hidden_size_per_attention_head)
+        k = k.reshape(
+            seq_length, self.num_attention_heads_per_partition *
+            self.hidden_size_per_attention_head)
+        v = v.reshape(
+            seq_length, self.num_attention_heads_per_partition *
+            self.hidden_size_per_attention_head)
 
         _, _, _, context_layer = self.flash_attention_score(
             q,
@@ -209,7 +169,9 @@ class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
         output, _ = self.proj(context_layer)
         return output
 
+
 class Qwen3_VisionPatchEmbed(nn.Cell):
+
     def __init__(
         self,
         patch_size: int = 14,
@@ -221,11 +183,12 @@ class Qwen3_VisionPatchEmbed(nn.Cell):
         self.patch_size = patch_size
         self.temporal_patch_size = temporal_patch_size
         self.hidden_size = hidden_size
-        # self.dtype = get_current_vllm_config().model_config.dtype
-        self.dtype = ms.bfloat16
+        self.dtype = get_current_vllm_config().model_config.dtype
+        # self.dtype = ms.bfloat16
 
         # Use Dense layer instead of Conv3d for MindSpore compatibility
-        self.proj = ms.nn.Dense(temporal_patch_size * patch_size * patch_size * in_channels,
+        self.proj = ms.nn.Dense(temporal_patch_size * patch_size * patch_size *
+                                in_channels,
                                 hidden_size,
                                 has_bias=True,
                                 dtype=self.dtype)
@@ -236,6 +199,7 @@ class Qwen3_VisionPatchEmbed(nn.Cell):
 
 
 class Qwen3_VisionMLP(nn.Cell):
+
     def __init__(
         self,
         in_features: int,
@@ -246,24 +210,20 @@ class Qwen3_VisionMLP(nn.Cell):
         prefix: str = "",
     ):
         super().__init__()
-        self.linear_fc1 = ColumnParallelLinear(
-            in_features,
-            hidden_features,
-            bias=bias,
-            quant_config=quant_config,
-            return_bias=False,
-            prefix=f"{prefix}.linear_fc1",
-            params_dtype=ms.bfloat16
-        )
-        self.linear_fc2 = RowParallelLinear(
-            hidden_features,
-            in_features,
-            bias=bias,
-            quant_config=quant_config,
-            return_bias=False,
-            prefix=f"{prefix}.linear_fc2",
-            params_dtype=ms.bfloat16
-        )
+        self.linear_fc1 = ColumnParallelLinear(in_features,
+                                               hidden_features,
+                                               bias=bias,
+                                               quant_config=quant_config,
+                                               return_bias=False,
+                                               prefix=f"{prefix}.linear_fc1")
+                                            #    params_dtype=ms.bfloat16)
+        self.linear_fc2 = RowParallelLinear(hidden_features,
+                                            in_features,
+                                            bias=bias,
+                                            quant_config=quant_config,
+                                            return_bias=False,
+                                            prefix=f"{prefix}.linear_fc2")
+                                            # params_dtype=ms.bfloat16)
         self.act_fn = act_fn
 
     def construct(self, x: ms.Tensor):
@@ -272,6 +232,7 @@ class Qwen3_VisionMLP(nn.Cell):
 
 
 class Qwen3_VisionBlock(nn.Cell):
+
     def __init__(
         self,
         dim: int,
@@ -304,24 +265,21 @@ class Qwen3_VisionBlock(nn.Cell):
         )
 
     def construct(
-        self,
-        x: ms.Tensor,
-        batch_valid_length: ms.Tensor,
-        position_embeddings: ms.Tensor,
-        q_seq_lens: list[int] | None = None,  # Only used for xFormers
+            self,
+            x: ms.Tensor,
+            batch_valid_length: ms.Tensor,
+            position_embeddings: ms.Tensor,
+            q_seq_lens: list[int] | None = None,  # Only used for xFormers
     ) -> ms.Tensor:
-        x = x + self.attn(
-            self.norm1(x),
-            batch_valid_length,
-            position_embeddings,
-            q_seq_lens
-        )
+        x = x + self.attn(self.norm1(x), batch_valid_length,
+                          position_embeddings, q_seq_lens)
 
         x = x + self.mlp(self.norm2(x))
         return x
 
 
 class Qwen3_VisionPatchMerger(nn.Cell):
+
     def __init__(
         self,
         d_model: int,
@@ -372,6 +330,7 @@ class Qwen3_VisionPatchMerger(nn.Cell):
 
 
 class Qwen3_VisionTransformer(nn.Cell):
+
     def __init__(
         self,
         vision_config,
@@ -398,26 +357,25 @@ class Qwen3_VisionTransformer(nn.Cell):
             hidden_size=self.hidden_size,
         )
 
-        self.pos_embed = mint.nn.Embedding(self.num_grid_per_side**2, self.hidden_size, dtype=self.dtype)
+        self.pos_embed = mint.nn.Embedding(self.num_grid_per_side**2,
+                                           self.hidden_size,
+                                           dtype=self.dtype)
 
         norm_layer = partial(mint.nn.LayerNorm, eps=norm_eps)
         head_dim = self.hidden_size // self.num_heads
         self.rotary_pos_emb = Qwen2_5_VisionRotaryEmbedding(head_dim // 2)
 
-        self.blocks = nn.CellList(
-            [
-                Qwen3_VisionBlock(
-                    dim=self.hidden_size,
-                    num_heads=self.num_heads,
-                    mlp_hidden_dim=vision_config.intermediate_size,
-                    act_fn=_ACTIVATION_REGISTRY[vision_config.hidden_act],
-                    norm_layer=norm_layer,
-                    quant_config=quant_config,
-                    prefix=f"{prefix}.blocks.{layer_idx}",
-                )
-                for layer_idx in range(vision_config.depth)
-            ]
-        )
+        self.blocks = nn.CellList([
+            Qwen3_VisionBlock(
+                dim=self.hidden_size,
+                num_heads=self.num_heads,
+                mlp_hidden_dim=vision_config.intermediate_size,
+                act_fn=_ACTIVATION_REGISTRY[vision_config.hidden_act],
+                norm_layer=norm_layer,
+                quant_config=quant_config,
+                prefix=f"{prefix}.blocks.{layer_idx}",
+            ) for layer_idx in range(vision_config.depth)
+        ])
         self.merger = Qwen3_VisionPatchMerger(
             d_model=vision_config.out_hidden_size,
             context_dim=self.hidden_size,
@@ -427,20 +385,17 @@ class Qwen3_VisionTransformer(nn.Cell):
             prefix=f"{prefix}.merger",
         )
         if self.deepstack_visual_indexes is not None:
-            self.deepstack_merger_list = nn.CellList(
-                [
-                    Qwen3_VisionPatchMerger(
-                        d_model=vision_config.out_hidden_size,
-                        context_dim=self.hidden_size,
-                        spatial_merge_size=self.spatial_merge_size,
-                        use_postshuffle_norm=True,
-                        norm_layer=norm_layer,
-                        quant_config=quant_config,
-                        prefix=f"{prefix}.deepstack_merger_list.{layer_idx}",
-                    )
-                    for layer_idx in range(len(self.deepstack_visual_indexes))
-                ]
-            )
+            self.deepstack_merger_list = nn.CellList([
+                Qwen3_VisionPatchMerger(
+                    d_model=vision_config.out_hidden_size,
+                    context_dim=self.hidden_size,
+                    spatial_merge_size=self.spatial_merge_size,
+                    use_postshuffle_norm=True,
+                    norm_layer=norm_layer,
+                    quant_config=quant_config,
+                    prefix=f"{prefix}.deepstack_merger_list.{layer_idx}",
+                ) for layer_idx in range(len(self.deepstack_visual_indexes))
+            ])
 
     @property
     def dtype(self) -> ms.dtype:
@@ -472,16 +427,10 @@ class Qwen3_VisionTransformer(nn.Cell):
         deepstack_visual_indexes = self.deepstack_visual_indexes
 
         for layer_num, blk in enumerate(self.blocks):
-            hidden_states = blk(
-                hidden_states,
-                batch_valid_length,
-                position_embeddings,
-                q_seq_lens
-            )
-            if (
-                deepstack_visual_indexes is not None
-                and layer_num in deepstack_visual_indexes
-            ):
+            hidden_states = blk(hidden_states, batch_valid_length,
+                                position_embeddings, q_seq_lens)
+            if (deepstack_visual_indexes is not None
+                    and layer_num in deepstack_visual_indexes):
                 hidden_states_list.append(hidden_states)
 
         hidden_states = self.merger(hidden_states)
@@ -495,8 +444,8 @@ class Qwen3_VisionTransformer(nn.Cell):
             # we cat the original visual features and deepstack features
             # along the feature dim
             hidden_states = mint.cat(
-                processed_hidden_states_list, dim=1
-            )  # [seq_len, hidden_size * (1 + depth_of_deepstack)]
+                processed_hidden_states_list,
+                dim=1)  # [seq_len, hidden_size * (1 + depth_of_deepstack)]
 
         return hidden_states
 
@@ -524,8 +473,8 @@ class Qwen3_VisionTransformer(nn.Cell):
                 param = params_dict[name]
                 if "patch_embed.proj.weight" in name:
                     loaded_weight = loaded_weight[:]
-                    loaded_weight = loaded_weight.reshape(loaded_weight.shape[0],
-                                                            -1)
+                    loaded_weight = loaded_weight.reshape(
+                        loaded_weight.shape[0], -1)
                     param.set_data(ms.Tensor(loaded_weight, dtype=param.dtype))
                 else:
                     weight_loader = getattr(param, "weight_loader",
@@ -536,22 +485,18 @@ class Qwen3_VisionTransformer(nn.Cell):
 
     def set_model_inputs(self):
         x_dtype = get_current_vllm_config().model_config.dtype
-        dyn_x = ms.Tensor(shape=[None, None], dtype=x_dtype) # 1932 * 1092
+        dyn_x = ms.Tensor(shape=[None, None], dtype=x_dtype)  # 1932 * 1092
         dyn_batch_valid_length = ms.Tensor(shape=[None], dtype=ms.int32)
         dyn_q_seq_lens = ms.Tensor(shape=[None], dtype=ms.int32)
         dyn_rotary_pos_emb = ms.Tensor(shape=[None, None], dtype=ms.float32)
         dyn_pos_emb = ms.Tensor(shape=[None, None], dtype=x_dtype)
 
-        self.set_inputs(
-            dyn_x,
-            dyn_batch_valid_length,
-            dyn_q_seq_lens,
-            dyn_rotary_pos_emb,
-            dyn_pos_emb
-        )
+        self.set_inputs(dyn_x, dyn_batch_valid_length, dyn_q_seq_lens,
+                        dyn_rotary_pos_emb, dyn_pos_emb)
 
 
 class Qwen3VLProcessingInfo(Qwen2VLProcessingInfo):
+
     def get_hf_config(self):
         return self.ctx.get_hf_config(Qwen3VLConfig)
 
@@ -565,10 +510,10 @@ class Qwen3VLProcessingInfo(Qwen2VLProcessingInfo):
     def get_tokenizer(self):
         return self.ctx.tokenizer
 
-    def get_image_processor(self, **kwargs: object): #-> Qwen2VLImageProcessorFast:
+    def get_image_processor(self, **kwargs: object):
         return self.get_hf_processor(**kwargs).image_processor
 
-    def get_video_processor(self, **kwargs: object): #-> Qwen3VLVideoProcessor:
+    def get_video_processor(self, **kwargs: object):
         return self.get_hf_processor(**kwargs).video_processor
 
     def _get_vision_info(
@@ -578,7 +523,7 @@ class Qwen3VLProcessingInfo(Qwen2VLProcessingInfo):
         image_height: int,
         num_frames: int = 2,
         do_resize: bool = True,
-        image_processor = None,
+        image_processor=None,
     ) -> tuple[ImageSize, int]:
         if image_processor is None and num_frames > 1:
             image_processor = self.get_video_processor()
@@ -611,9 +556,11 @@ class Qwen3VLProcessingInfo(Qwen2VLProcessingInfo):
                 max_pixels=image_processor.size["longest_edge"],
                 **extra_kwargs,
             )
-            preprocessed_size = ImageSize(width=resized_width, height=resized_height)
+            preprocessed_size = ImageSize(width=resized_width,
+                                          height=resized_height)
         else:
-            preprocessed_size = ImageSize(width=image_width, height=image_height)
+            preprocessed_size = ImageSize(width=image_width,
+                                          height=image_height)
 
         padded_num_frames = num_frames + num_frames % temporal_patch_size
 
@@ -626,9 +573,11 @@ class Qwen3VLProcessingInfo(Qwen2VLProcessingInfo):
 
         return preprocessed_size, num_vision_tokens
 
-    def _get_max_video_frames(self, max_tokens: int, start_num_frames: int = 2) -> int:
+    def _get_max_video_frames(self,
+                              max_tokens: int,
+                              start_num_frames: int = 2) -> int:
         return super()._get_max_video_frames(
-            max_tokens, # start_num_frames=start_num_frames
+            max_tokens,  # start_num_frames=start_num_frames
         )
 
     def get_num_frames_with_most_features(
@@ -636,9 +585,7 @@ class Qwen3VLProcessingInfo(Qwen2VLProcessingInfo):
         seq_len: int,
         mm_counts: Mapping[str, int],
     ) -> int:
-        return super().get_num_frames_with_most_features(
-            seq_len, mm_counts
-        )
+        return super().get_num_frames_with_most_features(seq_len, mm_counts)
 
     def get_max_video_tokens(
         self,
@@ -649,7 +596,8 @@ class Qwen3VLProcessingInfo(Qwen2VLProcessingInfo):
         video_soft_tokens = self.get_num_video_tokens(
             image_width=target_width,
             image_height=target_height,
-            num_frames=self.get_num_frames_with_most_features(seq_len, mm_counts),
+            num_frames=self.get_num_frames_with_most_features(
+                seq_len, mm_counts),
             image_processor=None,
         )
 
@@ -658,19 +606,17 @@ class Qwen3VLProcessingInfo(Qwen2VLProcessingInfo):
         formatted_video_soft_tokens = video_soft_tokens * 12.5
         return int(formatted_video_soft_tokens)
 
-    def _calculate_timestamps(
-        self, indices: list[int] | Tensor, video_fps: float, merge_size: int
-    ):
+    def _calculate_timestamps(self, indices: list[int] | Tensor,
+                              video_fps: float, merge_size: int):
         if not isinstance(indices, list):
             indices = indices.tolist()
         if len(indices) % merge_size != 0:
             # don't update metadata's frames_indices directly
-            indices = indices + [indices[-1]] * (merge_size - len(indices) % merge_size)
+            indices = indices + [indices[-1]
+                                 ] * (merge_size - len(indices) % merge_size)
         timestamps = [idx / video_fps for idx in indices]
-        timestamps = [
-            (timestamps[i] + timestamps[i + merge_size - 1]) / 2
-            for i in range(0, len(timestamps), merge_size)
-        ]
+        timestamps = [(timestamps[i] + timestamps[i + merge_size - 1]) / 2
+                      for i in range(0, len(timestamps), merge_size)]
         return timestamps
 
     def _get_video_second_idx(
@@ -705,17 +651,14 @@ class Qwen3VLProcessingInfo(Qwen2VLProcessingInfo):
                 ),
                 total_num_frames,
             )
-            indices = (
-                np.linspace(0, total_num_frames - 1, num_frames)
-                .round()
-                .astype(int)
-                .tolist()
-            )
+            indices = (np.linspace(0, total_num_frames - 1,
+                                   num_frames).round().astype(int).tolist())
         timestamps = self._calculate_timestamps(indices, video_fps, merge_size)
         return timestamps
 
 
 class Qwen3VLDummyInputsBuilder(BaseDummyInputsBuilder[Qwen3VLProcessingInfo]):
+
     def get_dummy_text(self, mm_counts: Mapping[str, int]) -> str:
         num_images = mm_counts.get("image", 0)
         num_videos = mm_counts.get("video", 0)
@@ -732,35 +675,11 @@ class Qwen3VLDummyInputsBuilder(BaseDummyInputsBuilder[Qwen3VLProcessingInfo]):
     ) -> MultiModalDataDict:
         num_images = mm_counts.get("image", 0)
         num_videos = mm_counts.get("video", 0)
-        # image_overrides = mm_options.get("image") if mm_options else None
-        # video_overrides = mm_options.get("video") if mm_options else None
-        image_overrides = None
-        video_overrides = None
 
-        target_width, target_height = self.info.get_image_size_with_most_features()
+        target_width, target_height = (
+            self.info.get_image_size_with_most_features())
         target_num_frames = self.info.get_num_frames_with_most_features(
-            seq_len, mm_counts
-        )
-
-        # if video_overrides:
-        #     # assert isinstance(video_overrides, VideoDummyOptions)
-        #     num_frames_override = video_overrides.num_frames
-        #     if num_frames_override:
-        #         if num_frames_override > target_num_frames:
-        #             logger.warning(
-        #                 "video.num_frames override (%d) exceeds model's "
-        #                 "maximum number of frames (%d), will be ignored",
-        #                 num_frames_override,
-        #                 target_num_frames,
-        #             )
-        #         if num_frames_override < 2:
-        #             logger.warning(
-        #                 "video.num_frames override (%d) cannot be less "
-        #                 "than 2, will be ignored",
-        #                 num_frames_override,
-        #             )
-        #         target_num_frames = min(target_num_frames, num_frames_override)
-        target_num_frames = max(target_num_frames, 2)
+            seq_len, mm_counts)
 
         target_video_size, _ = self.info._get_vision_info(
             image_width=target_width,
@@ -771,37 +690,16 @@ class Qwen3VLDummyInputsBuilder(BaseDummyInputsBuilder[Qwen3VLProcessingInfo]):
         # NOTE: we need to do this check here since Qwen3-VL resizes video
         # frames depending on how many frames there are.
         width, height = target_video_size.width, target_video_size.height
-        # if video_overrides:
-        #     # assert isinstance(video_overrides, VideoDummyOptions)
-        #     width_override = video_overrides.width
-        #     if width_override:
-        #         if width_override > width:
-        #             logger.warning(
-        #                 "video.width override (%d) exceeds model's "
-        #                 "maximum width (%d), will be ignored",
-        #                 width_override,
-        #                 width,
-        #             )
-        #         width = min(width, width_override)
-        #     height_override = video_overrides.height
-        #     if height_override:
-        #         if height_override > height:
-        #             logger.warning(
-        #                 "video.height override (%d) exceeds model's "
-        #                 "maximum height (%d), will be ignored",
-        #                 height_override,
-        #                 height,
-        #             )
-        #         height = min(height, height_override)
-
         return {
-            "image": self._get_dummy_images(
+            "image":
+            self._get_dummy_images(
                 width=target_width,
                 height=target_height,
                 num_images=num_images,
                 # overrides=image_overrides,
             ),
-            "video": self._get_dummy_videos(
+            "video":
+            self._get_dummy_videos(
                 width=width,
                 height=height,
                 num_frames=target_num_frames,
@@ -817,28 +715,39 @@ class Qwen3VLDummyInputsBuilder(BaseDummyInputsBuilder[Qwen3VLProcessingInfo]):
         num_frames: int,
         num_videos: int,
     ):
-    # ) -> list[VideoItem]:
         video = np.full((num_frames, width, height, 3), 255, dtype=np.uint8)
-        # video_items = []
-        # for i in range(num_videos):
-        #     video_metadata = {
-        #         "fps": 2.0,
-        #         "duration": num_frames / 2.0,
-        #         "total_num_frames": num_frames,
-        #         "frames_indices": [i for i in range(num_frames)],
-        #         "video_backend": "opencv",
-        #         "do_sample_frames": False,
-        #     }
-        #     video_item = (video.copy(), video_metadata)
-        #     video_items.append(video_item)
-        # return video_items
-        return [video] * num_videos
+        video_items = []
+        for i in range(num_videos):
+            video_metadata = {
+                "fps": 2.0,
+                "duration": num_frames / 2.0,
+                "total_num_frames": num_frames,
+                "frames_indices": [i for i in range(num_frames)],
+                "video_backend": "opencv",
+                "do_sample_frames": False,
+            }
+            video_item = (video.copy(), video_metadata)
+            video_items.append(video_item)
+        return video_items
+
+    def get_dummy_processor_inputs(self, seq_len, mm_counts):
+        processor_inputs = super().get_dummy_processor_inputs(
+            seq_len, mm_counts)
+        # HACK(Isotr0py): We set do_resize to False here to reuse Qwen2-VL's
+        # profiling logic, which will be problematic for configurable mm
+        # profiling.
+        # TODO(Isotr0py): Switch to the implementation in
+        # https://github.com/vllm-project/vllm/pull/25557
+        # after supporting configurable mm profiling.
+        processor_inputs.hf_processor_mm_kwargs = {"do_resize": False}
+        return processor_inputs
 
 
-class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo]):
+class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo]
+                                 ):
+
     def _get_data_parser(self) -> MultiModalDataParser:
-        # return MultiModalDataParser(video_needs_metadata=True)
-        return MultiModalDataParser()
+        return MultiModalDataParser(video_needs_metadata=True)
 
     def _call_hf_processor(
         self,
@@ -852,11 +761,8 @@ class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo])
 
         # Separate video processing from image processing. Because the videos
         # are processed into serval image patches
-        if (
-            "videos" in mm_data
-            and isinstance(mm_data["videos"], list)
-            and len(mm_data["videos"]) > 0
-        ):
+        if ("videos" in mm_data and isinstance(mm_data["videos"], list)
+                and len(mm_data["videos"]) > 0):
             video_grid_thw_lst = []
             pixel_values_videos_lst = []
 
@@ -875,12 +781,12 @@ class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo])
                     # qwen_vl_utils already has "do_sample_frames" in
                     # mm_kwargs, don't overwrite it.
                     video_mm_kwargs["do_sample_frames"] = metadata.get(
-                        "do_sample_frames", False
-                    )
+                        "do_sample_frames", False)
 
-                metadata = VideoMetadata(
-                    **{k: metadata[k] for k in metadata if k != "do_sample_frames"}
-                )
+                metadata = VideoMetadata(**{
+                    k: metadata[k]
+                    for k in metadata if k != "do_sample_frames"
+                })
 
                 video_mm_data = dict()
                 video_mm_data["videos"] = [[video_array]]
@@ -892,7 +798,8 @@ class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo])
                     mm_kwargs=video_mm_kwargs,
                 )
                 input_ids = video_outputs.pop("input_ids")
-                video_placeholder = processor.tokenizer.batch_decode(input_ids)[0]
+                video_placeholder = processor.tokenizer.batch_decode(
+                    input_ids)[0]
                 prompt = prompt.replace(
                     "<|vision_start|><|video_pad|><|vision_end|>",
                     video_placeholder,
@@ -900,7 +807,8 @@ class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo])
                 )
 
                 video_grid_thw_lst.append(video_outputs["video_grid_thw"])
-                pixel_values_videos_lst.append(video_outputs["pixel_values_videos"])
+                pixel_values_videos_lst.append(
+                    video_outputs["pixel_values_videos"])
             video_outputs = dict(
                 pixel_values_videos=mint.cat(pixel_values_videos_lst),
                 video_grid_thw=mint.cat(video_grid_thw_lst),
@@ -933,18 +841,14 @@ class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo])
 
         return dict(
             pixel_values=MultiModalFieldConfig.flat_from_sizes(
-                "image", image_grid_sizes
-            ),
+                "image", image_grid_sizes),
             image_embeds=MultiModalFieldConfig.flat_from_sizes(
-                "image", image_grid_sizes
-            ),
+                "image", image_grid_sizes),
             image_grid_thw=MultiModalFieldConfig.batched("image"),
             pixel_values_videos=MultiModalFieldConfig.flat_from_sizes(
-                "video", video_grid_sizes
-            ),
+                "video", video_grid_sizes),
             video_embeds=MultiModalFieldConfig.flat_from_sizes(
-                "video", video_grid_sizes
-            ),
+                "video", video_grid_sizes),
             video_grid_thw=MultiModalFieldConfig.batched("video"),
         )
 
@@ -955,7 +859,8 @@ class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo])
         out_mm_kwargs: MultiModalKwargs,
     ) -> Sequence[PromptUpdate]:
         hf_processor = self.info.get_hf_processor(**hf_processor_mm_kwargs)
-        image_processor = self.info.get_image_processor(**hf_processor_mm_kwargs)
+        image_processor = self.info.get_image_processor(
+            **hf_processor_mm_kwargs)
         tokenizer = self.info.get_tokenizer()
         hf_config = self.info.get_hf_config()
 
@@ -989,28 +894,26 @@ class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo])
                 sampled_fps = sampled_fps[item_idx]
             out_item = None
             timestamps = self.info._get_video_second_idx(
-                metadata, out_item, do_sample_frames, sampled_fps
-            )
+                metadata, out_item, do_sample_frames, sampled_fps)
 
             assert len(timestamps) == grid_thw[0], (
                 f"The timestamps length({len(timestamps)}) should be equal "
-                f"video length ({grid_thw[0]})."
-            )
+                f"video length ({grid_thw[0]}).")
 
             frames_idx_token = [
-                tokenizer.encode(f"<{curr_time:.1f} seconds>", add_special_tokens=False)
+                tokenizer.encode(f"<{curr_time:.1f} seconds>",
+                                 add_special_tokens=False)
                 for curr_time in timestamps
             ]
             num_tokens_per_frame = int(grid_thw[1:].prod()) // merge_length
             placeholder = []
             for frame_idx in frames_idx_token:
                 placeholder.extend(frame_idx)
-                placeholder.extend(
-                    [vision_start_token_id]
-                    + [video_token_id] * num_tokens_per_frame
-                    + [vision_end_token_id]
-                )
-            return PromptUpdateDetails.select_token_id(placeholder, video_token_id)
+                placeholder.extend([vision_start_token_id] +
+                                   [video_token_id] * num_tokens_per_frame +
+                                   [vision_end_token_id])
+            return PromptUpdateDetails.select_token_id(placeholder,
+                                                       video_token_id)
 
         return [
             PromptReplacement(
@@ -1029,16 +932,19 @@ class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo])
 
 
 class Qwen3LLMModel(Qwen3Model):
-    def __init__(self, *, vllm_config: VllmConfig, prefix: str = "",
+
+    def __init__(self,
+                 *,
+                 vllm_config: VllmConfig,
+                 prefix: str = "",
                  deepstack_layers: int = 0):
         super().__init__(vllm_config=vllm_config, prefix=prefix)
         if not get_pp_group().is_first_rank:
             assert self.start_layer >= len(
-                vllm_config.model_config.hf_config.vision_config.deepstack_visual_indexes
-            ), (
-                "start_layer should be greater than or equal to "
-                "len(deepstack_visual_indexes)"
-            )
+                vllm_config.model_config.hf_config.vision_config.
+                deepstack_visual_indexes), (
+                    "start_layer should be greater than or equal to "
+                    "len(deepstack_visual_indexes)")
         self.deepstack_layers = deepstack_layers
 
     def construct(
@@ -1069,24 +975,34 @@ class Qwen3LLMModel(Qwen3Model):
 
         for i in range(self.start_layer, self.end_layer):
             layer = self.layers[i]
-            hidden_states, residual = layer(
-                positions, hidden_states, key_caches[i - self.start_layer],
-                value_caches[i - self.start_layer], slot_mapping, attn_mask,
-                batch_valid_length, q_seq_lens, block_tables, residual)
+            hidden_states, residual = layer(positions, hidden_states,
+                                            key_caches[i - self.start_layer],
+                                            value_caches[i - self.start_layer],
+                                            slot_mapping, attn_mask,
+                                            batch_valid_length, q_seq_lens,
+                                            block_tables, residual)
 
-            if deepstack_input_embeds is not None and i in range(self.deepstack_layers):
-                hidden_states = mint.add(hidden_states, deepstack_input_embeds[i])
+            if deepstack_input_embeds is not None and i in range(
+                    self.deepstack_layers):
+                hidden_states = mint.add(hidden_states,
+                                         deepstack_input_embeds[i])
 
         if not get_pp_group().is_last_rank:
-            return IntermediateTensors(
-                {"hidden_states": hidden_states, "residual": residual}
-            )
+            return IntermediateTensors({
+                "hidden_states": hidden_states,
+                "residual": residual
+            })
         hidden_states, _ = self.norm(hidden_states, residual)
         return hidden_states
 
 
 class Qwen3LLMForCausalLM(Qwen3ForCausalLM):
-    def __init__(self, *, vllm_config: VllmConfig, prefix: str = "", deepstack_layers: int = 0):
+
+    def __init__(self,
+                 *,
+                 vllm_config: VllmConfig,
+                 prefix: str = "",
+                 deepstack_layers: int = 0):
         super(Qwen3ForCausalLM, self).__init__(vllm_config=vllm_config)
         config = vllm_config.model_config.hf_config.text_config
         quant_config = vllm_config.quant_config
@@ -1096,19 +1012,17 @@ class Qwen3LLMForCausalLM(Qwen3ForCausalLM):
         qwen3_config = vllm_config.with_hf_config(
             config, architectures=["Qwen3ForCausalLM"])
 
-        self.model = Qwen3LLMModel(
-            vllm_config=qwen3_config, prefix=prefix,
-            deepstack_layers=deepstack_layers
-        )
-        self.lm_head = ParallelLMHead(
-            config.vocab_size, config.hidden_size, quant_config=quant_config
-        )
+        self.model = Qwen3LLMModel(vllm_config=qwen3_config,
+                                   prefix=prefix,
+                                   deepstack_layers=deepstack_layers)
+        self.lm_head = ParallelLMHead(config.vocab_size,
+                                      config.hidden_size,
+                                      quant_config=quant_config)
         if self.config.tie_word_embeddings:
             self.lm_head.weight = self.model.embed_tokens.weight
         self.logits_processor = LogitsProcessor(config.vocab_size)
         self.make_empty_intermediate_tensors = (
-            self.model.make_empty_intermediate_tensors
-        )
+            self.model.make_empty_intermediate_tensors)
 
 
 @MULTIMODAL_REGISTRY.register_processor(
@@ -1117,8 +1031,8 @@ class Qwen3LLMForCausalLM(Qwen3ForCausalLM):
     dummy_inputs=Qwen3VLDummyInputsBuilder,
 )
 class Qwen3VLForConditionalGeneration(
-    NativeModel,
-    SupportsMultiModal,
+        NativeModel,
+        SupportsMultiModal,
 ):
     packed_modules_mapping = {
         "qkv_proj": [
@@ -1138,8 +1052,7 @@ class Qwen3VLForConditionalGeneration(
             "model.visual.": "visual.",
             "lm_head.": "language_model.lm_head.",
             "model.language_model.": "language_model.model.",
-        }
-    )
+        })
 
     @classmethod
     def get_placeholder_str(cls, modality: str, i: int) -> str | None:
@@ -1176,9 +1089,9 @@ class Qwen3VLForConditionalGeneration(
         ) if self.use_deepstack else 0
 
         self.language_model = Qwen3LLMForCausalLM(
-            vllm_config=vllm_config, prefix=maybe_prefix(prefix, "language_model"),
-            deepstack_layers=self.deepstack_num_level
-        )
+            vllm_config=vllm_config,
+            prefix=maybe_prefix(prefix, "language_model"),
+            deepstack_layers=self.deepstack_num_level)
         self.model = self.language_model.model
         self.text_config = config.text_config
         self.lm_head = self.language_model.lm_head
@@ -1192,24 +1105,22 @@ class Qwen3VLForConditionalGeneration(
             function=self.model.embed_tokens, jit_level='O0')
 
         self.make_empty_intermediate_tensors = (
-            self.language_model.make_empty_intermediate_tensors
-        )
+            self.language_model.make_empty_intermediate_tensors)
 
         # register buffer for deepstack
         if self.use_deepstack and self.visual is not None:
             self.deepstack_input_embeds = [
                 mint.zeros(
                     (vllm_config.scheduler_config.max_num_batched_tokens,
-                    config.text_config.hidden_size),
-                    dtype=self.model_config.dtype
-                )
+                     config.text_config.hidden_size),
+                    dtype=self.model_config.dtype)
                 for _ in range(self.deepstack_num_level)
             ]
         else:
             self.deepstack_input_embeds = None
         self.visual_dim = config.vision_config.out_hidden_size
         self.multiscale_dim = self.visual_dim * self.deepstack_num_level
-        head_dim = (self.vision_config.hidden_size // 
+        head_dim = (self.vision_config.hidden_size //
                     self.vision_config.num_heads)
         self.rotary_pos_emb_full = Qwen2_5_VisionRotaryEmbedding(head_dim // 2)
 
@@ -1223,7 +1134,8 @@ class Qwen3VLForConditionalGeneration(
             dtype=self.model_config.dtype,
             max_model_len=self.model_config.max_model_len)
         self.kv_caches = [
-            AttentionWrapper() for i in range(self.text_config.num_hidden_layers)
+            AttentionWrapper()
+            for i in range(self.text_config.num_hidden_layers)
         ]
 
         compilation_config = vllm_config.compilation_config
@@ -1233,27 +1145,28 @@ class Qwen3VLForConditionalGeneration(
             compilation_config.static_forward_context[str(
                 i)] = self.kv_caches[i]
 
-    def _get_deepstack_input_embeds(self, num_tokens: int) -> IntermediateTensors:
+    def _get_deepstack_input_embeds(self,
+                                    num_tokens: int) -> IntermediateTensors:
         # get deepstack_input_embeds from buffer, and clear the buffer
         deepstack_input_embeds = [self.deepstack_input_embeds[idx][:num_tokens] \
                                   for idx in range(self.deepstack_num_level)]
         deepstack_input_embeds = mint.stack(deepstack_input_embeds, dim=0)
         return deepstack_input_embeds
 
-    def _set_deepstack_input_embeds(self, deepstack_input_embeds: ms.Tensor) -> None:
+    def _set_deepstack_input_embeds(self,
+                                    deepstack_input_embeds: ms.Tensor) -> None:
         # set deepstack_input_embeds to buffer
         num_tokens = deepstack_input_embeds.shape[1]
         if num_tokens > self.deepstack_input_embeds[0].shape[0]:
             self.deepstack_input_embeds = [
                 mint.zeros(
-                    (num_tokens,
-                    self.config.text_config.hidden_size),
+                    (num_tokens, self.config.text_config.hidden_size),
                     dtype=self.deepstack_input_embeds[0].dtype,
-                )
-                for _ in range(self.deepstack_num_level)
+                ) for _ in range(self.deepstack_num_level)
             ]
         for idx in range(self.deepstack_num_level):
-            self.deepstack_input_embeds[idx][:num_tokens] = deepstack_input_embeds[idx]
+            self.deepstack_input_embeds[
+                idx][:num_tokens] = deepstack_input_embeds[idx]
 
     def _clear_deepstack_input_embeds(self, num_tokens: int) -> None:
         # clear deepstack_input_embeds in buffer
@@ -1261,27 +1174,24 @@ class Qwen3VLForConditionalGeneration(
             for idx in range(self.deepstack_num_level):
                 self.deepstack_input_embeds[idx][:num_tokens].zero_()
 
-    def _validate_and_reshape_mm_tensor(
-        self, mm_input: object, name: str
-    ) -> Tensor:
+    def _validate_and_reshape_mm_tensor(self, mm_input: object,
+                                        name: str) -> Tensor:
         if not isinstance(mm_input, (Tensor, list)):
-            raise ValueError(f"Incorrect type of {name}. Got type: {type(mm_input)}")
+            raise ValueError(
+                f"Incorrect type of {name}. Got type: {type(mm_input)}")
         if isinstance(mm_input, Tensor):
             if mm_input.ndim == 2:
                 return mm_input
             if mm_input.ndim != 3:
-                raise ValueError(
-                    f"{name} should be 2D or batched 3D tensor. "
-                    f"Got ndim: {mm_input.ndim} "
-                    f"(shape={mm_input.shape})"
-                )
+                raise ValueError(f"{name} should be 2D or batched 3D tensor. "
+                                 f"Got ndim: {mm_input.ndim} "
+                                 f"(shape={mm_input.shape})")
             return mm_input.reshape(-1, mm_input.shape[-1])
         else:
             return mint.concat(mm_input)
 
     def _parse_and_validate_image_input(
-        self, **kwargs: object
-    ) -> Qwen2_5_VLImageInputs | None:
+            self, **kwargs: object) -> Qwen2_5_VLImageInputs | None:
         pixel_values = kwargs.pop("pixel_values", None)
         image_embeds = kwargs.pop("image_embeds", None)
         image_grid_thw = kwargs.pop("image_grid_thw", None)
@@ -1291,17 +1201,13 @@ class Qwen3VLForConditionalGeneration(
 
         if pixel_values is not None:
             pixel_values = self._validate_and_reshape_mm_tensor(
-                pixel_values, "image pixel values"
-            )
+                pixel_values, "image pixel values")
             image_grid_thw = self._validate_and_reshape_mm_tensor(
-                image_grid_thw, "image grid_thw"
-            )
+                image_grid_thw, "image grid_thw")
 
             if not isinstance(pixel_values, (Tensor, list)):
-                raise ValueError(
-                    "Incorrect type of image pixel values. "
-                    f"Got type: {type(pixel_values)}"
-                )
+                raise ValueError("Incorrect type of image pixel values. "
+                                 f"Got type: {type(pixel_values)}")
 
             return Qwen2_5_VLImagePixelInputs(
                 type="pixel_values",
@@ -1311,17 +1217,13 @@ class Qwen3VLForConditionalGeneration(
 
         if image_embeds is not None:
             image_embeds = self._validate_and_reshape_mm_tensor(
-                image_embeds, "image embeds"
-            )
+                image_embeds, "image embeds")
             image_grid_thw = self._validate_and_reshape_mm_tensor(
-                image_grid_thw, "image grid_thw"
-            )
+                image_grid_thw, "image grid_thw")
 
             if not isinstance(image_embeds, Tensor):
-                raise ValueError(
-                    "Incorrect type of image embeddings. "
-                    f"Got type: {type(image_embeds)}"
-                )
+                raise ValueError("Incorrect type of image embeddings. "
+                                 f"Got type: {type(image_embeds)}")
             return Qwen2_5_VLImageEmbeddingInputs(
                 type="image_embeds",
                 image_embeds=image_embeds,
@@ -1329,8 +1231,7 @@ class Qwen3VLForConditionalGeneration(
             )
 
     def _parse_and_validate_video_input(
-        self, **kwargs: object
-    ) -> Qwen2_5_VLVideoInputs | None:
+            self, **kwargs: object) -> Qwen2_5_VLVideoInputs | None:
         pixel_values_videos = kwargs.pop("pixel_values_videos", None)
         video_embeds = kwargs.pop("video_embeds", None)
         video_grid_thw = kwargs.pop("video_grid_thw", None)
@@ -1341,11 +1242,9 @@ class Qwen3VLForConditionalGeneration(
 
         if pixel_values_videos is not None:
             pixel_values_videos = self._validate_and_reshape_mm_tensor(
-                pixel_values_videos, "video pixel values"
-            )
+                pixel_values_videos, "video pixel values")
             video_grid_thw = self._validate_and_reshape_mm_tensor(
-                video_grid_thw, "video grid_thw"
-            )
+                video_grid_thw, "video grid_thw")
 
             return Qwen2_5_VLVideoPixelInputs(
                 type="pixel_values_videos",
@@ -1356,26 +1255,20 @@ class Qwen3VLForConditionalGeneration(
 
         if video_embeds is not None:
             video_embeds = self._validate_and_reshape_mm_tensor(
-                video_embeds, "video embeds"
-            )
+                video_embeds, "video embeds")
             video_grid_thw = self._validate_and_reshape_mm_tensor(
-                video_grid_thw, "video grid_thw"
-            )
+                video_grid_thw, "video grid_thw")
 
             if not isinstance(video_embeds, ms.Tensor):
-                raise ValueError(
-                    "Incorrect type of video embeddings. "
-                    f"Got type: {type(video_embeds)}"
-                )
+                raise ValueError("Incorrect type of video embeddings. "
+                                 f"Got type: {type(video_embeds)}")
             return Qwen2_5_VLVideoEmbeddingInputs(
                 type="video_embeds",
                 video_embeds=video_embeds,
                 video_grid_thw=video_grid_thw,
             )
 
-    def _process_image_input(
-        self, image_input
-    ) -> tuple[Tensor, ...]:
+    def _process_image_input(self, image_input) -> tuple[Tensor, ...]:
         if image_input["type"] == "image_embeds":
             return image_input["image_embeds"].type(self.visual.dtype)
 
@@ -1388,9 +1281,10 @@ class Qwen3VLForConditionalGeneration(
         grid_thw_1 = grid_thw.index_select(1, ms.Tensor([1])).reshape(-1)
         grid_thw_2 = grid_thw.index_select(1, ms.Tensor([2])).reshape(-1)
         grid_thw_0 = grid_thw.index_select(1, ms.Tensor([0])).reshape(-1)
-        batch_valid_length = mint.repeat_interleave(grid_thw_1 * grid_thw_2, grid_thw_0).astype(ms.int32)
-        image_embeds = self.visual(pixel_values, batch_valid_length, batch_valid_length,
-                                   rotary_pos_emb, pos_emb)
+        batch_valid_length = mint.repeat_interleave(
+            grid_thw_1 * grid_thw_2, grid_thw_0).astype(ms.int32)
+        image_embeds = self.visual(pixel_values, batch_valid_length,
+                                   batch_valid_length, rotary_pos_emb, pos_emb)
         # Split concatenated embeddings for each image item.
         merge_size = self.visual.spatial_merge_size
         sizes = grid_thw.prod(-1) // merge_size // merge_size
@@ -1398,8 +1292,7 @@ class Qwen3VLForConditionalGeneration(
         return image_embeds.split(sizes.tolist())
 
     def _process_video_input(
-        self, video_input: Qwen2_5_VLVideoInputs
-    ) -> tuple[Tensor, ...]:
+            self, video_input: Qwen2_5_VLVideoInputs) -> tuple[Tensor, ...]:
         if video_input["type"] == "video_embeds":
             return video_input["video_embeds"].type(self.visual.dtype)
 
@@ -1412,9 +1305,10 @@ class Qwen3VLForConditionalGeneration(
         grid_thw_1 = grid_thw.index_select(1, ms.Tensor([1])).reshape(-1)
         grid_thw_2 = grid_thw.index_select(1, ms.Tensor([2])).reshape(-1)
         grid_thw_0 = grid_thw.index_select(1, ms.Tensor([0])).reshape(-1)
-        batch_valid_length = mint.repeat_interleave(grid_thw_1 * grid_thw_2, grid_thw_0).astype(ms.int32)
-        image_embeds = self.visual(pixel_values, batch_valid_length, batch_valid_length,
-                                   rotary_pos_emb, pos_emb)
+        batch_valid_length = mint.repeat_interleave(
+            grid_thw_1 * grid_thw_2, grid_thw_0).astype(ms.int32)
+        image_embeds = self.visual(pixel_values, batch_valid_length,
+                                   batch_valid_length, rotary_pos_emb, pos_emb)
         # Split concatenated embeddings for each image item.
         merge_size = self.visual.spatial_merge_size
         sizes = grid_thw.prod(-1) // merge_size // merge_size
@@ -1424,29 +1318,23 @@ class Qwen3VLForConditionalGeneration(
     def _parse_and_validate_multimodal_inputs(self, **kwargs: object) -> dict:
         mm_input_by_modality = {}
         for input_key in kwargs:
-            if (
-                input_key in ("pixel_values", "image_embeds")
-                and "image" not in mm_input_by_modality
-            ):
-                mm_input_by_modality["image"] = self._parse_and_validate_image_input(
-                    **kwargs
-                )
-            if (
-                input_key in ("pixel_values_videos", "video_embeds")
-                and "video" not in mm_input_by_modality
-            ):
-                mm_input_by_modality["video"] = self._parse_and_validate_video_input(
-                    **kwargs
-                )
+            if (input_key in ("pixel_values", "image_embeds")
+                    and "image" not in mm_input_by_modality):
+                mm_input_by_modality[
+                    "image"] = self._parse_and_validate_image_input(**kwargs)
+            if (input_key in ("pixel_values_videos", "video_embeds")
+                    and "video" not in mm_input_by_modality):
+                mm_input_by_modality[
+                    "video"] = self._parse_and_validate_video_input(**kwargs)
         return mm_input_by_modality
 
     def get_language_model(self):
         return self.language_model
 
     def get_multimodal_embeddings(
-        self, **kwargs: object
-    ) -> MultiModalEmbeddings | None:
-        mm_input_by_modality = self._parse_and_validate_multimodal_inputs(**kwargs)
+            self, **kwargs: object) -> MultiModalEmbeddings | None:
+        mm_input_by_modality = self._parse_and_validate_multimodal_inputs(
+            **kwargs)
         if not mm_input_by_modality:
             return None
 
@@ -1484,16 +1372,15 @@ class Qwen3VLForConditionalGeneration(
             dim=-1,
         )
 
-        multimodal_embeddings = mint.split(
-            multimodal_embeddings_main, visual_lens, dim=0
-        )
+        multimodal_embeddings = mint.split(multimodal_embeddings_main,
+                                           visual_lens,
+                                           dim=0)
         multimodal_embeddings_multiscale = mint.split(
-            multimodal_embeddings_multiscale, visual_lens, dim=0
-        )
+            multimodal_embeddings_multiscale, visual_lens, dim=0)
 
         deepstack_input_embeds = inputs_embeds.new_zeros(
-            inputs_embeds.shape[0], self.deepstack_num_level * inputs_embeds.shape[1]
-        )
+            inputs_embeds.shape[0],
+            self.deepstack_num_level * inputs_embeds.shape[1])
 
         deepstack_input_embeds = _merge_multimodal_embeddings(
             inputs_embeds=deepstack_input_embeds,
@@ -1501,8 +1388,7 @@ class Qwen3VLForConditionalGeneration(
             is_multimodal=is_multimodal,
         )
         deepstack_input_embeds = deepstack_input_embeds.view(
-            inputs_embeds.shape[0], self.deepstack_num_level, self.visual_dim
-        )
+            inputs_embeds.shape[0], self.deepstack_num_level, self.visual_dim)
         deepstack_input_embeds = deepstack_input_embeds.permute(1, 0, 2)
 
         return deepstack_input_embeds, multimodal_embeddings
@@ -1517,8 +1403,9 @@ class Qwen3VLForConditionalGeneration(
         if multimodal_embeddings is None or len(multimodal_embeddings) == 0:
             return inputs_embeds
 
-        placeholder_token_id = [self.config.image_token_id,
-                                self.config.video_token_id]
+        placeholder_token_id = [
+            self.config.image_token_id, self.config.video_token_id
+        ]
         is_multimodal = ms.numpy.isin(input_ids, placeholder_token_id)
 
         if self.use_deepstack:
@@ -1555,14 +1442,10 @@ class Qwen3VLForConditionalGeneration(
         if intermediate_tensors is not None:
             inputs_embeds = None
 
-        if (
-            self.use_deepstack
-            and inputs_embeds is not None
-            and get_pp_group().is_first_rank
-        ):
+        if (self.use_deepstack and inputs_embeds is not None
+                and get_pp_group().is_first_rank):
             deepstack_input_embeds = self._get_deepstack_input_embeds(
-                inputs_embeds.shape[0]
-            )
+                inputs_embeds.shape[0])
         else:
             deepstack_input_embeds = None
 
@@ -1586,7 +1469,8 @@ class Qwen3VLForConditionalGeneration(
     ) -> ms.Tensor | None:
         return self.language_model.compute_logits(hidden_states)
 
-    def load_weights(self, weights: Iterable[tuple[str, ms.Tensor]]) -> set[str]:
+    def load_weights(self, weights: Iterable[tuple[str,
+                                                   ms.Tensor]]) -> set[str]:
         params_dict = self.get_params_dict()
         loaded_param = set()
         visual_load = set()
@@ -1602,12 +1486,13 @@ class Qwen3VLForConditionalGeneration(
                 # Handle other weights
                 if name in params_dict:
                     param = params_dict[name]
-                    weight_loader = getattr(param, "weight_loader", default_weight_loader)
+                    weight_loader = getattr(param, "weight_loader",
+                                            default_weight_loader)
                     weight_loader(param, weight)
                     loaded_param.add(name)
         loaded_param.update(visual_load)
         loaded_param.update(text_load)
-        return None #loaded_param talker not supported yet
+        return None  #loaded_param talker not supported yet
 
     def get_mm_mapping(self) -> MultiModelKeys:
         """
@@ -1647,19 +1532,22 @@ class Qwen3VLForConditionalGeneration(
         rotary_pos_emb = rotary_pos_emb_full[pos_ids].flatten(1)
         return rotary_pos_emb
 
-    def fast_pos_embed_interpolate(self, grid_thw: list[list[int]]) -> ms.Tensor:
+    def fast_pos_embed_interpolate(self,
+                                   grid_thw: list[list[int]]) -> ms.Tensor:
         num_grid_per_side = self.visual.num_grid_per_side
         m_size = self.visual.spatial_merge_size
         hidden_dim = self.visual.pos_embed.embedding_dim
 
         outputs = []
         for t, h, w in grid_thw:
-            h_idxs = mint.linspace(
-                0, num_grid_per_side - 1, h, dtype=ms.float32
-            )
-            w_idxs = mint.linspace(
-                0, num_grid_per_side - 1, w, dtype=ms.float32
-            )
+            h_idxs = mint.linspace(0,
+                                   num_grid_per_side - 1,
+                                   h,
+                                   dtype=ms.float32)
+            w_idxs = mint.linspace(0,
+                                   num_grid_per_side - 1,
+                                   w,
+                                   dtype=ms.float32)
 
             h_floor = h_idxs.astype(ms.int64)
             w_floor = w_idxs.astype(ms.int64)
@@ -1671,8 +1559,12 @@ class Qwen3VLForConditionalGeneration(
 
             # Create meshgrid view for all h, w vars
             dh_grid, dw_grid = mint.meshgrid(dh, dw, indexing="ij")
-            h_floor_grid, w_floor_grid = mint.meshgrid(h_floor, w_floor, indexing="ij")
-            h_ceil_grid, w_ceil_grid = mint.meshgrid(h_ceil, w_ceil, indexing="ij")
+            h_floor_grid, w_floor_grid = mint.meshgrid(h_floor,
+                                                       w_floor,
+                                                       indexing="ij")
+            h_ceil_grid, w_ceil_grid = mint.meshgrid(h_ceil,
+                                                     w_ceil,
+                                                     indexing="ij")
             h_floor_grid_idx = h_floor_grid * num_grid_per_side
             h_ceil_grid_idx = h_ceil_grid * num_grid_per_side
 
@@ -1693,7 +1585,8 @@ class Qwen3VLForConditionalGeneration(
             idx10 = h_ceil_grid_idx + w_floor_grid
             idx11 = h_ceil_grid_idx + w_ceil_grid
 
-            indices = mint.stack([idx00, idx01, idx10, idx11], dim=0).reshape(4, -1)
+            indices = mint.stack([idx00, idx01, idx10, idx11],
+                                 dim=0).reshape(4, -1)
             weights = mint.stack([w00, w01, w10, w11], dim=0).reshape(4, -1, 1)
             weights = weights.astype(self.visual.dtype)
 
@@ -1704,10 +1597,10 @@ class Qwen3VLForConditionalGeneration(
 
             combined = combined.view(h * w, hidden_dim)
             repeated = combined.unsqueeze(0).expand(t, -1, -1)
-            repeated = repeated.view(
-                t, h // m_size, m_size, w // m_size, m_size, hidden_dim
-            )
-            repeated = repeated.permute(0, 1, 3, 2, 4, 5).reshape(-1, hidden_dim)
+            repeated = repeated.view(t, h // m_size, m_size, w // m_size,
+                                     m_size, hidden_dim)
+            repeated = repeated.permute(0, 1, 3, 2, 4,
+                                        5).reshape(-1, hidden_dim)
             outputs.append(repeated)
 
         return mint.cat(outputs, dim=0)
@@ -1771,10 +1664,10 @@ class Qwen3VLForConditionalGeneration(
                                             dtype=self.model_config.dtype)
 
         self.ready_model.set_inputs(
-            dyn_input_ids, dyn_position_ids, dyn_key_caches,
-            dyn_value_caches, dyn_slot_mapping, dynamic_attention_mask,
-            dyn_batch_valid_length, dyn_q_seq_lens, dyn_block_tables,
-            dyn_intermediate_tensors, dyn_inputs_embeds, dyn_deepstack_input_embeds)
+            dyn_input_ids, dyn_position_ids, dyn_key_caches, dyn_value_caches,
+            dyn_slot_mapping, dynamic_attention_mask, dyn_batch_valid_length,
+            dyn_q_seq_lens, dyn_block_tables, dyn_intermediate_tensors,
+            dyn_inputs_embeds, dyn_deepstack_input_embeds)
 
         dynamic_hidden_states = Tensor(shape=[None, None],
                                        dtype=self.model_config.dtype)
