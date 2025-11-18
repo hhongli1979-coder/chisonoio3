@@ -39,6 +39,64 @@ from vllm_mindspore.scripts import env_setup
 
 env_setup()
 
+# 2. use mindone to patch transformers
+import transformers
+
+from mindone.transformers import ProcessorMixin
+transformers.ProcessorMixin = ProcessorMixin
+transformers.processing_utils.ProcessorMixin = ProcessorMixin
+
+from mindone.transformers import AutoProcessor
+transformers.AutoProcessor = AutoProcessor
+transformers.models.auto.processing_auto.AutoProcessor = AutoProcessor
+
+from mindone.transformers import AutoImageProcessor
+transformers.AutoImageProcessor = AutoImageProcessor
+
+import importlib
+import sys
+import types
+
+def _patch_processing_modules():
+    import mindone.transformers.models as mo_models
+    import transformers.models as tf_models
+
+    # Gather all modules in mindone.transformers.models
+    for attr in dir(mo_models):
+        if attr.startswith("_"):
+            continue
+        try:
+            mo_submod = getattr(mo_models, attr)
+            tf_submod = getattr(tf_models, attr, None)
+        except Exception:
+            continue
+        if not isinstance(mo_submod, types.ModuleType):
+            continue
+
+        # Get all "processing_"* or "*processing*" or "image_processing_"* in mindone
+        for sub_attr in dir(mo_submod):
+            if ("processing" in sub_attr):
+                try:
+                    mo_proc_mod = getattr(mo_submod, sub_attr)
+                except Exception:
+                    continue
+
+                # Try to get matching transformers module
+                tf_modname = f"transformers.models.{attr}.{sub_attr}"
+                mo_modname = f"mindone.transformers.models.{attr}.{sub_attr}"
+                if tf_modname in sys.modules and mo_modname in sys.modules:
+                    sys.modules[tf_modname] = sys.modules[mo_modname]
+                else:
+                    # Try to import if not already loaded
+                    try:
+                        tf_mod = importlib.import_module(tf_modname)
+                        mo_mod = importlib.import_module(mo_modname)
+                        sys.modules[tf_modname] = sys.modules[mo_modname]
+                    except Exception:
+                        continue
+
+_patch_processing_modules()
+
 is_dispatch_req_only_by_p0_for_dp = True
 
 # 2. update the log configuration ahead of other modifications.
