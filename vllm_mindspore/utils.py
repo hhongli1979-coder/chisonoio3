@@ -28,7 +28,8 @@ import tempfile
 import uuid
 from enum import Enum
 from pathlib import Path
-from typing import TYPE_CHECKING, Generator, List, Optional, Tuple, Union
+from typing import (TYPE_CHECKING, Callable, Generator, Generic, List, Mapping,
+                    Optional, Tuple, Union)
 
 import numpy as np
 import torch
