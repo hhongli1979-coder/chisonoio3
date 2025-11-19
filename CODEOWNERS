@@ -12,9 +12,7 @@
 
 # The maintainers of vllm_mindspore/.
 /vllm_mindspore/ @erpim @tronzhang
-/vllm_mindspore/attention/ @erpim @wang_shaocong
 /vllm_mindspore/distributed/ @zlq2020 @tronzhang
-/vllm_mindspore/engine/ @zlq2020 @tronzhang
 /vllm_mindspore/entrypoints/ @panshaowu @zlq2020
 /vllm_mindspore/executor/ @zlq2020 @tronzhang
 /vllm_mindspore/inputs/ @zlq2020 @tronzhang
