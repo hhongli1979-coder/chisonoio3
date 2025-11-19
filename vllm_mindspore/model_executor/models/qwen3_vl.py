@@ -61,11 +61,14 @@ from vllm.multimodal.profiling import BaseDummyInputsBuilder
 from vllm.sequence import IntermediateTensors
 from vllm.utils import is_list_of
 
-import ms_custom_ops
+from vllm_mindspore.model_executor.layers.activation import (
+    _ACTIVATION_REGISTRY)
 from vllm_mindspore.model_executor.layers.linear import (ColumnParallelLinear,
                                                          RowParallelLinear)
 from vllm_mindspore.model_executor.layers.logits_processor import (
     LogitsProcessor)
+from vllm_mindspore.model_executor.layers.rotary_embedding import (
+    _apply_rotary_emb)
 from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import (
     ParallelLMHead)
 from vllm_mindspore.model_executor.model_loader.weight_utils import (
@@ -86,8 +89,6 @@ from vllm_mindspore.model_executor.models.qwen3 import (Qwen3ForCausalLM,
 from vllm_mindspore.model_executor.models.utils import (
     WeightsMapper, _merge_multimodal_embeddings, maybe_prefix)
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
-from vllm_mindspore.model_executor.layers.rotary_embedding import _apply_rotary_emb
-from vllm_mindspore.model_executor.layers.activation import _ACTIVATION_REGISTRY
 
 _pynative_executor.set_enable_grad(False)
 
@@ -262,11 +263,11 @@ class Qwen3_VisionBlock(nn.Cell):
         )
 
     def construct(
-            self,
-            x: ms.Tensor,
-            batch_valid_length: ms.Tensor,
-            position_embeddings: ms.Tensor,
-            q_seq_lens: ms.Tensor,
+        self,
+        x: ms.Tensor,
+        batch_valid_length: ms.Tensor,
+        position_embeddings: ms.Tensor,
+        q_seq_lens: ms.Tensor,
     ) -> ms.Tensor:
         x = x + self.attn(self.norm1(x), batch_valid_length,
                           position_embeddings, q_seq_lens)
@@ -444,7 +445,6 @@ class Qwen3_VisionTransformer(nn.Cell):
     def load_weights(self, weights: Iterable[tuple[str, Tensor]],
                      params_dict: dict[str, Parameter]) -> set[str]:
         stacked_params_mapping = [
-            # (param_name, shard_name, shard_id)
             ("attn.qkv.", "attn.q.", "q"),
             ("attn.qkv.", "attn.k.", "k"),
             ("attn.qkv.", "attn.v.", "v"),
@@ -568,9 +568,8 @@ class Qwen3VLProcessingInfo(Qwen2VLProcessingInfo):
     def _get_max_video_frames(self,
                               max_tokens: int,
                               start_num_frames: int = 2) -> int:
-        return super()._get_max_video_frames(
-            max_tokens, start_num_frames=start_num_frames
-        )
+        return super()._get_max_video_frames(max_tokens,
+                                             start_num_frames=start_num_frames)
 
     def get_num_frames_with_most_features(
         self,
@@ -688,7 +687,6 @@ class Qwen3VLDummyInputsBuilder(BaseDummyInputsBuilder[Qwen3VLProcessingInfo]):
                 width=target_width,
                 height=target_height,
                 num_images=num_images,
-                # overrides=image_overrides,
             ),
             "video":
             self._get_dummy_videos(
@@ -721,18 +719,6 @@ class Qwen3VLDummyInputsBuilder(BaseDummyInputsBuilder[Qwen3VLProcessingInfo]):
             video_item = (video.copy(), video_metadata)
             video_items.append(video_item)
         return video_items
-
-    # def get_dummy_processor_inputs(self, seq_len, mm_counts):
-    #     processor_inputs = super().get_dummy_processor_inputs(
-    #         seq_len, mm_counts)
-    #     # HACK(Isotr0py): We set do_resize to False here to reuse Qwen2-VL's
-    #     # profiling logic, which will be problematic for configurable mm
-    #     # profiling.
-    #     # TODO(Isotr0py): Switch to the implementation in
-    #     # https://github.com/vllm-project/vllm/pull/25557
-    #     # after supporting configurable mm profiling.
-    #     processor_inputs.hf_processor_mm_kwargs = {"do_resize": False}
-    #     return processor_inputs
 
 
 class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo]
@@ -865,7 +851,6 @@ class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo]
         def get_image_replacement_qwen3vl(item_idx: int):
             out_item = out_mm_kwargs["image"][item_idx]
             grid_thw = out_item["image_grid_thw"].data
-            # grid_thw = out_mm_kwargs["image_grid_thw"][item_idx]
 
             assert isinstance(grid_thw, Tensor)
 
@@ -875,7 +860,6 @@ class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo]
         def get_video_replacement_qwen3vl(item_idx: int):
             out_item = out_mm_kwargs["video"][item_idx]
             grid_thw = out_item["video_grid_thw"].data
-            # grid_thw = out_mm_kwargs["video_grid_thw"][item_idx]
 
             assert isinstance(grid_thw, Tensor)
 
@@ -1038,7 +1022,7 @@ class Qwen3VLForConditionalGeneration(
         ],
     }
 
-    #TODO: To support 'mm_encoder_tp_mode == "data"', 
+    #TODO: To support 'mm_encoder_tp_mode == "data"',
     # Linear in layers should be refactored first.
     supports_encoder_tp_data = False
 
@@ -1082,7 +1066,8 @@ class Qwen3VLForConditionalGeneration(
                 prefix=maybe_prefix(prefix, "visual"),
             )
             self.visual.set_model_inputs()
-            self.visual.construct = ms.jit(function=self.visual, jit_level='O0')
+            self.visual.construct = ms.jit(function=self.visual,
+                                           jit_level='O0')
 
         self.use_deepstack = hasattr(config.vision_config,
                                      'deepstack_visual_indexes')
@@ -1123,7 +1108,8 @@ class Qwen3VLForConditionalGeneration(
         self.visual_dim = config.vision_config.out_hidden_size
         self.multiscale_dim = self.visual_dim * self.deepstack_num_level
 
-        head_dim = vision_config.hidden_size // vision_config.num_heads
+        head_dim = (self.vision_config.hidden_size //
+                    self.vision_config.num_heads)
         self.rotary_pos_emb_full = Qwen2_5_VisionRotaryEmbedding(head_dim // 2)
 
     def common_preprocess(self, vllm_config, prefix=""):
@@ -1150,8 +1136,9 @@ class Qwen3VLForConditionalGeneration(
     def _get_deepstack_input_embeds(self,
                                     num_tokens: int) -> IntermediateTensors:
         # get deepstack_input_embeds from buffer, and clear the buffer
-        deepstack_input_embeds = [self.deepstack_input_embeds[idx][:num_tokens] \
-                                  for idx in range(self.deepstack_num_level)]
+        deepstack_input_embeds = \
+            [self.deepstack_input_embeds[idx][:num_tokens]
+             for idx in range(self.deepstack_num_level)]
         deepstack_input_embeds = mint.stack(deepstack_input_embeds, dim=0)
         return deepstack_input_embeds
 
@@ -1570,13 +1557,6 @@ class Qwen3VLForConditionalGeneration(
             h_floor_grid_idx = h_floor_grid * num_grid_per_side
             h_ceil_grid_idx = h_ceil_grid * num_grid_per_side
 
-            # original computation of weights
-            # w00 = (1 - dh_grid) * (1 - dw_grid)
-            # w01 = (1 - dh_grid) * dw_grid
-            # w10 = dh_grid * (1 - dw_grid)
-            # w11 = dh_grid * dw_grid
-            # we reuse w11 here to avoid duplicate
-            # dh_grid * dw_grid computation
             w11 = dh_grid * dw_grid
             w10 = dh_grid - w11
             w01 = dw_grid - w11
