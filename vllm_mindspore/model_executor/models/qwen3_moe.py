@@ -46,7 +46,7 @@ from vllm_mindspore.model_executor.layers.linear import (
     MergedColumnParallelLinear, QKVParallelLinear, ReplicatedLinear,
     RowParallelLinear)
 from vllm_mindspore.model_executor.layers.logits_processor import (
-    LogitsProcessor)
+    LogitsProcessor, LogitsProcessor310P)
 from vllm_mindspore.model_executor.layers.rotary_embedding import get_rope
 from vllm_mindspore.model_executor.layers.vocab_parallel_embedding import (
     ParallelLMHead, VocabParallelEmbedding)
@@ -58,6 +58,7 @@ from vllm_mindspore.model_executor.models.model_base import NativeModel
 from vllm_mindspore.model_executor.models.utils import (
     extract_layer_index, is_pp_missing_parameter,
     make_empty_intermediate_tensors_factory, make_layers, maybe_prefix)
+from vllm_mindspore.utils import is_310p
 
 logger = init_logger(__name__)
 
@@ -537,7 +538,10 @@ class Qwen3MoeForCausalLM(NativeModel, SupportesMoeDpTp, MixtureOfExperts):
                                       quant_config=quant_config)
         if self.config.tie_word_embeddings:
             self.lm_head.weight = self.model.embed_tokens.weight
-        self.logits_processor = LogitsProcessor(config.vocab_size)
+        if is_310p():
+            self.logits_processor = LogitsProcessor310P(config.vocab_size)
+        else:
+            self.logits_processor = LogitsProcessor(config.vocab_size)
         self.make_empty_intermediate_tensors = (
             self.model.make_empty_intermediate_tensors)
 
