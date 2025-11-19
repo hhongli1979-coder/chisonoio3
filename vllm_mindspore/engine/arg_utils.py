@@ -219,17 +219,18 @@ def _is_v1_supported_oracle(self, model_config: ModelConfig) -> bool:
 def _set_default_args_v1(self, usage_context: UsageContext) -> None:
     """Set Default Arguments for V1 Engine."""
 
-    # V1 always uses chunked prefills.
-    self.enable_chunked_prefill = True
+    # Original vLLM V1 always uses chunked prefills.
+    # EnhancedScheduler can support enable_chunked_prefill=False
+    if self.enable_chunked_prefill is None:
+        self.enable_chunked_prefill = True
 
     # V1 enables prefix caching by default.
     if self.enable_prefix_caching is None:
         self.enable_prefix_caching = True
 
-    # V1 should use the new scheduler by default.
-    # Swap it only if this arg is set to the original V0 default
-    if self.scheduler_cls == EngineArgs.scheduler_cls:
-        self.scheduler_cls = "vllm.v1.core.sched.scheduler.Scheduler"
+    # Use EnhancedScheduler in place of Scheduler
+    self.scheduler_cls = (
+        "vllm_mindspore.v1.core.sched.scheduler.EnhancedScheduler")
 
     # vllm-mindspore: Get device memory will initialize device runtime, which
     # will be inherited by the child process in fork mode, resulting in
