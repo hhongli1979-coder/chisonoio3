@@ -24,7 +24,7 @@ from mindspore import Tensor, nn, ops
 from mindspore.ops.auto_generate import PagedAttention, ReshapeAndCache
 from mindspore.ops.operations.nn_ops import FlashAttentionScore
 from vllm.attention.backends.abstract import AttentionType
-from vllm.config import CacheConfig, get_current_vllm_config
+from vllm.config import CacheConfig
 from vllm.model_executor.layers.quantization.base_config import (
     QuantizationConfig)
 
@@ -102,10 +102,10 @@ class Attention(nn.Cell):
             batch_valid_length: shape = [batch_size, ]
             block_tables: shape = [block_size, num_block]
         """
-        if self.is_eager_mode:
-            # ensure that the input tensors of reshape_and_cache is continuous
-            key = key.contiguous()
-            value = value.contiguous()
+        output = query
+        # ensure that the input tensors of reshape_and_cache is continuous
+        key = key.contiguous()
+        value = value.contiguous()
 
         cache_out = self.reshape_and_cache(key, value, key_cache, value_cache,
                                            slot_mapping)
