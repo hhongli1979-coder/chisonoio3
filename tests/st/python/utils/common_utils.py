@@ -71,17 +71,21 @@ def setup_function():
         logger.warning("This case is assigned to device:%s", str(device_id))
         os.environ["ASCEND_RT_VISIBLE_DEVICES"] = device_id
 
-    # Randomly specify LCCL and HCCL ports for cases without specified port,
-    # mainly in single card concurrent scenarios, to avoid port conflicts.
-    lccl_port = os.getenv("LCAL_COMM_ID", None)
-    if not lccl_port:
-        lccl_port = random.randint(61000, 65535)
-        os.environ["LCAL_COMM_ID"] = f"127.0.0.1:{lccl_port}"
+        # Used to distinguish multiple online services running simultaneously.
+        os.environ["TEST_SERVE_PORT"] = 8000 + device_id
 
-    hccl_port = os.getenv("HCCL_IF_BASE_PORT", None)
-    if not hccl_port:
-        hccl_port = random.randint(61000, 65535)
-        os.environ["HCCL_IF_BASE_PORT"] = str(hccl_port)
+        # Randomly specify LCCL and HCCL ports for cases without specified
+        # port, mainly in single card concurrent scenarios, to avoid port
+        # conflicts.
+        lccl_port = os.getenv("LCAL_COMM_ID", None)
+        if not lccl_port:
+            lccl_port = random.randint(61000, 65535)
+            os.environ["LCAL_COMM_ID"] = f"127.0.0.1:{lccl_port}"
+
+        hccl_port = os.getenv("HCCL_IF_BASE_PORT", None)
+        if not hccl_port:
+            hccl_port = random.randint(61000, 65535)
+            os.environ["HCCL_IF_BASE_PORT"] = str(hccl_port)
 
 
 def cleanup_subprocesses(pid=None) -> None:
