@@ -18,7 +18,6 @@
 # isort:skip_file
 
 import sys
-import warnings
 import msadapter  # noqa: F401
 from vllm_mindspore.ray_patch import patch_ray
 
@@ -26,11 +25,9 @@ patch_ray()
 
 if "vllm" in sys.modules:
     # Check models variable in sub process, cannot raise here.
-    warnings.warn(
-        "vllm import before vllm_mindspore, vllm_mindspore cannot \
-                   worker right!",
-        stacklevel=2,
-    )
+    raise ImportError(
+        "vllm import before vllm_mindspore, vllm_mindspore cannot"
+        "worker right!")
 
 # 1. set env before import mindspore.
 from vllm_mindspore.scripts import env_setup
