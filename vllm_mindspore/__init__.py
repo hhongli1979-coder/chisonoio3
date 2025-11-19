@@ -99,8 +99,8 @@ from vllm_mindspore.utils import (
 from vllm_mindspore.config import CacheDType, _CacheConfig, \
     get_current_and_parent_class_attr_docs
 
-vllm.config.CacheConfig = _CacheConfig
-vllm.config.CacheDType = CacheDType
+vllm.config.cache.CacheConfig = _CacheConfig
+vllm.config.cache.CacheDType = CacheDType
 vllm.config.get_attr_docs = get_current_and_parent_class_attr_docs
 import vllm.engine.arg_utils
 

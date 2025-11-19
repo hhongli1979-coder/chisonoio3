@@ -19,16 +19,21 @@
 # limitations under the License.
 
 from vllm.v1.core.single_type_kv_cache_manager import (
-    FullAttentionManager, MLAAttentionSpec, SingleTypeKVCacheManager,
-    SlidingWindowManager)
-from vllm.v1.kv_cache_interface import (FullAttentionSpec, KVCacheSpec,
-                                        SlidingWindowSpec)
+    FullAttentionManager, SlidingWindowManager, ChunkedLocalAttentionManager,
+    MambaManager, CrossAttentionManager, SingleTypeKVCacheManager)
+from vllm.v1.kv_cache_interface import (ChunkedLocalAttentionSpec,
+                                        CrossAttentionSpec, FullAttentionSpec,
+                                        KVCacheSpec, MambaSpec,
+                                        MLAAttentionSpec, SlidingWindowSpec)
 
 from vllm_mindspore.v1.kv_cache_interface import MLAQuantFullAttentionSpec
 
 spec_manager_map: dict[type[KVCacheSpec], type[SingleTypeKVCacheManager]] = {
     FullAttentionSpec: FullAttentionManager,
+    MLAAttentionSpec: FullAttentionManager,
     MLAQuantFullAttentionSpec: FullAttentionManager,
     SlidingWindowSpec: SlidingWindowManager,
-    MLAAttentionSpec: FullAttentionManager,
+    ChunkedLocalAttentionSpec: ChunkedLocalAttentionManager,
+    MambaSpec: MambaManager,
+    CrossAttentionSpec: CrossAttentionManager,
 }
