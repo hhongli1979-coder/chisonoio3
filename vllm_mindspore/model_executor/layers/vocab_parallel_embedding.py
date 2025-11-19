@@ -254,6 +254,7 @@ class VocabParallelEmbedding(nn.Cell):
 
         if params_dtype is None:
             params_dtype = get_current_vllm_config().model_config.dtype
+        self.params_dtype = params_dtype
         # Divide the weight matrix along the vocaburaly dimension.
         self.num_added_embeddings = self.num_embeddings - self.org_vocab_size
         self.num_embeddings_per_partition = divide(self.num_embeddings_padded,
@@ -409,7 +410,7 @@ class ParallelLMHead(VocabParallelEmbedding):
         self.quant_config = quant_config
         if bias:
             self.bias = Parameter(mint.zeros(self.num_embeddings_per_partition,
-                                             dtype=params_dtype),
+                                             dtype=self.params_dtype),
                                   requires_grad=False)
             set_weight_attrs(
                 self.bias,

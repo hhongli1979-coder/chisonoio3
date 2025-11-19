@@ -605,6 +605,7 @@ class NativeModel(MsModelBase):
         # for multimodal model
         #new_model_inputs["intermediate_tensors"] = intermediate_tensors
         if intermediate_tensors is not None:
+            new_model_inputs["input_ids"] = None
             new_model_inputs["intermediate_hidden_states"] = intermediate_tensors["hidden_states"]
             new_model_inputs["intermediate_residual"] = intermediate_tensors["residual"]
         else:

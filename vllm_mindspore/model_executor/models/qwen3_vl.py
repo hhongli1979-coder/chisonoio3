@@ -64,6 +64,7 @@ from vllm.distributed import utils as dist_utils
 from vllm.logger import init_logger
 from vllm.model_executor import SamplingMetadata
 from vllm.multimodal.parse import (MultiModalDataItems)
+from vllm.model_executor.models import SupportsPP
 from vllm_mindspore.model_executor.layers.layernorm import RMSNorm
 from vllm_mindspore.model_executor.layers.linear import (ColumnParallelLinear,
                                                MergedColumnParallelLinear,
@@ -218,7 +219,7 @@ class Qwen3_VisionPatchEmbed(nn.Cell):
         self.temporal_patch_size = temporal_patch_size
         self.hidden_size = hidden_size
         # self.dtype = get_current_vllm_config().model_config.dtype
-        self.dtype = ms.bfloat16
+        self.dtype = ms.float16 if is_310p() else ms.bfloat16
 
         # Use Dense layer instead of Conv3d for MindSpore compatibility
         self.proj = ms.nn.Dense(temporal_patch_size * patch_size * patch_size * in_channels,
@@ -248,8 +249,7 @@ class Qwen3_VisionMLP(nn.Cell):
             bias=bias,
             quant_config=quant_config,
             return_bias=False,
-            prefix=f"{prefix}.linear_fc1",
-            params_dtype=ms.bfloat16
+            prefix=f"{prefix}.linear_fc1"
         )
         self.linear_fc2 = RowParallelLinear(
             hidden_features,
@@ -257,8 +257,7 @@ class Qwen3_VisionMLP(nn.Cell):
             bias=bias,
             quant_config=quant_config,
             return_bias=False,
-            prefix=f"{prefix}.linear_fc2",
-            params_dtype=ms.bfloat16
+            prefix=f"{prefix}.linear_fc2"
         )
         self.act_fn = act_fn
 
@@ -1024,11 +1023,11 @@ class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo])
 
 class Qwen3LLMModel(Qwen3Model):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "",
-                 deepstack_layers: int = 0):
+                 deepstack_visual_indexes: list = None, deepstack_layers: int = 0):
         super().__init__(vllm_config=vllm_config, prefix=prefix)
         if not get_pp_group().is_first_rank:
             assert self.start_layer >= len(
-                vllm_config.model_config.hf_config.vision_config.deepstack_visual_indexes
+                deepstack_visual_indexes
             ), (
                 "start_layer should be greater than or equal to "
                 "len(deepstack_visual_indexes)"
@@ -1046,10 +1045,11 @@ class Qwen3LLMModel(Qwen3Model):
         batch_valid_length: Tensor,
         q_seq_lens: Tensor,
         block_tables: Tensor,
-        intermediate_tensors: Optional[IntermediateTensors] = None,
+        intermediate_hidden_states: Optional[Tensor] = None,
+        intermediate_residual: Optional[Tensor] = None,
         inputs_embeds: Optional[Tensor] = None,
         deepstack_input_embeds: Optional[Mapping[str, Tensor]] = None,
-    ) -> ms.Tensor | IntermediateTensors:
+    ) -> tuple[Tensor, Tensor]:
         if get_pp_group().is_first_rank:
             if inputs_embeds is not None:
                 hidden_states = inputs_embeds
@@ -1057,9 +1057,8 @@ class Qwen3LLMModel(Qwen3Model):
                 hidden_states = self.get_input_embeddings(input_ids)
             residual = None
         else:
-            assert intermediate_tensors is not None
-            hidden_states = intermediate_tensors["hidden_states"]
-            residual = intermediate_tensors["residual"]
+            hidden_states = intermediate_hidden_states
+            residual = intermediate_residual
 
         for i in range(self.start_layer, self.end_layer):
             layer = self.layers[i]
@@ -1071,12 +1070,9 @@ class Qwen3LLMModel(Qwen3Model):
             if deepstack_input_embeds is not None and i in range(self.deepstack_layers):
                 hidden_states = mint.add(hidden_states, deepstack_input_embeds[i])
 
-        if not get_pp_group().is_last_rank:
-            return IntermediateTensors(
-                {"hidden_states": hidden_states, "residual": residual}
-            )
-        hidden_states, _ = self.norm(hidden_states, residual)
-        return hidden_states
+        if get_pp_group().is_last_rank:
+            hidden_states, residual = self.norm(hidden_states, residual)
+        return hidden_states, residual
 
 
 class Qwen3LLMForCausalLM(Qwen3ForCausalLM):
@@ -1090,8 +1086,9 @@ class Qwen3LLMForCausalLM(Qwen3ForCausalLM):
         qwen3_config = vllm_config.with_hf_config(
             config, architectures=["Qwen3ForCausalLM"])
 
+        deepstack_visual_indexes = vllm_config.model_config.hf_config.vision_config.deepstack_visual_indexes
         self.model = Qwen3LLMModel(
-            vllm_config=qwen3_config, prefix=prefix,
+            vllm_config=qwen3_config, prefix=prefix, deepstack_visual_indexes=deepstack_visual_indexes,
             deepstack_layers=deepstack_layers
         )
         self.lm_head = ParallelLMHead(
@@ -1113,6 +1110,7 @@ class Qwen3LLMForCausalLM(Qwen3ForCausalLM):
 class Qwen3VLForConditionalGeneration(
     NativeModel,
     SupportsMultiModal,
+    SupportsPP
 ):
     packed_modules_mapping = {
         "qkv_proj": [
@@ -1560,7 +1558,7 @@ class Qwen3VLForConditionalGeneration(
         else:
             deepstack_input_embeds = None
 
-        hidden_states = self.exec_model(
+        hidden_states, residual = self.exec_model(
             input_ids=input_ids,
             positions=positions,
             intermediate_tensors=intermediate_tensors,
@@ -1572,6 +1570,11 @@ class Qwen3VLForConditionalGeneration(
         if inputs_embeds is not None and get_pp_group().is_first_rank:
             self._clear_deepstack_input_embeds(inputs_embeds.shape[0])
 
+        if not get_pp_group().is_last_rank:
+            return IntermediateTensors({
+                "hidden_states": hidden_states,
+                "residual": residual
+            })
         return hidden_states
 
     def compute_logits(
@@ -1731,16 +1734,21 @@ class Qwen3VLForConditionalGeneration(
                                           dtype=inputs_embeds.dtype)
 
         if intermediate_tensors is None:
-            dyn_intermediate_tensors = None
+            dyn_intermediate_hidden_states = None
+            dyn_intermediate_residual = None
         else:
-            dyn_intermediate_tensors = ms.Tensor(
-                shape=[None] * intermediate_tensors.ndim,
-                dtype=intermediate_tensors.dtype)
+            dyn_intermediate_hidden_states = ms.Tensor(
+                shape=[None] * intermediate_tensors["hidden_states"].ndim,
+                dtype=intermediate_tensors["hidden_states"].dtype)
+            dyn_intermediate_residual = ms.Tensor(
+                shape=[None] * intermediate_tensors["residual"].ndim,
+                dtype=intermediate_tensors["residual"].dtype)
 
         block_size = self.cache_config.block_size
         num_kv_heads = self.model_config.get_num_kv_heads(self.parallel_config)
         head_size = self.model_config.get_head_size()
-        kv_cache_shape = (None, block_size, num_kv_heads, head_size)
+        kv_cache_shape = (None, block_size, num_kv_heads * head_size) \
+            if is_310p() else (None, block_size, num_kv_heads, head_size)
 
         kv_cache_dtype = (self.model_config.dtype
                           if self.cache_config.cache_dtype == "auto" else
@@ -1762,14 +1770,18 @@ class Qwen3VLForConditionalGeneration(
         dyn_batch_valid_length = Tensor(shape=[None], dtype=mstype.int32)
         dyn_q_seq_lens = Tensor(shape=[None], dtype=mstype.int32)
         dyn_block_tables = Tensor(shape=[None, None], dtype=mstype.int32)
-        dyn_deepstack_input_embeds = Tensor(shape=[None, None, None],
-                                            dtype=self.model_config.dtype)
+        if get_pp_group().is_first_rank:
+            dyn_deepstack_input_embeds = Tensor(shape=[None, None, None],
+                                                dtype=self.model_config.dtype)
+        else:
+            dyn_deepstack_input_embeds = None
 
         self.ready_model.set_inputs(
             dyn_input_ids, dyn_position_ids, dyn_key_caches,
             dyn_value_caches, dyn_slot_mapping, dynamic_attention_mask,
             dyn_batch_valid_length, dyn_q_seq_lens, dyn_block_tables,
-            dyn_intermediate_tensors, dyn_inputs_embeds, dyn_deepstack_input_embeds)
+            dyn_intermediate_hidden_states, dyn_intermediate_residual,
+            dyn_inputs_embeds, dyn_deepstack_input_embeds)
 
         dynamic_hidden_states = Tensor(shape=[None, None],
                                        dtype=self.model_config.dtype)
