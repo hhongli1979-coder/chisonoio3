@@ -219,7 +219,7 @@ vllm.model_executor.model_loader.default_loader.safetensors_weights_iterator = (
 
 from vllm_mindspore.worker.worker import (_warm_up_model,
                                           wrapper_worker_bind_cpu)
-from vllm_mindspore.worker.profile import (
+from vllm_mindspore.worker.profile_controller import (
     wrapper_worker_init,
     wrapper_worker_init_device,
 )
@@ -534,6 +534,12 @@ from vllm.v1.executor.multiproc_executor import MultiprocExecutor
 
 MultiprocExecutor._ensure_worker_termination = staticmethod(
     executor_ensure_worker_termination)
+
+# init vllm-mindspore profile controller
+from vllm_mindspore.worker.profile_controller \
+    import init_vllm_mindspore_profile_controller
+
+init_vllm_mindspore_profile_controller()
 
 from .utils import check_ready
 
