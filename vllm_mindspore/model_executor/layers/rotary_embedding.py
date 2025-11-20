@@ -24,6 +24,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import itertools
 import math
 from typing import Any, Optional, Union
 
@@ -305,6 +306,17 @@ class MRotaryEmbedding(RotaryEmbedding):
             select_index[1 : mrope_section[1] * 3 : 3] = h_sec
             select_index[2 : mrope_section[2] * 3 : 3] = w_sec
             self.rope_select_index = ms.from_numpy(select_index)
+        else:
+            assert len(self.mrope_section) == 3
+            mrope_section_np = np.array(self.mrope_section, dtype=np.int64)
+            sec_total = mrope_section_np.sum()
+            sec_cu = mrope_section_np.cumsum()
+            h_sec = np.arange(sec_cu[0], sec_cu[1]) + sec_total
+            w_sec = np.arange(sec_cu[1], sec_cu[2]) + 2 * sec_total
+            select_index = np.arange(sec_total, dtype=np.int64)
+            select_index[sec_cu[0] : sec_cu[1]] = h_sec
+            select_index[sec_cu[1] : sec_cu[2]] = w_sec
+            self.rope_select_index = ms.from_numpy(select_index)
 
         if self.is_neox_style and self.rotary_dim == self.head_size:
             self.rotary_embedding_op = ops.ApplyRotaryPosEmb(2)
@@ -313,6 +325,16 @@ class MRotaryEmbedding(RotaryEmbedding):
         """Apply interleaved MRoPE to 3D rotary embeddings.
         Reorganizes frequency layout from chunked [TTT...HHH...WWW] to
         interleaved [THTHWHTHW...TT], preserving frequency continuity.
+        """
+        x = ops.transpose(x, (1, 0, 2))
+        x = mint.flatten(x, start_dim=1)
+        x_t = mint.index_select(x, -1, self.rope_select_index)
+        return x_t
+
+    def apply_no_interleaved_rope(self, x: Tensor, mrope_section: list[int]) -> Tensor:
+        """Apply non-interleaved MRoPE to 3D rotary embeddings.
+        Reorganizes frequency layout from chunked [TTT...HHH...WWW] to
+        non-interleaved [TTTHHHWWW].
         """
         x = ops.transpose(x, (1, 0, 2))
         x = mint.flatten(x, start_dim=1)
@@ -349,14 +371,8 @@ class MRotaryEmbedding(RotaryEmbedding):
                 cos = self.apply_interleaved_rope(cos, self.mrope_section)
                 sin = self.apply_interleaved_rope(sin, self.mrope_section)
             else:
-                cos_l = mint.split(cos, self.mrope_section, dim=-1)
-                sin_l = mint.split(sin, self.mrope_section, dim=-1)
-                cos, sin = (), ()
-                for i in range(len(self.mrope_section)):  # type: ignore[arg-type]
-                    cos += (cos_l[i][i], )
-                    sin += (sin_l[i][i], )
-                cos = mint.cat(cos, dim=-1)
-                sin = mint.cat(sin, dim=-1)
+                cos = self.apply_no_interleaved_rope(cos, self.mrope_section)
+                sin = self.apply_no_interleaved_rope(sin, self.mrope_section)
 
         if self.is_neox_style and self.rotary_dim == self.head_size:
             freqs_cos = mint.cat((cos, cos), dim=-1)
@@ -389,6 +405,8 @@ class MRotaryEmbedding(RotaryEmbedding):
         second_per_grid_ts: Optional[list[float]] = None,
         context_len: int = 0,
         seq_len: Optional[int] = None,
+        audio_feature_lengths: Optional[mindspore.Tensor] = None,
+        use_audio_in_video: bool = False,
     ) -> tuple[list[list[int]], int]:
         """Get mrope input positions and delta value."""
 
@@ -401,6 +419,8 @@ class MRotaryEmbedding(RotaryEmbedding):
                 second_per_grid_ts=second_per_grid_ts,
                 context_len=context_len,
                 seq_len=seq_len,
+                audio_feature_lengths=audio_feature_lengths,
+                use_audio_in_video=use_audio_in_video
             )
 
         return llm_positions.tolist(), mrope_position_delta
@@ -415,6 +435,8 @@ class MRotaryEmbedding(RotaryEmbedding):
         second_per_grid_ts: Optional[list[float]] = None,
         context_len: int = 0,
         seq_len: Optional[int] = None,
+        audio_feature_lengths: Optional[mindspore.Tensor] = None,
+        use_audio_in_video: bool = False,
     ) -> tuple[mindspore.Tensor, int]:
         """Get mrope input positions and delta value."""
         from vllm.transformers_utils.config import thinker_uses_mrope
@@ -427,12 +449,10 @@ class MRotaryEmbedding(RotaryEmbedding):
                 second_per_grid_ts=second_per_grid_ts,
                 context_len=context_len,
                 seq_len=seq_len,
-                # audio_feature_lengths=audio_feature_lengths,
-                # use_audio_in_video=use_audio_in_video,
-                audio_feature_lengths=None,
-                use_audio_in_video=False,
+                audio_feature_lengths=audio_feature_lengths,
+                use_audio_in_video=use_audio_in_video,
             )
-        elif "qwen3_vl" in hf_config.model_type:
+        elif hf_config.model_type in ["qwen3_vl", "qwen3_vl_moe"]:
             return cls._qwen3_vl_get_input_positions_tensor(
                 input_tokens=input_tokens,
                 hf_config=hf_config,
@@ -441,8 +461,15 @@ class MRotaryEmbedding(RotaryEmbedding):
                 second_per_grid_ts=second_per_grid_ts,
                 context_len=context_len,
                 seq_len=seq_len,
-                audio_feature_lengths=None,
-                use_audio_in_video=False,
+            )
+        elif hf_config.model_type in ["glm4v", "glm4v_moe"]:
+            return cls._glm4v_get_input_positions_tensor(
+                input_tokens=input_tokens,
+                hf_config=hf_config,
+                image_grid_thw=image_grid_thw,
+                video_grid_thw=video_grid_thw,
+                context_len=context_len,
+                seq_len=seq_len,
             )
         return cls._vl_get_input_positions_tensor(
             input_tokens=input_tokens,
@@ -464,8 +491,6 @@ class MRotaryEmbedding(RotaryEmbedding):
         context_len: int = 0,
         seq_len: int | None = None,
         second_per_grid_ts: list[float] | None = None,
-        audio_feature_lengths: Tensor | None = None,
-        use_audio_in_video: bool = False,
     ) -> tuple[Tensor, int]:
         """Get mrope input positions and delta value."""
 
@@ -563,6 +588,128 @@ class MRotaryEmbedding(RotaryEmbedding):
         mrope_position_delta = (llm_positions.max() + 1 - len(input_tokens)).item()
         llm_positions = llm_positions[:, context_len:seq_len]
         return llm_positions, mrope_position_delta
+
+    @classmethod
+    def _glm4v_get_input_positions_tensor(
+        cls,
+        input_tokens: list[int],
+        hf_config: PretrainedConfig,
+        image_grid_thw: Union[list[list[int]], Tensor],
+        video_grid_thw: Union[list[list[int]], Tensor],
+        context_len: int = 0,
+        seq_len: Optional[int] = None,
+    ) -> tuple[Tensor, int]:
+        """Get mrope input positions and delta value for GLM4V (NumPy only)."""
+
+        image_token_id = hf_config.image_token_id
+        video_start_token_id = hf_config.video_start_token_id
+        video_end_token_id = hf_config.video_end_token_id
+        spatial_merge_size = hf_config.vision_config.spatial_merge_size
+        llm_pos_ids_list: list[np.ndarray] = []
+
+        if not (image_grid_thw is None and video_grid_thw is None):
+            if isinstance(image_grid_thw, Tensor):
+                image_grid_thw = image_grid_thw.asnumpy().tolist()
+
+            input_token_type: list[str] = []
+            video_check_flg = False
+            for token in input_tokens:
+                if token == video_start_token_id:
+                    video_check_flg = True
+                elif token == video_end_token_id:
+                    video_check_flg = False
+
+                if (token == image_token_id) and (video_check_flg is False):
+                    input_token_type.append("image")
+                elif (token == image_token_id) and (video_check_flg is True):
+                    input_token_type.append("video")
+                else:
+                    input_token_type.append("text")
+
+            input_type_group: list[tuple[str, int, int]] = []
+            for key, group_iter in itertools.groupby(
+                    enumerate(input_token_type), lambda x: x[1]):
+                group_list = list(group_iter)
+                start_index = group_list[0][0]
+                end_index = group_list[-1][0] + 1
+                input_type_group.append((key, start_index, end_index))
+
+            video_frame_num = 1
+            mm_data_idx = 0
+            for modality_type, start_idx, end_idx in input_type_group:
+                st_idx = int(llm_pos_ids_list[-1].max() + 1) if len(
+                    llm_pos_ids_list) > 0 else 0
+                if modality_type == "image":
+                    t, h, w = (
+                        image_grid_thw[mm_data_idx][0],
+                        image_grid_thw[mm_data_idx][1],
+                        image_grid_thw[mm_data_idx][2],
+                    )
+                    llm_grid_t = int(t)
+                    llm_grid_h = int(h // spatial_merge_size)
+                    llm_grid_w = int(w // spatial_merge_size)
+
+                    t_indices, h_indices, w_indices = np.meshgrid(
+                        np.arange(llm_grid_t, dtype=np.int64),
+                        np.arange(llm_grid_h, dtype=np.int64),
+                        np.arange(llm_grid_w, dtype=np.int64),
+                        indexing='ij'
+                    )
+
+                    stacked = np.stack([
+                        t_indices.ravel(),
+                        h_indices.ravel(),
+                        w_indices.ravel()
+                    ], axis=0) + st_idx
+
+                    llm_pos_ids_list.append(stacked)
+                    mm_data_idx += 1
+
+                elif modality_type == "video":
+                    t, h, w = (
+                        video_frame_num,
+                        image_grid_thw[mm_data_idx][1],
+                        image_grid_thw[mm_data_idx][2],
+                    )
+                    llm_grid_t = int(t)
+                    llm_grid_h = int(h // spatial_merge_size)
+                    llm_grid_w = int(w // spatial_merge_size)
+
+                    for t_idx in range(llm_grid_t):
+                        t_indices, h_indices, w_indices = np.meshgrid(
+                            np.arange(t_idx, dtype=np.int64),
+                            np.arange(llm_grid_h, dtype=np.int64),
+                            np.arange(llm_grid_w, dtype=np.int64),
+                            indexing='ij'
+                        )
+
+                        stacked = np.stack([
+                            t_indices.ravel(),
+                            h_indices.ravel(),
+                            w_indices.ravel()
+                        ], axis=0) + st_idx
+
+                        llm_pos_ids_list.append(stacked)
+
+                    mm_data_idx += 1
+                    video_frame_num += 1
+
+                else:
+                    text_len = int(end_idx - start_idx)
+                    base = np.arange(text_len, dtype=np.int64)
+                    stacked = np.tile(base, (3, 1)) + st_idx
+                    llm_pos_ids_list.append(stacked)
+                    video_frame_num = 1
+
+        else:
+            text_len = len(input_tokens)
+            base = np.arange(text_len, dtype=np.int64)
+            llm_pos_ids_list.append(np.tile(base, (3, 1)))
+
+        llm_positions = np.concatenate(llm_pos_ids_list, axis=1).reshape(3, -1)
+        llm_positions = llm_positions[:, context_len:seq_len]
+        mrope_position_delta = int(llm_positions.max() + 1 - len(input_tokens))
+        return Tensor(llm_positions), mrope_position_delta
 
     @classmethod
     def _qwen3_omni_get_input_positions_tensor(
@@ -995,16 +1142,25 @@ class MRotaryEmbedding(RotaryEmbedding):
                       seq_len + mrope_position_delta)) for _ in range(3)
         ]
 
+    # @staticmethod
+    # def get_next_input_positions_tensor(
+    #     mrope_position_delta: int,
+    #     context_len: int,
+    #     seq_len: int,
+    # ) -> mindspore.Tensor:
+    #     return mint.arange(
+    #         int(mrope_position_delta + context_len),
+    #         int(mrope_position_delta + seq_len),
+    #     ).broadcast_to((3, -1))
     @staticmethod
-    def get_next_input_positions_tensor(
-        mrope_position_delta: int,
-        context_len: int,
-        seq_len: int,
-    ) -> mindspore.Tensor:
-        return mint.arange(
+    def get_next_input_positions_tensor(out: mindspore.Tensor, out_offset: int,
+                                        mrope_position_delta: int,
+                                        context_len: int, num_new_tokens: int):
+        values = mint.arange(
             int(mrope_position_delta + context_len),
-            int(mrope_position_delta + seq_len),
+            int(mrope_position_delta + context_len + num_new_tokens),
         ).broadcast_to((3, -1))
+        out[:, out_offset:out_offset + num_new_tokens] = values
 
 
 class InferMRotaryEmbedding(InferRotaryEmbedding):
