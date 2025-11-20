@@ -56,7 +56,7 @@ class RMSNorm(nn.Cell):
         residual: Optional[Tensor] = None
     ) -> Union[Tensor, tuple[Tensor, Tensor]]:
         if residual is not None:
-            output = self.add(x, residual)
+            residual = self.add(x, residual)
             output = self.rms_norm(output, self.weight)[0]
             return output, residual
         output = self.rms_norm(x, self.weight)[0]
