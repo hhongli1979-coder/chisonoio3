@@ -234,8 +234,8 @@ def backend(gm: GraphModule, example_inputs: List[torch.Tensor]):
                     symbolic_shape.append(SymbolicConst(int(dim)))
             output_value.to_tensor().symbolic_shape = symbolic_shape
 
-    set_device_context()
     get_collective_info_from_torch(gm)
+    set_device_context()
 
     for node in gm.graph.nodes:
         if node.op == "placeholder":

@@ -36,7 +36,11 @@ _DIST_OP_LIST = [
 
 def _extract_global_comm_info():
     rank = dist.get_rank() if dist.is_initialized() else 0
-    local_rank = int(os.getenv('LOCAL_RANK', "0"))
+    if os.getenv('LOCAL_RANK'):
+        local_rank = int(os.getenv('LOCAL_RANK'))
+    else:
+        default_pg = dist.distributed_c10d._get_default_group()
+        local_rank = dist.get_group_rank(default_pg, rank)
     world_size = dist.get_world_size()
 
     CollectiveManager.instance().set_global_rank_id(rank)
