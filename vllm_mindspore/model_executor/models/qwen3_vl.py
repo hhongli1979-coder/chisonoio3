@@ -983,12 +983,7 @@ class Qwen3LLMForCausalLM(Qwen3ForCausalLM):
         self.config = config
         self.quant_config = quant_config
 
-        #TODO: to support pass 'vllm_config' to Qwen3LLMModel
-        # should firstly refactor Qwen2Model.
-        qwen3_config = vllm_config.with_hf_config(
-            config, architectures=["Qwen3ForCausalLM"])
-
-        self.model = Qwen3LLMModel(vllm_config=qwen3_config,
+        self.model = Qwen3LLMModel(vllm_config=vllm_config,
                                    prefix=prefix,
                                    deepstack_layers=deepstack_layers)
         self.lm_head = ParallelLMHead(config.vocab_size,
