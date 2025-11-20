@@ -111,6 +111,10 @@ vllm.utils.async_tensor_h2d = async_tensor_h2d
 vllm.utils.cuda_is_initialized = ascend_is_initialized
 vllm.utils.memory_profiling = ms_memory_profiling
 
+from vllm_mindspore.engine.arg_utils import _set_default_args
+
+vllm.engine.arg_utils.EngineArgs._set_default_args = _set_default_args
+
 import vllm.lora.utils
 
 from vllm_mindspore.model_executor.layers.linear import LinearBase
