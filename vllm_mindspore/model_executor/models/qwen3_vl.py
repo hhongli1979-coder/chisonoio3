@@ -250,6 +250,7 @@ class Qwen3_VisionMLP(nn.Cell):
             quant_config=quant_config,
             return_bias=False,
             prefix=f"{prefix}.linear_fc1"
+            prefix=f"{prefix}.linear_fc1",
         )
         self.linear_fc2 = RowParallelLinear(
             hidden_features,
