@@ -92,7 +92,7 @@ vllm-mindspore serve "/home/ckpt/Qwen2.5/" --enable-auto-tool-choice --tool-call
 ### 注意事项：
 
 * 目前版本需要使用vllm的v0版本。
-* 请确保使用的lora权重是通过基模型训练出来的。
+* 需要修改lora1、lora2为实际lora权重路径，如要使能更多的lora，可在继续添加lora3等（lora1,lora2,lora3仅为lora的name，可以修改为特定的任务名称，如translate等），请确保使用的lora权重是通过基模型训练出来的。
 * `max_lora_rank` 需要为32的倍数，至少为32。
 
 ## 执行推理请求测试
