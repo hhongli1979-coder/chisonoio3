@@ -232,6 +232,17 @@ vllm.config.ParallelConfig.has_unfinished_dp = has_unfinished_dp
 
 from .utils import update_modules
 
+from vllm_mindspore.model_executor.model_loader.utils import (
+    ms_device_loading_context)
+
+vllm.model_executor.model_loader.utils.device_loading_context = (
+    ms_device_loading_context)
+
+from vllm_mindspore.distributed.parallel_state import gc_broadcast_tensor_dict
+
+vllm.distributed.parallel_state.GroupCoordinator.broadcast_tensor_dict = (
+    gc_broadcast_tensor_dict)
+
 ######### for multi-model
 from vllm_mindspore.multimodal.inputs import (as_kwargs, batched_reduce_data,
                                               flat_build_elems,
