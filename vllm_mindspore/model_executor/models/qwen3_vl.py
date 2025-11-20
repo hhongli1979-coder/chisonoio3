@@ -37,6 +37,7 @@ import mindspore.mint.nn.functional as F
 import mindspore as ms
 from mindspore import ops
 from mindspore.ops.operations.nn_ops import FlashAttentionScore
+from mindspore.ops.operations.nn_ops import PromptFlashAttention
 import ms_custom_ops
 from packaging.version import Version
 from transformers import PretrainedConfig
@@ -153,7 +154,18 @@ _MAX_FRAMES_PER_VIDEO = 24576
 class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.flash_attention_score = FlashAttentionScore(head_num=self.num_attention_heads_per_partition,
+        self.is_310p = is_310p()
+        if self.is_310p:
+            self.flash_attention_score = PromptFlashAttention(num_heads=self.num_attention_heads_per_partition,
+                                    scale_value=1 / math.sqrt(self.hidden_size_per_attention_head),
+                                    pre_tokens=2147483647,
+                                    next_tokens=2147483647,
+                                    input_layout="BSH",
+                                    num_key_value_heads=self.num_attention_heads_per_partition,
+                                    sparse_mode=0,
+                                    inner_precise=0)
+        else:
+            self.flash_attention_score = FlashAttentionScore(head_num=self.num_attention_heads_per_partition,
                                                          scale_value=1 / math.sqrt(self.hidden_size_per_attention_head),
                                                          input_layout="TH")
     def construct(
@@ -179,11 +191,7 @@ class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
         #               self.hidden_size_per_attention_head)
         # k = k.reshape(seq_length, self.num_attention_heads_per_partition,
         #               self.hidden_size_per_attention_head)
-        q = q.reshape(seq_length, 
-                      self.num_attention_heads_per_partition*self.hidden_size_per_attention_head)
-        k = k.reshape(seq_length, 
-                      self.num_attention_heads_per_partition*self.hidden_size_per_attention_head)
-
+       
         cos, sin = position_embeddings
         origin_dtype = q.dtype
         # q, k = ms_custom_ops.apply_rotary_pos_emb_ext(q.astype(ms.float32),
@@ -191,16 +199,53 @@ class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
         #                                               cos, sin, "BSND", "half")
         # q = _apply_rotary_emb(q, cos, sin, True)
         # k = _apply_rotary_emb(k, cos, sin, True)
-        q, k = ms_custom_ops.rope(q, k, cos, sin, batch_valid_length, 2, 1)
+        hidden_size = self.num_attention_heads_per_partition * self.hidden_size_per_attention_head
+        if self.is_310p:
+            q = q.reshape(seq_length, self.num_attention_heads_per_partition,
+                          self.hidden_size_per_attention_head)
+            k = k.reshape(seq_length, self.num_attention_heads_per_partition,
+                          self.hidden_size_per_attention_head)
+            q = _apply_rotary_emb(q, cos, sin, True)
+            k = _apply_rotary_emb(k, cos, sin, True)
+        else:
+            q = q.reshape(seq_length, hidden_size)
+            k = k.reshape(seq_length, hidden_size)
+            q, k = ms_custom_ops.rope(q, k, cos, sin, batch_valid_length, 2, 1)
+        
+        q = q.reshape(seq_length, hidden_size)
+        k = k.reshape(seq_length, hidden_size)
+        v = v.reshape(seq_length, hidden_size)
+        if self.is_310p:
+            batch_size = batch_valid_length.shape[0]
+            max_seq_len = int(batch_valid_length.max())
+            
+            range_vector = mint.arange(max_seq_len, dtype=batch_valid_length.dtype)
+            mask = range_vector.unsqueeze(0) < batch_valid_length.unsqueeze(1) 
+            
+            indices = ops.nonzero(mask)
+            target_shape = (batch_size, max_seq_len, hidden_size)
+            
+            q_padded = ops.scatter_nd(indices, q, target_shape)
+            k_padded = ops.scatter_nd(indices, k, target_shape)
+            v_padded = ops.scatter_nd(indices, v, target_shape)
 
-        # q/k reshape to TH
-        q = q.astype(origin_dtype)
-        k = k.astype(origin_dtype)
-        q = q.reshape(seq_length, self.num_attention_heads_per_partition * self.hidden_size_per_attention_head)
-        k = k.reshape(seq_length, self.num_attention_heads_per_partition * self.hidden_size_per_attention_head)
-        v = v.reshape(seq_length, self.num_attention_heads_per_partition * self.hidden_size_per_attention_head)
-
-        _, _, _, context_layer = self.flash_attention_score(
+            context_layer = self.flash_attention_score(
+                q_padded,
+                k_padded,
+                v_padded,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None
+            )
+            context_layer = ops.gather_nd(context_layer, indices)
+        else:
+            _, _, _, context_layer = self.flash_attention_score(
             q,
             k,
             v,
@@ -211,7 +256,7 @@ class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
             None,
             batch_valid_length,
             q_seq_lens,
-        )
+            )
         output, _ = self.proj(context_layer)
         return output
 
@@ -228,7 +273,7 @@ class Qwen3_VisionPatchEmbed(nn.Cell):
         self.temporal_patch_size = temporal_patch_size
         self.hidden_size = hidden_size
         # self.dtype = get_current_vllm_config().model_config.dtype
-        self.dtype = ms.bfloat16
+        self.dtype = ms.float16 if is_310p() else ms.bfloat16
 
         # Use Dense layer instead of Conv3d for MindSpore compatibility
         self.proj = ms.nn.Dense(temporal_patch_size * patch_size * patch_size * in_channels,
@@ -252,6 +297,7 @@ class Qwen3_VisionMLP(nn.Cell):
         prefix: str = "",
     ):
         super().__init__()
+        self.dtype = ms.float16 if is_310p() else ms.bfloat16
         self.linear_fc1 = ColumnParallelLinear(
             in_features,
             hidden_features,
@@ -259,7 +305,7 @@ class Qwen3_VisionMLP(nn.Cell):
             quant_config=quant_config,
             return_bias=False,
             prefix=f"{prefix}.linear_fc1",
-            params_dtype=ms.bfloat16
+            params_dtype=self.dtype
         )
         self.linear_fc2 = RowParallelLinear(
             hidden_features,
@@ -268,7 +314,7 @@ class Qwen3_VisionMLP(nn.Cell):
             quant_config=quant_config,
             return_bias=False,
             prefix=f"{prefix}.linear_fc2",
-            params_dtype=ms.bfloat16
+            params_dtype=self.dtype
         )
         self.act_fn = act_fn
 
@@ -1090,7 +1136,7 @@ class Qwen3LLMModel(Qwen3Model):
 
 
 class Qwen3LLMForCausalLM(Qwen3ForCausalLM):
-    def __init__(self, *, vllm_config: VllmConfig, prefix: str = "", deepstack_layers: int = 0):
+    def __init__(self, *, vllm_config: VllmConfig, prefix: str = "", deepstack_layers: int = 3):
         super(Qwen3ForCausalLM, self).__init__(vllm_config=vllm_config)
         config = vllm_config.model_config.hf_config.text_config
         quant_config = vllm_config.quant_config
@@ -1750,7 +1796,7 @@ class Qwen3VLForConditionalGeneration(
         block_size = self.cache_config.block_size
         num_kv_heads = self.model_config.get_num_kv_heads(self.parallel_config)
         head_size = self.model_config.get_head_size()
-        kv_cache_shape = (None, block_size, num_kv_heads, head_size)
+        kv_cache_shape = (None, block_size, num_kv_heads*head_size)
 
         kv_cache_dtype = (self.model_config.dtype
                           if self.cache_config.cache_dtype == "auto" else
