@@ -357,4 +357,29 @@ def Mrt_SplitOp : Mrt_Op<"split", [Pure]> {
   }];
 }
 
+
+def Mrt_MoeGatingTopKSoftmaxOp : Mrt_Op<"moe_gating_top_k_softmax", [Pure]> {
+  let summary = "moe calc for input do Softmax, and do topK selection";
+  let description = [{
+    Performs a Softmax and TopK on input tensors.
+  }];
+  
+  let arguments = (ins
+    AnyRankedTensor:$x,
+    MrtOptTensor:$finished,
+    Mrt_I64Type:$k
+  );
+  
+  let results = (outs 
+    AnyRankedTensor:$y,
+    AnyRankedTensor:$expert_idx,
+    AnyRankedTensor:$row_idx
+  );
+  
+  let assemblyFormat = [{
+    $x (`,` $finished^)? `,` $k
+    attr-dict `:` functional-type(operands, results)
+  }];
+}
+
 #endif // MRT_DIALECT_MRT_OPS_TD
