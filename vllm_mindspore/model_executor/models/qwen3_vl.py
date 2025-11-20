@@ -129,6 +129,8 @@ class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
         return q, k
 
     def _custom_ops_rope(self, q, k, cos, sin, batch_valid_length):
+        cos = mint.cat((cos, cos), dim=-1)
+        sin = mint.cat((sin, sin), dim=-1)
         q, k = apply_rotary_pos_emb_atb(q, k, cos, sin, batch_valid_length, 2,
                                         1)
         return q, k
