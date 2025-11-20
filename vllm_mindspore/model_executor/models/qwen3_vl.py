@@ -112,35 +112,42 @@ class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
             head_num=self.num_attention_heads_per_partition,
             scale_value=1 / math.sqrt(self.hidden_size_per_attention_head),
             input_layout="TH")
+        self.apply_rope = self._custom_ops_rope if is_custom_rope_available \
+            else self._native_rope
+
+    def _native_rope(self, q, k, cos, sin, batch_valid_length):
+        seq_length = q.shape[0]
+        q = q.reshape(seq_length, self.num_attention_heads_per_partition,
+                    self.hidden_size_per_attention_head)
+        k = k.reshape(seq_length, self.num_attention_heads_per_partition,
+                    self.hidden_size_per_attention_head)
+        q = _apply_rotary_emb(q, cos, sin, True)
+        k = _apply_rotary_emb(k, cos, sin, True)
+        q = q.reshape(
+            seq_length, self.num_attention_heads_per_partition *
+            self.hidden_size_per_attention_head)
+        k = k.reshape(
+            seq_length, self.num_attention_heads_per_partition *
+            self.hidden_size_per_attention_head)
+        return q, k
+
+    def _custom_ops_rope(self, q, k, cos ,sin, batch_valid_length):
+        q, k = ms_custom_ops.apply_rotary_pos_emb_atb(
+            q, k, cos, sin, batch_valid_length, 2, 1)
+        return q, k
 
     def construct(self, x: Tensor, batch_valid_length: Tensor,
                   position_embeddings: tuple[ms.Tensor, ms.Tensor],
                   q_seq_lens: Tensor) -> Tensor:
-        seq_length = x.shape[0]
         qkv, _ = self.qkv(x)
         q, k, v = mint.split(
             qkv, (self.num_attention_heads_per_partition * self.head_dim,
                   self.num_attention_heads_per_partition * self.head_dim,
                   self.num_attention_heads_per_partition * self.head_dim), -1)
-
         cos, sin = position_embeddings
         origin_dtype = q.dtype
-        if is_custom_rope_available:
-            q, k = ms_custom_ops.apply_rotary_pos_emb_atb(
-                q, k, cos, sin, batch_valid_length, 2, 1)
-        else:
-            q = q.reshape(seq_length, self.num_attention_heads_per_partition,
-                        self.hidden_size_per_attention_head)
-            k = k.reshape(seq_length, self.num_attention_heads_per_partition,
-                        self.hidden_size_per_attention_head)
-            q = _apply_rotary_emb(q, cos, sin, True)
-            k = _apply_rotary_emb(k, cos, sin, True)
-            q = q.reshape(
-                seq_length, self.num_attention_heads_per_partition *
-                self.hidden_size_per_attention_head)
-            k = k.reshape(
-                seq_length, self.num_attention_heads_per_partition *
-                self.hidden_size_per_attention_head)
+ 
+        q, k = self.apply_rope(q, k, cos, sin, batch_valid_length)
 
         # q/k reshape to TH
         q = q.astype(origin_dtype)
