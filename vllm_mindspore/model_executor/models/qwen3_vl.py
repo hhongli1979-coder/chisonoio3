@@ -92,8 +92,8 @@ from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
 try:
     from ms_custom_ops import apply_rotary_pos_emb_atb
-    is_custom_rope_available = True
     import ms_custom_ops
+    is_custom_rope_available = True
 except ImportError:
     is_custom_rope_available = False
 
@@ -983,6 +983,8 @@ class Qwen3LLMForCausalLM(Qwen3ForCausalLM):
         self.config = config
         self.quant_config = quant_config
 
+        #TODO: to support pass 'vllm_config' to Qwen3LLMModel
+        # should firstly refactor Qwen2Model.
         qwen3_config = vllm_config.with_hf_config(
             config, architectures=["Qwen3ForCausalLM"])
 
@@ -1479,7 +1481,7 @@ class Qwen3VLForConditionalGeneration(
                     loaded_param.add(name)
         loaded_param.update(visual_load)
         loaded_param.update(text_load)
-        return None  #loaded_param talker not supported yet
+        return loaded_param
 
     def get_mm_mapping(self) -> MultiModelKeys:
         """
