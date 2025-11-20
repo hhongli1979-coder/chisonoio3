@@ -34,7 +34,6 @@ import mindspore.mint.nn.functional as F
 import numpy as np
 from mindspore import Parameter, Tensor, mint, mutable, nn
 from mindspore.common import dtype as mstype
-from mindspore.common.api import _pynative_executor
 from mindspore.ops.operations.nn_ops import FlashAttentionScore
 from transformers.feature_extraction_utils import BatchFeature
 from transformers.models.qwen2_vl.image_processing_qwen2_vl import (
@@ -92,11 +91,9 @@ from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
 try:
     from ms_custom_ops import apply_rotary_pos_emb_atb
-    import ms_custom_ops
     is_custom_rope_available = True
 except ImportError:
     is_custom_rope_available = False
-
 
 logger = init_logger(__name__)
 
@@ -118,9 +115,9 @@ class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
     def _native_rope(self, q, k, cos, sin, batch_valid_length):
         seq_length = q.shape[0]
         q = q.reshape(seq_length, self.num_attention_heads_per_partition,
-                    self.hidden_size_per_attention_head)
+                      self.hidden_size_per_attention_head)
         k = k.reshape(seq_length, self.num_attention_heads_per_partition,
-                    self.hidden_size_per_attention_head)
+                      self.hidden_size_per_attention_head)
         q = _apply_rotary_emb(q, cos, sin, True)
         k = _apply_rotary_emb(k, cos, sin, True)
         q = q.reshape(
@@ -131,9 +128,9 @@ class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
             self.hidden_size_per_attention_head)
         return q, k
 
-    def _custom_ops_rope(self, q, k, cos ,sin, batch_valid_length):
-        q, k = ms_custom_ops.apply_rotary_pos_emb_atb(
-            q, k, cos, sin, batch_valid_length, 2, 1)
+    def _custom_ops_rope(self, q, k, cos, sin, batch_valid_length):
+        q, k = apply_rotary_pos_emb_atb(q, k, cos, sin, batch_valid_length, 2,
+                                        1)
         return q, k
 
     def construct(self, x: Tensor, batch_valid_length: Tensor,
@@ -146,7 +143,7 @@ class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
                   self.num_attention_heads_per_partition * self.head_dim), -1)
         cos, sin = position_embeddings
         origin_dtype = q.dtype
- 
+
         q, k = self.apply_rope(q, k, cos, sin, batch_valid_length)
 
         # q/k reshape to TH
