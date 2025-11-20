@@ -55,7 +55,9 @@ class MRT_EXPORT AscendResManager : public DeviceResManager {
 
   void *AllocateStaticMemory(size_t size, uint32_t streamId = kDefaultStreamIndex) const;
   void *AllocateMemory(size_t size, uint32_t streamId = kDefaultStreamIndex) const override;
+  void *AllocateViaTorchNPU(size_t size) const;
   void FreeMemory(void *ptr) const override;
+  void FreeViaTorchNPU(void *ptr) const;
   void FreePartMemorys(const std::vector<void *> &freeAddrs, const std::vector<void *> &keepAddrs,
                        const std::vector<size_t> &keepAddrSizes) const override;
   void DefragMemory() override;
