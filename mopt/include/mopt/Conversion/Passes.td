@@ -25,20 +25,70 @@ include "mlir/Pass/PassBase.td"
 
 def ConvertStablehloToMRT : Pass<"convert-stablehlo-to-mrt", "::mlir::ModuleOp"> {
   let summary = "Convert StableHLO operations to MRT dialect operations";
-  
+
   let description = [{
     This pass converts StableHLO dialect operations to the MRT dialect.
     It uses pattern rewriting to match StableHLO operations and
     replace them with equivalent MRT operations, including proper attribute
     mapping and type conversion.
   }];
-  
+
   let constructor = "mlir::createConvertStablehloToMRTPass()";
-  
+
   let dependentDialects = [
     "::mlir::stablehlo::StablehloDialect",
     "::mrt::MrtDialect",
     "::mlir::arith::ArithDialect"
+  ];
+}
+
+//===----------------------------------------------------------------------===//
+// StablehloToLinalg conversion pass
+//===----------------------------------------------------------------------===//
+
+def ConvertStablehloToLinalg : Pass<"convert-stablehlo-to-linalg", "::mlir::ModuleOp"> {
+  let summary = "Convert StableHLO operations to Linalg dialect operations";
+
+  let description = [{
+    Convert StableHLO dialect to Linalg dialect using community-proven patterns.
+    Supports element-wise ops, matmul, convolution, reduction, and broadcast.
+  }];
+
+  let constructor = "mlir::createConvertStablehloToLinalgPass()";
+
+  let dependentDialects = [
+    "::mlir::stablehlo::StablehloDialect",
+    "::mlir::linalg::LinalgDialect",
+    "::mlir::arith::ArithDialect",
+    "::mlir::tensor::TensorDialect",
+    "::mlir::math::MathDialect"
+  ];
+}
+
+//===----------------------------------------------------------------------===//
+// AnnotateLinalgForHacc pass
+//===----------------------------------------------------------------------===//
+
+def AnnotateLinalgForHacc : Pass<"annotate-linalg-for-hacc", "::mlir::ModuleOp"> {
+  let summary = "Annotate Linalg functions with hacc attributes";
+
+  let description = [{
+    This pass adds hacc.entry and hacc.function_kind attributes to functions
+    containing Linalg operations, preparing them for BiSheng IR compilation.
+    
+    For each function containing Linalg operations:
+    - Adds hacc.entry (UnitAttr) to mark it as an entry point
+    - Adds hacc.function_kind = "#hacc.function_kind<HOST>" (StringAttr)
+    
+    Functions without Linalg operations are left unchanged.
+    Already annotated functions are skipped to maintain idempotency.
+  }];
+
+  let constructor = "mlir::createAnnotateLinalgForHaccPass()";
+
+  let dependentDialects = [
+    "::mlir::func::FuncDialect",
+    "::mlir::linalg::LinalgDialect"
   ];
 }
 

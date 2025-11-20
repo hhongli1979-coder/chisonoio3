@@ -1,0 +1,33 @@
+/**
+ * Copyright 2025 Huawei Technologies Co., Ltd
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#ifndef MOPT_CONVERSION_STABLEHLO_TO_LINALG_H
+#define MOPT_CONVERSION_STABLEHLO_TO_LINALG_H
+
+#include <memory>
+
+namespace mlir {
+class Pass;
+
+/// Wrapper for StableHLO's official Linalg conversion pass
+std::unique_ptr<Pass> createConvertStablehloToLinalgPass();
+
+/// Annotate Linalg functions with hacc attributes for BiSheng IR compilation
+std::unique_ptr<Pass> createAnnotateLinalgForHaccPass();
+
+}  // namespace mlir
+
+#endif  // MOPT_CONVERSION_STABLEHLO_TO_LINALG_H

@@ -9,6 +9,7 @@ set(LIBS
   MLIRRegisterAllPasses
   MLIRMrtDialect
   MoptConversionStablehloToMrt
+  MoptConversionStablehloToLinalg
   StablehloRegister
 )
 

@@ -166,6 +166,14 @@ class MlirCompiler {
   bool RunBishengirCompile(const std::string &linalgFile, const std::string &outputSo);
 
   /**
+   * @brief Run bishengir-opt to convert linalg.generic to named operations
+   * @param inputFile Input MLIR file with linalg.generic ops
+   * @param outputFile Output MLIR file with named ops
+   * @return true on success
+   */
+  bool RunBishengirOpt(const std::string &inputFile, const std::string &outputFile);
+
+  /**
    * @brief Extract entry and tiling function names from MLIR text
    * @param mlirText MLIR text content
    * @param entryName Output: entry function name
