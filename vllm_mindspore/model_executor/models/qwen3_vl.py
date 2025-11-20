@@ -90,7 +90,12 @@ from vllm_mindspore.model_executor.models.utils import (
     WeightsMapper, _merge_multimodal_embeddings, maybe_prefix)
 from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 
-_pynative_executor.set_enable_grad(False)
+try:
+    from ms_custom_ops import apply_rotary_pos_emb_atb
+    is_custom_rope_available = True
+except ImportError:
+    is_custom_rope_available = False
+
 
 logger = init_logger(__name__)
 
@@ -117,43 +122,36 @@ class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
                   self.num_attention_heads_per_partition * self.head_dim,
                   self.num_attention_heads_per_partition * self.head_dim), -1)
 
-        # q/k reshape to BSND
-        # q = q.reshape(1, seq_length, self.num_attention_heads_per_partition,
-        #               self.hidden_size_per_attention_head)
-        # k = k.reshape(1, seq_length, self.num_attention_heads_per_partition,
-        #               self.hidden_size_per_attention_head)
-        q = q.reshape(seq_length, self.num_attention_heads_per_partition,
-                      self.hidden_size_per_attention_head)
-        k = k.reshape(seq_length, self.num_attention_heads_per_partition,
-                      self.hidden_size_per_attention_head)
-        # q = q.reshape(
-        #     seq_length, self.num_attention_heads_per_partition *
-        #     self.hidden_size_per_attention_head)
-        # k = k.reshape(
-        #     seq_length, self.num_attention_heads_per_partition *
-        #     self.hidden_size_per_attention_head)
-
         cos, sin = position_embeddings
         origin_dtype = q.dtype
-        # q, k = ms_custom_ops.apply_rotary_pos_emb_ext(q.astype(ms.float32),
-        #                                               k.astype(ms.float32),
-        #                                               cos, sin, "BSND", "half")
-        q = _apply_rotary_emb(q, cos, sin, True)
-        k = _apply_rotary_emb(k, cos, sin, True)
-        # q, k = ms_custom_ops.rope(q, k, cos, sin, batch_valid_length, 2, 1)
+        if is_custom_rope_available:
+            q = q.reshape(
+                seq_length, self.num_attention_heads_per_partition *
+                self.hidden_size_per_attention_head)
+            k = k.reshape(
+                seq_length, self.num_attention_heads_per_partition *
+                self.hidden_size_per_attention_head)
+            q, k = apply_rotary_pos_emb_atb(q, k, cos, sin, batch_valid_length, 2, 1)
+        else:
+            q = q.reshape(seq_length, self.num_attention_heads_per_partition,
+                        self.hidden_size_per_attention_head)
+            k = k.reshape(seq_length, self.num_attention_heads_per_partition,
+                        self.hidden_size_per_attention_head)
+            q = _apply_rotary_emb(q, cos, sin, True)
+            k = _apply_rotary_emb(k, cos, sin, True)
+            q = q.reshape(
+                seq_length, self.num_attention_heads_per_partition *
+                self.hidden_size_per_attention_head)
+            k = k.reshape(
+                seq_length, self.num_attention_heads_per_partition *
+                self.hidden_size_per_attention_head)
+            # v = v.reshape(
+            #     seq_length, self.num_attention_heads_per_partition *
+            #     self.hidden_size_per_attention_head)
 
         # q/k reshape to TH
         q = q.astype(origin_dtype)
         k = k.astype(origin_dtype)
-        q = q.reshape(
-            seq_length, self.num_attention_heads_per_partition *
-            self.hidden_size_per_attention_head)
-        k = k.reshape(
-            seq_length, self.num_attention_heads_per_partition *
-            self.hidden_size_per_attention_head)
-        v = v.reshape(
-            seq_length, self.num_attention_heads_per_partition *
-            self.hidden_size_per_attention_head)
 
         _, _, _, context_layer = self.flash_attention_score(
             q,
