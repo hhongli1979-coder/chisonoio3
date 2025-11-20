@@ -646,19 +646,19 @@ class Qwen2_5_VisionMLP(nn.Cell):
                                               bias=bias,
                                               quant_config=quant_config,
                                               prefix=f"{prefix}.gate_proj",
-                                              params_dtype=ms.bfloat16)
+                                              params_dtype=ms.float16)
         self.up_proj = ColumnParallelLinear(in_features,
                                             hidden_features,
                                             bias=bias,
                                             quant_config=quant_config,
                                             prefix=f"{prefix}.up_proj",
-                                            params_dtype=ms.bfloat16)
+                                            params_dtype=ms.float16)
         self.down_proj = RowParallelLinear(hidden_features,
                                            in_features,
                                            bias=bias,
                                            quant_config=quant_config,
                                            prefix=f"{prefix}.down_proj",
-                                           params_dtype=ms.bfloat16)
+                                           params_dtype=ms.float16)
         self.act_fn = act_fn
 
     def construct(self, x: ms.Tensor):
@@ -702,12 +702,12 @@ class Qwen2_5_VisionAttention(nn.Cell):
                                      self.num_heads,
                                      quant_config=quant_config,
                                      prefix=f"{prefix}.qkv",
-                                     params_dtype=ms.bfloat16)
+                                     params_dtype=ms.float16)
         self.proj = RowParallelLinear(input_size=projection_size,
                                       output_size=embed_dim,
                                       quant_config=quant_config,
                                       prefix=f"{prefix}.proj",
-                                      params_dtype=ms.bfloat16)
+                                      params_dtype=ms.float16)
         self.tensor_model_parallel_all_gather = \
             AllGatherFromModelParallelRegion()
 
@@ -808,7 +808,7 @@ class Qwen2_5_VisionBlock(nn.Cell):
         if norm_layer is None:
             norm_layer = partial(mint.nn.LayerNorm,
                                  eps=1e-6,
-                                 dtype=ms.bfloat16)
+                                 dtype=ms.float16)
         self.norm1 = norm_layer(dim)
         self.norm2 = norm_layer(dim)
         self.attn = Qwen2_5_VisionAttention(embed_dim=dim,
@@ -846,7 +846,7 @@ class Qwen2_5_VisionPatchEmbed(nn.Cell):
         self.patch_size = patch_size
         self.temporal_patch_size = temporal_patch_size
         self.hidden_size = hidden_size
-        self.dtype = ms.bfloat16
+        self.dtype = ms.float16
 
         self.proj = nn.Dense(temporal_patch_size * patch_size * patch_size *
                              in_channels,
@@ -875,7 +875,7 @@ class Qwen2_5_VisionPatchMerger(nn.Cell):
         if norm_layer is None:
             norm_layer = partial(mint.nn.LayerNorm,
                                  eps=1e-6,
-                                 dtype=ms.bfloat16)
+                                 dtype=ms.float16)
         self.ln_q = norm_layer(context_dim)
         self.mlp = nn.CellList([
             ColumnParallelLinear(self.hidden_size,
@@ -883,14 +883,14 @@ class Qwen2_5_VisionPatchMerger(nn.Cell):
                                  bias=True,
                                  quant_config=quant_config,
                                  prefix=f"{prefix}.mlp.0",
-                                 params_dtype=ms.bfloat16),
+                                 params_dtype=ms.float16),
             nn.GELU(),
             RowParallelLinear(self.hidden_size,
                               d_model,
                               bias=True,
                               quant_config=quant_config,
                               prefix=f"{prefix}.mlp.2",
-                              params_dtype=ms.bfloat16),
+                              params_dtype=ms.float16),
         ])
 
     def construct(self, x: ms.Tensor) -> ms.Tensor:
@@ -962,7 +962,7 @@ class Qwen2_5_VisionTransformer(nn.Cell):
             hidden_size=self.hidden_size,
         )
 
-        norm_layer = partial(RMSNorm, eps=norm_eps, params_dtype=ms.bfloat16)
+        norm_layer = partial(RMSNorm, eps=norm_eps, params_dtype=ms.float16)
         head_dim = self.hidden_size // self.num_heads
         self.rotary_pos_emb = Qwen2_5_VisionRotaryEmbedding(head_dim // 2)
 
@@ -1209,7 +1209,7 @@ class Qwen2_5_VLForConditionalGeneration(NativeModel, SupportsMultiModal):
             else:
                 self.lm_head = ParallelLMHead(config.vocab_size,
                                               config.hidden_size,
-                                              params_dtype=ms.bfloat16,
+                                              params_dtype=ms.float16,
                                               quant_config=quant_config,
                                               prefix=maybe_prefix(
                                                   prefix, "lm_head"))

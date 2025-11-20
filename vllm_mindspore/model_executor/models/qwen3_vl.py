@@ -218,7 +218,7 @@ class Qwen3_VisionPatchEmbed(nn.Cell):
         self.temporal_patch_size = temporal_patch_size
         self.hidden_size = hidden_size
         # self.dtype = get_current_vllm_config().model_config.dtype
-        self.dtype = ms.bfloat16
+        self.dtype = ms.float16
 
         # Use Dense layer instead of Conv3d for MindSpore compatibility
         self.proj = ms.nn.Dense(temporal_patch_size * patch_size * patch_size * in_channels,
@@ -249,7 +249,7 @@ class Qwen3_VisionMLP(nn.Cell):
             quant_config=quant_config,
             return_bias=False,
             prefix=f"{prefix}.linear_fc1",
-            params_dtype=ms.bfloat16
+            params_dtype=ms.float16
         )
         self.linear_fc2 = RowParallelLinear(
             hidden_features,
@@ -258,7 +258,7 @@ class Qwen3_VisionMLP(nn.Cell):
             quant_config=quant_config,
             return_bias=False,
             prefix=f"{prefix}.linear_fc2",
-            params_dtype=ms.bfloat16
+            params_dtype=ms.float16
         )
         self.act_fn = act_fn
 
