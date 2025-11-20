@@ -2,9 +2,10 @@
 - [Qwen系模型 Atlas 300I Duo vLLM+MindSpore 推理指南](#Qwen系模型-atlas-300i-duo-vllmmindspore-推理指南)
   - [下载模型权重](#下载模型权重)
     - [注意事项](#注意事项)
-  - [开源镜像一键部署](#开源镜像一键部署)
+  - [开源镜像部署](#开源镜像部署)
     - [启动镜像命令](#启动镜像命令)
     - [服务化部署](#服务化部署)
+    - [Mutilora功能](#服务化部署)
   - [执行推理请求测试](#执行推理请求测试)
   - [附录](#附录)
     - [相关代码仓](#相关代码仓)
@@ -74,6 +75,25 @@ vllm-mindspore serve "/home/ckpt/Qwen3-moe/" --trust_remote_code --tensor_parall
 注:由于版本冲突问题，镜像使用不同的conda环境分别部署glm4.1v模型和其他模型，glm4.1v模型 ``boom-glm``，qwen等其他模型 ``boom``。在qwen模型启动服务之前，请激活conda环境 ``conda activate boom``。
 
 参数含义可参考 [vLLM参数](https://docs.vllm.ai/en/latest/cli/index.html)
+
+### Mutilora功能
+
+目前仅Qwen2/2.5模型支持mutilora功能，可使用如下脚本直接部署：
+
+```shell
+export VLLM_MS_MODEL_BACKEND=Native
+export MS_ALLOC_CONF=enable_vmm:true
+export VLLM_USE_V1=0
+export ASCEND_RT_VISIBLE_DEVICES=0,1
+
+vllm-mindspore serve "/home/ckpt/Qwen2.5/" --enable-auto-tool-choice --tool-call-parser hermes --trust_remote_code --tensor_parallel_size=2 --max-num-seqs=64 --block-size=128 --gpu-memory-utilization=0.8 --max-num-batched-tokens=16384 --max-model-len=32768 --enable-lora --lora-modules lora1=/home/ckpt/lora1/ lora1=/home/ckpt/lora1/ --max_lora_rank=32 --max_loras=2 2>&1 | tee log.txt
+```
+
+### 注意事项：
+
+* 目前版本需要使用vllm的v0版本。
+* 请确保使用的lora权重是通过基模型训练出来的。
+* `max_lora_rank` 需要为32的倍数，至少为32。
 
 ## 执行推理请求测试
 
