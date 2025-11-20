@@ -90,6 +90,7 @@ from vllm_mindspore.model_executor.models.model_base import NativeModel, \
     AttentionWrapper
 from vllm_mindspore.model_executor.models.qwen2 import Qwen2Model
 from vllm_mindspore.model_executor.models.utils import PPMissingLayer
+from vllm_mindspore.utils import is_310p
 from .interfaces import (SupportsMultiModal)
 from .utils import (WeightsMapper, maybe_prefix, merge_multimodal_embeddings)
 
@@ -695,17 +696,18 @@ class Qwen2_5_VisionAttention(nn.Cell):
             num_heads, self.tp_size)
         self.num_heads = num_heads
         self.head_dim = self.hidden_size_per_attention_head
+        self.dtype = ms.float16 if is_310p() else ms.bfloat16
         self.qkv = QKVParallelLinear(embed_dim,
                                      self.head_dim,
                                      self.num_heads,
                                      quant_config=quant_config,
                                      prefix=f"{prefix}.qkv",
-                                     params_dtype=ms.bfloat16)
+                                     params_dtype=self.dtype)
         self.proj = RowParallelLinear(input_size=projection_size,
                                       output_size=embed_dim,
                                       quant_config=quant_config,
                                       prefix=f"{prefix}.proj",
-                                      params_dtype=ms.bfloat16)
+                                      params_dtype=self.dtype)
         self.tensor_model_parallel_all_gather = \
             AllGatherFromModelParallelRegion()
 
