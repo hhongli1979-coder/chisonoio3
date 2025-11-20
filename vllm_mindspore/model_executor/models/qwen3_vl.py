@@ -93,6 +93,7 @@ from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE
 try:
     from ms_custom_ops import apply_rotary_pos_emb_atb
     is_custom_rope_available = True
+    import ms_custom_ops
 except ImportError:
     is_custom_rope_available = False
 
@@ -125,13 +126,8 @@ class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
         cos, sin = position_embeddings
         origin_dtype = q.dtype
         if is_custom_rope_available:
-            q = q.reshape(
-                seq_length, self.num_attention_heads_per_partition *
-                self.hidden_size_per_attention_head)
-            k = k.reshape(
-                seq_length, self.num_attention_heads_per_partition *
-                self.hidden_size_per_attention_head)
-            q, k = apply_rotary_pos_emb_atb(q, k, cos, sin, batch_valid_length, 2, 1)
+            q, k = ms_custom_ops.apply_rotary_pos_emb_atb(
+                q, k, cos, sin, batch_valid_length, 2, 1)
         else:
             q = q.reshape(seq_length, self.num_attention_heads_per_partition,
                         self.hidden_size_per_attention_head)
@@ -145,9 +141,6 @@ class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
             k = k.reshape(
                 seq_length, self.num_attention_heads_per_partition *
                 self.hidden_size_per_attention_head)
-            # v = v.reshape(
-            #     seq_length, self.num_attention_heads_per_partition *
-            #     self.hidden_size_per_attention_head)
 
         # q/k reshape to TH
         q = q.astype(origin_dtype)
