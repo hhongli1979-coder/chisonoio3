@@ -357,4 +357,32 @@ def Mrt_SplitOp : Mrt_Op<"split", [Pure]> {
   }];
 }
 
+
+def Mrt_ApplyRotaryPosEmbOp : Mrt_Op<"apply_rotary_pos_emb"> {
+  let summary = "aclnnApplyRotaryPosEmb";
+  let description = [{
+    Operation for rope computation.
+    Accepts query, key, cos, sin  tensor, and layout string for rope calculation.
+    Produces the result after rope.
+  }];
+
+  let arguments = (ins
+    AnyRankedTensor:$query,
+    AnyRankedTensor:$key,
+    AnyRankedTensor:$cos,
+    AnyRankedTensor:$sin,
+    Mrt_StringType:$layout
+  );
+
+  let results = (outs
+    AnyRankedTensor:$fake_query_out,
+    AnyRankedTensor:$fake_key_out
+  );
+
+  let assemblyFormat = [{
+    $query `,` $key `,` $cos `,` $sin `,` $layout
+    attr-dict `:` functional-type(operands, results)
+  }];
+}
+
 #endif // MRT_DIALECT_MRT_OPS_TD
