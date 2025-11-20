@@ -98,7 +98,7 @@ vllm-mindspore serve "/home/ckpt/Qwen2.5/" --enable-auto-tool-choice --tool-call
 ## 执行推理请求测试
 
 执行以下命令发起流式推理请求：  
-（model项应该设置为和启动服务时的 model 项一致）
+（model项应该设置为和启动服务时的 model 项一致。如果使能了mutilora功能，可将model设置为lora的name进行推理。）
 
 ```cpp
 curl http://localhost:8000/v1/completions \
