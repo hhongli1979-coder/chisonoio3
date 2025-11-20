@@ -573,7 +573,8 @@ class Qwen3VLProcessingInfo(Qwen2VLProcessingInfo):
         seq_len: int,
         mm_counts: Mapping[str, int],
     ) -> int:
-        return super().get_num_frames_with_most_features(seq_len, mm_counts)
+        return super().get_num_frames_with_most_features(
+            seq_len, mm_counts, max_frames_per_video=_MAX_FRAMES_PER_VIDEO)
 
     def get_max_video_tokens(
         self,
@@ -687,8 +688,8 @@ class Qwen3VLDummyInputsBuilder(BaseDummyInputsBuilder[Qwen3VLProcessingInfo]):
             ),
             "video":
             self._get_dummy_videos(
-                width=width,
-                height=height,
+                width=target_video_size.width,
+                height=target_video_size.height,
                 num_frames=target_num_frames,
                 num_videos=num_videos,
             ),
