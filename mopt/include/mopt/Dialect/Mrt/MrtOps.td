@@ -357,4 +357,52 @@ def Mrt_SplitOp : Mrt_Op<"split", [Pure]> {
   }];
 }
 
+
+def Mrt_EmptyOp : Mrt_Op<"empty"> {
+  let summary = "";
+  let description = [{
+    Operation for empty ops.
+    Accept shape size.
+    Produces the device the same shape tensor.
+  }];
+
+  let arguments = (ins
+    Mrt_I64ArrayType:$size,
+    Mrt_I64Type:$dtype
+  );
+
+  let results = (outs
+    AnyRankedTensor:$yOut
+  );
+
+  let assemblyFormat = [{
+    $size `,` $dtype
+    attr-dict `:` functional-type(operands, results)
+  }];
+}
+
+
+def Mrt_ZerosOp : Mrt_Op<"zeros"> {
+  let summary = "aclnnInplaceZero";
+  let description = [{
+    Operation for zeros ops.
+    Accept shape size.
+    Produces the device the same shape tensor, the value in tensor has been set zero.
+  }];
+
+  let arguments = (ins
+    Mrt_I64ArrayType:$size,
+    Mrt_I64Type:$dtype
+  );
+
+  let results = (outs
+    AnyRankedTensor:$yOut
+  );
+
+  let assemblyFormat = [{
+    $size `,` $dtype
+    attr-dict `:` functional-type(operands, results)
+  }];
+}
+
 #endif // MRT_DIALECT_MRT_OPS_TD
