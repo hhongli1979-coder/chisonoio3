@@ -32,6 +32,8 @@ from vllm_mindspore.model_executor.models.registry import (
 from vllm_mindspore.utils import (is_mindformers_model_backend,
                                   is_mindone_model_backend,
                                   is_mix_model_backend)
+from vllm_mindspore.model_executor.models.adapters import (
+    as_embedding_model)
 
 
 def mf_mcore_compatible(arch):
@@ -192,7 +194,7 @@ def get_ms_model_architecture(
     model_cls, arch = MindSporeModelRegistry.resolve_model_cls(
         architectures, model_config)
     if model_config.task == "embed":
-        raise RecursionError("MindSpore unsupported embed model task now!")
+        model_cls = as_embedding_model(model_cls)
     elif model_config.task == "classify":
         raise RecursionError("MindSpore unsupported classify model task now!")
     elif model_config.task == "reward":

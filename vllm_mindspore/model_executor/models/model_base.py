@@ -505,7 +505,7 @@ class NativeModel(MsModelBase):
 
         dynamic_hidden_states = Tensor(shape=[None, None],
                                        dtype=self.model_config.dtype)
-        self.ready_lm_head.set_inputs(dynamic_hidden_states)
+        #self.ready_lm_head.set_inputs(dynamic_hidden_states)
 
     def prepare_moe_dp_tp_inputs(self):
         """

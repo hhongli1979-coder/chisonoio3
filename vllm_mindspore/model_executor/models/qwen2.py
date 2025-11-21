@@ -374,6 +374,9 @@ class Qwen2Model(nn.Cell):
         ]
 
         for name, loaded_weight in weights:
+            if "lm_head.weight" in name:
+                continue
+            name = 'model.' + name
             if "rotary_emb.inv_freq" in name:
                 continue
             if ("rotary_emb.cos_cached" in name
