@@ -36,9 +36,9 @@ env_vars = {
 }
 
 
-def run_vllm_qwen(enforce_eager=False):
+def test_vllm_qwen():
     """
-    run qwen2.5 7B
+    test case qwen2.5 7B
     """
     from vllm import LLM, SamplingParams
 
@@ -54,7 +54,6 @@ def run_vllm_qwen(enforce_eager=False):
     # Create an LLM.
     llm = LLM(model=MODEL_PATH["Qwen2.5-7B-Instruct"],
               gpu_memory_utilization=0.9,
-              enforce_eager=enforce_eager,
               tensor_parallel_size=2)
     # Generate texts from the prompts. The output is a list of RequestOutput
     # objects that contain the prompt, generated text, and other information.
@@ -66,23 +65,3 @@ def run_vllm_qwen(enforce_eager=False):
         generated_text = output.outputs[0].text
         print(f"Prompt: {prompt!r}, Generated text: {generated_text!r}")
         assert generated_text == except_list[i]
-
-
-@patch.dict(os.environ, env_vars)
-@pytest.mark.level0
-def test_vllm_qwen():
-    """
-    test case qwen2.5 7B
-    """
-    import vllm_mindspore
-    run_vllm_qwen()
-
-
-@patch.dict(os.environ, env_vars)
-@pytest.mark.level0
-def test_qwen_enforce_eager():
-    """
-    Test qwen2.5 7B using ENFORCE_EAGER.
-    """
-    import vllm_mindspore
-    run_vllm_qwen(enforce_eager=True)

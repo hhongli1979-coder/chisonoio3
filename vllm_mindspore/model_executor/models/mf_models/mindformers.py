@@ -21,6 +21,7 @@ import mindspore as ms
 import numpy as np
 from mindformers import AutoModel, PreTrainedModel
 from mindformers.core.context import build_mf_context, build_parallel_context
+from mindformers.tools.utils import is_pynative
 from mindspore import Tensor, mutable, ops
 from mindspore.common.api import _no_grad as no_grad
 from mindspore.nn.utils import no_init_parameters
@@ -50,7 +51,6 @@ class MindFormersForCausalLM(MsModelBase, SupportsPP):
         super().__init__(vllm_config=vllm_config, prefix=prefix)
         self.model_config = vllm_config.model_config
         self.lm_head_graph = None
-        self.is_eager_mode = vllm_config.model_config.enforce_eager
 
         mf_config = gen_mf_config(vllm_config)
         mf_config.load_checkpoint = self.get_model_path()
@@ -353,7 +353,7 @@ class MindFormersForCausalLM(MsModelBase, SupportsPP):
                 self.network.add_flags_chunked(
                     is_chunked=(chunked_flag and is_ringmla_chunked))
 
-        if self.is_eager_mode:
+        if is_pynative():
             # In eager_mode, there is no need to set flags repeatedly in
             # decoding, until there is new prefill or chunked prediction.
             need_set_flag = is_prefill or is_ringmla_chunked

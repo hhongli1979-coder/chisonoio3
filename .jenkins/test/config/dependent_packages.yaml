@@ -1,5 +1,5 @@
 mindspore:
-  'https://repo.mindspore.cn/mindspore/mindspore/version/202510/20251013/r2.7.1_20251013145647_f5ee60c876573b9d29957afe8eceecabf03365b6_newest/'
+  'https://repo.mindspore.cn/public/mindspore/mindspore/gate/20251120/zhanghao491_90420_48978_20251120090938_8f8ca1fa0817d6c19206d8c4ae85242f8d827154/'
 
 mindformers:
   'https://repo.mindspore.cn/mindspore/mindformers/version/202510/20251024/r1.7.0_20251024031508_69dc4a5cde5e4f7c3f8247f2d4574116661b0279_newest/'

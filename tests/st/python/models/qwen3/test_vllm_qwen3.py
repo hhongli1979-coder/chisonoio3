@@ -38,9 +38,9 @@ env_vars = {
 }
 
 
-def run_vllm_qwen3_8b(enforce_eager=False):
+def test_vllm_qwen3_8b():
     """
-    run case qwen3 8B
+    test case qwen3 8B
     """
     from vllm import LLM, SamplingParams
 
@@ -58,7 +58,6 @@ def run_vllm_qwen3_8b(enforce_eager=False):
     llm = LLM(model=MODEL_PATH["Qwen3-8B"],
               gpu_memory_utilization=0.9,
               tensor_parallel_size=1,
-              enforce_eager=enforce_eager,
               max_model_len=4096)
     # Generate texts from the prompts.
     # The output is a list of RequestOutput objects
@@ -117,37 +116,3 @@ def test_vllm_qwen3_0_6b():
         print(f"Prompt: {prompt!r}, Generated text: {generated_text!r}")
         assert generated_text == except_list[
             i], f"Expected: {except_list[i]}, but got: {generated_text}"
-
-
-@patch.dict(os.environ, env_vars)
-@pytest.mark.level0
-@pytest.mark.platform_arm_ascend910b_training
-@pytest.mark.env_onecard
-def test_vllm_qwen3_8b():
-    """
-    Test Summary:
-        Test qwen3 8B with graph mode.
-    Expected Result:
-        Running successfully, the request result meets expectations
-    Model Info:
-        Qwen3-8B
-    """
-    import vllm_mindspore
-    run_vllm_qwen3_8b()
-
-
-@patch.dict(os.environ, env_vars)
-@pytest.mark.level0
-@pytest.mark.platform_arm_ascend910b_training
-@pytest.mark.env_onecard
-def test_qwen3_enforce_eager():
-    """
-    Test Summary:
-        Test qwen3 8B using enforce_eager.
-    Expected Result:
-        Running successfully, the request result meets expectations
-    Model Info:
-        Qwen3-8B
-    """
-    import vllm_mindspore
-    run_vllm_qwen3_8b(enforce_eager=True)
