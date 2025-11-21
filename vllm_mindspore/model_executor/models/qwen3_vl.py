@@ -70,7 +70,10 @@ from vllm_mindspore.model_executor.layers.linear import (ColumnParallelLinear,
                                                QKVParallelLinear,
                                                RowParallelLinear)
 from vllm_mindspore.model_executor.layers.activation import SiluAndMul
-from vllm_mindspore.model_executor.model_loader.weight_utils import default_weight_loader
+from vllm_mindspore.model_executor.model_loader.weight_utils import (
+    convert_loaded_weight,
+    default_weight_loader
+ )
 from vllm.model_executor.models.module_mapping import MultiModelKeys
 from vllm.multimodal import MULTIMODAL_REGISTRY
 from vllm.multimodal.inputs import (MultiModalKwargs,
@@ -98,6 +101,7 @@ from vllm_mindspore.model_executor.models.interfaces import (
     MultiModalEmbeddings,
     SupportsLoRA,
     SupportsMultiModal,
+    supports_moe_dp_tp
 )
 from vllm.utils import is_list_of
 
@@ -153,6 +157,7 @@ _MAX_FRAMES_PER_VIDEO = 24576
 class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.is_310p = is_310p()
         self.flash_attention_score = FlashAttentionScore(head_num=self.num_attention_heads_per_partition,
                                                          scale_value=1 / math.sqrt(self.hidden_size_per_attention_head),
                                                          input_layout="TH")
@@ -170,17 +175,23 @@ class Qwen3_VisionAttention(Qwen2_5_VisionAttention):
                   self.num_attention_heads_per_partition * self.head_dim,
                   self.num_attention_heads_per_partition * self.head_dim), -1)
 
-        # q/k reshape to BSND
-        q = q.reshape(seq_length, 
-                      self.num_attention_heads_per_partition*self.hidden_size_per_attention_head)
-        k = k.reshape(seq_length, 
-                      self.num_attention_heads_per_partition*self.hidden_size_per_attention_head)
-
         cos, sin = position_embeddings
-        cos = mint.cat((cos, cos), dim=-1)
-        sin = mint.cat((sin, sin), dim=-1)
-
-        q, k = ms_custom_ops.rope(q, k, cos, sin, batch_valid_length, 2, 0)
+        origin_dtype = q.dtype
+        if self.is_310p:
+            q = q.reshape(seq_length, self.num_attention_heads_per_partition,
+                          self.hidden_size_per_attention_head)
+            k = k.reshape(seq_length, self.num_attention_heads_per_partition,
+                          self.hidden_size_per_attention_head)
+            q = _apply_rotary_emb(q, cos, sin, True)
+            k = _apply_rotary_emb(k, cos, sin, True)
+        else:
+            q = q.reshape(seq_length, 
+                          self.num_attention_heads_per_partition*self.hidden_size_per_attention_head)
+            k = k.reshape(seq_length, 
+                          self.num_attention_heads_per_partition*self.hidden_size_per_attention_head)
+            cos = mint.cat((cos, cos), dim=-1)
+            sin = mint.cat((sin, sin), dim=-1)
+            q, k = ms_custom_ops.rope(q, k, cos, sin, batch_valid_length, 2, 0)
 
         # q/k reshape to TH
         origin_dtype = q.dtype
@@ -218,7 +229,7 @@ class Qwen3_VisionPatchEmbed(nn.Cell):
         self.temporal_patch_size = temporal_patch_size
         self.hidden_size = hidden_size
         # self.dtype = get_current_vllm_config().model_config.dtype
-        self.dtype = ms.bfloat16
+        self.dtype = ms.float16
 
         # Use Dense layer instead of Conv3d for MindSpore compatibility
         self.proj = ms.nn.Dense(temporal_patch_size * patch_size * patch_size * in_channels,
@@ -249,7 +260,7 @@ class Qwen3_VisionMLP(nn.Cell):
             quant_config=quant_config,
             return_bias=False,
             prefix=f"{prefix}.linear_fc1",
-            params_dtype=ms.bfloat16
+            params_dtype=ms.float16
         )
         self.linear_fc2 = RowParallelLinear(
             hidden_features,
@@ -258,7 +269,7 @@ class Qwen3_VisionMLP(nn.Cell):
             quant_config=quant_config,
             return_bias=False,
             prefix=f"{prefix}.linear_fc2",
-            params_dtype=ms.bfloat16
+            params_dtype=ms.float16
         )
         self.act_fn = act_fn
 
@@ -519,7 +530,7 @@ class Qwen3_VisionTransformer(nn.Cell):
             else:
                 param = params_dict[name]
                 if "patch_embed.proj.weight" in name:
-                    loaded_weight = loaded_weight[:]
+                    loaded_weight = convert_loaded_weight(loaded_weight)
                     loaded_weight = loaded_weight.reshape(loaded_weight.shape[0],
                                                             -1)
                     param.set_data(ms.Tensor(loaded_weight, dtype=param.dtype))
@@ -1740,7 +1751,10 @@ class Qwen3VLForConditionalGeneration(
         block_size = self.cache_config.block_size
         num_kv_heads = self.model_config.get_num_kv_heads(self.parallel_config)
         head_size = self.model_config.get_head_size()
-        kv_cache_shape = (None, block_size, num_kv_heads, head_size)
+        if is_310p():
+            kv_cache_shape = (None, block_size, num_kv_heads * head_size)
+        else:
+            kv_cache_shape = (None, block_size, num_kv_heads, head_size)
 
         kv_cache_dtype = (self.model_config.dtype
                           if self.cache_config.cache_dtype == "auto" else
@@ -1765,11 +1779,30 @@ class Qwen3VLForConditionalGeneration(
         dyn_deepstack_input_embeds = Tensor(shape=[None, None, None],
                                             dtype=self.model_config.dtype)
 
-        self.ready_model.set_inputs(
-            dyn_input_ids, dyn_position_ids, dyn_key_caches,
-            dyn_value_caches, dyn_slot_mapping, dynamic_attention_mask,
-            dyn_batch_valid_length, dyn_q_seq_lens, dyn_block_tables,
-            dyn_intermediate_tensors, dyn_inputs_embeds, dyn_deepstack_input_embeds)
+        if supports_moe_dp_tp(self):
+            dyn_dp_pad_index = (Tensor(shape=[None], dtype=mstype.int32)
+                                if self.moe_dp_need_pad else None)
+            dyn_dp_unpad_index = (Tensor(shape=[None], dtype=mstype.int32)
+                                  if self.moe_dp_need_pad else None)
+            dyn_dp_pad_index_with_offset = (Tensor(shape=[None],
+                                                   dtype=mstype.int32)
+                                            if self.moe_dp_need_pad else None)
+            dyn_dp_unpad_index_total_with_offset = (Tensor(
+                shape=[None], dtype=mstype.int32) if self.moe_dp_need_pad else
+                                                    None)
+            self.ready_model.set_inputs(
+                dyn_input_ids, dyn_position_ids, dyn_key_caches,
+                dyn_value_caches, dyn_slot_mapping, dynamic_attention_mask,
+                dyn_batch_valid_length, dyn_q_seq_lens, dyn_block_tables,
+                dyn_intermediate_tensors, dyn_inputs_embeds, dyn_dp_pad_index,
+                dyn_dp_unpad_index, dyn_dp_pad_index_with_offset,
+                dyn_dp_unpad_index_total_with_offset, dyn_deepstack_input_embeds)
+        else:
+            self.ready_model.set_inputs(
+                dyn_input_ids, dyn_position_ids, dyn_key_caches,
+                dyn_value_caches, dyn_slot_mapping, dynamic_attention_mask,
+                dyn_batch_valid_length, dyn_q_seq_lens, dyn_block_tables,
+                dyn_intermediate_tensors, dyn_inputs_embeds, dyn_deepstack_input_embeds)
 
         dynamic_hidden_states = Tensor(shape=[None, None],
                                        dtype=self.model_config.dtype)
