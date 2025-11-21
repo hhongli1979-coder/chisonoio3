@@ -399,17 +399,17 @@ class MRotaryEmbedding(RotaryEmbedding):
                                     "tokens_per_second", 1.0)
 
         if isinstance(image_grid_thw, mindspore.Tensor):
-            image_grid_thw = image_grid_thw.tolist()
+            image_grid_thw = image_grid_thw.asnumpy().tolist()
         if isinstance(video_grid_thw, mindspore.Tensor):
-            video_grid_thw = video_grid_thw.tolist()
+            video_grid_thw = video_grid_thw.asnumpy().tolist()
 
-        input_tokens_tensor = mindspore.Tensor(input_tokens)
-        vision_start_indices = ops.argwhere(
-            input_tokens_tensor == vision_start_token_id).squeeze(1)
-        vision_tokens = input_tokens_tensor[vision_start_indices + 1]
-        image_nums = (vision_tokens == image_token_id).sum()
-        video_nums = (vision_tokens == video_token_id).sum()
-        llm_pos_ids_list: list = []
+        input_tokens_array = mindspore.Tensor(input_tokens)
+        vision_start_indices = np.where(
+            input_tokens_array == vision_start_token_id)[0]
+        vision_tokens = input_tokens_array[vision_start_indices + 1]
+        image_nums = np.sum(vision_tokens == image_token_id)
+        video_nums = np.sum(vision_tokens == video_token_id)
+        llm_pos_ids_list: list[np.ndarray] = []
 
         st = 0
         remain_images, remain_videos = image_nums, video_nums
@@ -455,35 +455,33 @@ class MRotaryEmbedding(RotaryEmbedding):
                 int(llm_grid_t), int(llm_grid_h), int(llm_grid_w)
             text_len = int(text_len)
 
-            st_idx = llm_pos_ids_list[-1].max() + 1 if len(
-                llm_pos_ids_list) > 0 else 0
-            llm_pos_ids_list.append(
-                mint.arange(0, text_len).view(1, -1).broadcast_to((3,
-                                                                   -1)).int() +
-                st_idx)
+            text_positions = np.arange(0, text_len).reshape(1, -1)
+            text_positions = np.broadcast_to(text_positions, (3, text_len)) + st_idx
+            llm_pos_ids_list.append(text_positions)
 
-            t_index = (mint.arange(0, llm_grid_t).view(-1, 1).broadcast_to(
-                (-1, llm_grid_h * llm_grid_w)) * video_second_per_grid_t *
-                       tokens_per_second).int().flatten()
-            h_index = mint.arange(0, llm_grid_h).view(1, -1, 1).broadcast_to(
-                (llm_grid_t, -1, llm_grid_w)).flatten().int()
-            w_index = mint.arange(0, llm_grid_w).view(1, 1, -1).broadcast_to(
-                (llm_grid_t, llm_grid_h, -1)).flatten().int()
+            t_index = np.arange(0, llm_grid_t).reshape(-1, 1)
+            t_index = np.broadcast_to(t_index, (llm_grid_t, llm_grid_h * llm_grid_w))
+            t_index = (t_index * video_second_per_grid_t * tokens_per_second).astype(np.int32).flatten()
+            
+            h_index = np.arange(0, llm_grid_h).reshape(1, -1, 1)
+            h_index = np.broadcast_to(h_index, (llm_grid_t, llm_grid_h, llm_grid_w)).flatten()
+            
+            w_index = np.arange(0, llm_grid_w).reshape(1, 1, -1)
+            w_index = np.broadcast_to(w_index, (llm_grid_t, llm_grid_h, llm_grid_w)).flatten()
 
-            llm_pos_ids_list.append(
-                mint.stack([t_index, h_index, w_index]) + text_len + st_idx)
+            visual_positions = np.stack([t_index, h_index, w_index]) + text_len + st_idx
+            llm_pos_ids_list.append(visual_positions)
             st = ed + llm_grid_t * llm_grid_h * llm_grid_w
 
         if st < len(input_tokens):
             st_idx = llm_pos_ids_list[-1].max() + 1 if len(
                 llm_pos_ids_list) > 0 else 0
             text_len = len(input_tokens) - st
-            llm_pos_ids_list.append(
-                mint.arange(0, text_len).view(1, -1).broadcast_to((3,
-                                                                   -1)).int() +
-                st_idx)
+            text_positions = np.arange(0, text_len).reshape(1, -1)
+            text_positions = np.broadcast_to(text_positions, (3, text_len)) + st_idx
+            llm_pos_ids_list.append(text_positions)
 
-        llm_positions = mint.cat(llm_pos_ids_list, dim=1).view(3, -1)
+        llm_positions = np.concatenate(llm_pos_ids_list, axis=1).reshape(3, -1)
         mrope_position_delta = (llm_positions.max() + 1 -
                                 len(input_tokens)).item()
         llm_positions = llm_positions[:, context_len:seq_len]
