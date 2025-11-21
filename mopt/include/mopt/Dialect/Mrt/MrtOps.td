@@ -357,4 +357,28 @@ def Mrt_SplitOp : Mrt_Op<"split", [Pure]> {
   }];
 }
 
+def Mrt_SwiGluOp : Mrt_Op<"SwiGlu"> {
+  let summary = "aclnnSwiGlu";
+  let description = [{
+    Operation for swiglu computation.
+    Accepts x tensor and the split dim.
+    Produces swiglu output.
+  }];
+
+  let arguments = (ins
+    AnyRankedTensor:$x,
+    Mrt_I64Type:$dim
+  );
+
+  let results = (outs
+    AnyRankedTensor:$out
+  );
+  let assemblyFormat = [{
+    $x `,` $dim
+    attr-dict `:` functional-type(operands, results)
+  }];
+
+  let generated = 1;
+}
+
 #endif // MRT_DIALECT_MRT_OPS_TD
