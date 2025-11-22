@@ -175,6 +175,8 @@ _OP_MAP = {
     "rsqrt": Op.rsqrt,
     "view": Op.reshape,  # view is often used like reshape
     "copy_": Op.copy,
+    "to": Op.cast,
+    "long": Op.long,
 }
 
 

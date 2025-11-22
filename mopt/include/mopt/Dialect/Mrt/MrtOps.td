@@ -357,4 +357,50 @@ def Mrt_SplitOp : Mrt_Op<"split", [Pure]> {
   }];
 }
 
+
+def Mrt_CastOp : Mrt_Op<"cast"> {
+  let summary = "aclnnCast";
+  let description = [{
+    Operation for cast ops.
+    Accepts input tensor and dtype.
+    Return tensor with specified dtype.
+  }];
+
+  let arguments = (ins
+    AnyRankedTensor:$tensor,
+    Mrt_I64Type:$dtype
+  );
+
+  let results = (outs
+    AnyRankedTensor:$Out
+  );
+
+  let assemblyFormat = [{
+    $tensor `,` $dtype
+    attr-dict `:` functional-type(operands, results)
+  }];
+}
+
+def Mrt_LongOp : Mrt_Op<"long"> {
+  let summary = "aclnnCast";
+  let description = [{
+    Operation for tensor.long() method.
+    Accepts input tensor.
+    Return tensor with specified int64 dtype.
+  }];
+
+  let arguments = (ins
+    AnyRankedTensor:$tensor
+  );
+
+  let results = (outs
+    AnyRankedTensor:$Out
+  );
+
+  let assemblyFormat = [{
+    $tensor
+    attr-dict `:` functional-type(operands, results)
+  }];
+}
+
 #endif // MRT_DIALECT_MRT_OPS_TD
