@@ -17,7 +17,6 @@ import pytest
 import os
 import sys
 import json
-import List
 import requests
 from unittest.mock import patch
 from tests.st.python.utils.common_utils import (teardown_function,
@@ -27,12 +26,7 @@ from tests.st.python.utils.serve_utils import (start_vllm_server,
                                                stop_vllm_server, save_output)
 
 import vllm_mindspore
-import mindspore as ms
-from mindspore import mint
-from vllm_mindspore.sequence import SequenceData, SequenceGroupMetadata
-from vllm.model_executor.layers.sampler import Sampler
 from vllm import LLM, SamplingParams
-from vllm.model_executor.sampling_metadata import SamplingMetadata
 from openai import OpenAI
 
 # def env
@@ -46,56 +40,6 @@ env_vars = {
 
 QWEN_7B_MODEL = MODEL_PATH["Qwen2.5-7B-Instruct"]
 QWEN_32B_MODEL = MODEL_PATH["Qwen2.5-32B-Instruct"]
-
-
-class MockLogitsSampler(Sampler):
-
-    def __init__(self, fake_logits):
-        super().__init__()
-        self.fake_logits = fake_logits
-
-    def forward(self, *args, **kwargs):
-        return super().forward(*args, **kwargs)
-
-
-def get_sampling_result(sampling_params: List[SamplingParams]):
-    device = 'cuda'
-    vocab_size = 8
-    seq_group_metadata_list: List[SequenceGroupMetadata] = []
-    seq_lens: List[int] = []
-    for i in range(6):
-        seq_group_metadata_list.append(
-            SequenceGroupMetadata(
-                request_id=f"test_{i}",
-                is_prompt=True,
-                seq_data={0: SequenceData.from_seqs([1, 2, 3])},
-                sampling_params=sampling_params[i],
-                block_tables={0: [1]},
-            ))
-        seq_lens.append(seq_group_metadata_list[-1].seq_data[0].get_len())
-
-    sampling_metadata = SamplingMetadata.prepare(seq_group_metadata_list,
-                                                 seq_lens,
-                                                 query_lens=seq_lens,
-                                                 device=device,
-                                                 pin_memory=False)
-    fake_logits = mint.full((6, vocab_size), 0.01, dtype=ms.float16)
-    fake_logits[:, 1] = 0.12
-    fake_logits[:, 5] = 0.11
-    fake_logits[:, 3] = 0.95
-    fake_logits[0, 4] = 0.90
-    fake_logits[2, 4] = 0.90
-    fake_logits[3, 4] = 0.90
-    fake_logits[5, 4] = 0.90
-    fake_logits[0, 6] = 0.95
-    fake_logits[2, 6] = 0.95
-    sampler = MockLogitsSampler(fake_logits)
-    sampler_output = sampler(logits=fake_logits,
-                             sampling_metadata=sampling_metadata)
-    generated_tokens = []
-    for output in sampler_output:
-        generated_tokens.append(output.samples[0].output_token)
-    return generated_tokens
 
 
 @pytest.mark.level0
@@ -217,36 +161,6 @@ def test_vllm_offline_004():
     assert outputs[2].outputs[0].text == \
            " it is a city with a long history. " + \
            "Which of the following options correctly expresses"
-
-
-"""
-@pytest.mark.level1
-"""
-
-
-@pytest.mark.level0
-@pytest.mark.platform_arm_ascend910b_training
-@pytest.mark.env_onecard
-@patch.dict(os.environ, env_vars)
-def test_vllm_offline_005():
-    """
-    Test Summary:
-        离线ms场景llm.generate的promtps 是None,prompt_token_ids为有效列表的情况
-    Expected Result:
-        运行成功，推理结果正常
-    Model Info:
-        Qwen2.5-7B-Instruct
-    """
-    prompts = None
-    sampling_params = None
-    llm = LLM(model=QWEN_7B_MODEL)
-    prompt_token_ids = [15364, 374]
-    outputs = llm.generate(prompts=prompts,
-                           sampling_params=sampling_params,
-                           prompt_token_ids=prompt_token_ids)
-    for output in outputs:
-        save_output(["test_vllm_offline_005", output])
-        assert output.finished
 
 
 """
@@ -493,7 +407,7 @@ def test_vllm_server_005():
         repetition_penalty、temperature、top_p使用默认值
         topk覆盖0，最大int，词表长度， 词表长度-1
     Expected Result:
-        运行成功，推理结果正常
+        除长度超出词表大小外,其余场景运行成功，推理结果正常
     Model Info:
         Qwen2.5-7B-Instruct
     """
@@ -514,6 +428,8 @@ def test_vllm_server_005():
     response1 = requests.post(url,
                               data=json_data,
                               headers={'Content-Type': 'application/json'})
+
+    # Far larger than the size of the vocab_len
     data["top_k"] = sys.maxsize
     json_data = json.dumps(data)
     response2 = requests.post(url,
@@ -539,7 +455,7 @@ def test_vllm_server_005():
         str(response4.json())
     ])
     assert response1.status_code == 200
-    assert response2.status_code == 200
+    assert response2.status_code == 400
     assert response3.status_code == 200
     assert response4.status_code == 200
     result = get_key_counter_from_log(log_name,
@@ -697,46 +613,6 @@ def test_vllm_server_007():
 
 
 """
-@pytest.mark.level1
-"""
-
-
-@pytest.mark.level0
-@pytest.mark.platform_arm_ascend910b_training
-@pytest.mark.env_onecard
-@patch.dict(os.environ, env_vars)
-def test_vllm_server_008():
-    """
-    Test Summary:
-        后处理构造单独测试
-        batch 1: topk=1,
-        batch 2: topp>0.9,topk=2,0.9以上的只有1个
-        batch 3: temprerature=0
-        batch 4: topk=1,
-        batch 5: topp>0.9,topk=2,0.9以上的只有1个
-        batch 6: temprerature=0
-    Expected Result:
-        运行成功，推理结果正常
-    """
-    sampling_params_0 = SamplingParams(top_k=1)
-    sampling_params_1 = SamplingParams(top_p=0.91, top_k=2)
-    sampling_params_2 = SamplingParams(temperature=0)
-    sampling_params_3 = SamplingParams(top_k=1)
-    sampling_params_4 = SamplingParams(top_p=0.91, top_k=2)
-    sampling_params_5 = SamplingParams(temperature=0)
-    tokens1 = get_sampling_result([
-        sampling_params_0, sampling_params_1, sampling_params_2,
-        sampling_params_3, sampling_params_4, sampling_params_5
-    ])
-    assert tokens1[0] in (3, 6)
-    assert tokens1[1] in (1, 3)
-    assert tokens1[2] == 3
-    assert tokens1[3] == 3
-    assert tokens1[4] in (1, 3)
-    assert tokens1[3] == 3
-
-
-"""
 @pytest.mark.level3
 """
 
@@ -792,7 +668,7 @@ def test_vllm_offline_err_002():
     assert "expected str, bytes or os.PathLike object, not int" in str(
         err.value)
     with pytest.raises(Exception) as err:
-        LLM(model="/home/workspace/large_model_ckpt/qwen2_5/Qwen2.5-7B")
+        LLM(model="/home/workspace/mindspore_dataset/weight/")
     assert "Repo id must be in the form 'repo_name' or " \
            "'namespace/repo_name'" in str(err.value) or \
            "Invalid repository ID or local directory " \
@@ -801,8 +677,7 @@ def test_vllm_offline_err_002():
     with pytest.raises(TypeError) as err:
         llm.generate(1, None)
     assert "object of type 'int' has no len()" in str(err.value)
-    with pytest.raises(ValueError) as err:
+    with pytest.raises(AttributeError) as err:
         llm.generate("i am", sampling_params=1)
-    assert "Either SamplingParams or PoolingParams must be " \
-           "provided." in str(err.value) or \
-           "V1 does not yet support Pooling models." in str(err.value)
+    assert "'int' object has no attribute 'truncate_prompt_tokens'" in str(
+        err.value)

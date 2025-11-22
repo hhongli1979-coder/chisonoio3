@@ -13,6 +13,10 @@
       "card_num": 4
     },
     {
+      "test_node_id": "ct/test_vllm_mindspore_multilora.py::test_vllm_ms_server_multilora_007",
+      "card_num": 4
+    },
+    {
       "test_node_id": "ct/test_vllm_mindspore_auto_prefix_cache.py::test_vllm_ms_server_apc_003",
       "card_num": 4
     }

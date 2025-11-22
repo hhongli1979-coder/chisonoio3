@@ -18,7 +18,6 @@ import pytest
 import time
 import json
 import requests
-import regex as re
 from unittest.mock import patch
 import vllm_mindspore
 import mindspore as ms
@@ -30,7 +29,7 @@ from tests.st.python.utils.common_utils import (teardown_function,
 from tests.st.python.utils.serve_utils import (start_vllm_server,
                                                get_key_counter_from_log,
                                                stop_vllm_server, save_output,
-                                               run_service_accuracy)
+                                               run_service_accuracy, check_hit)
 
 # def env
 env_vars = {
@@ -42,27 +41,6 @@ env_vars = {
 }
 
 QWEN_7B_MODEL = MODEL_PATH["Qwen2.5-7B-Instruct"]
-
-
-def check_hit(log_name):
-    dirname, _ = os.path.split(os.path.abspath(__file__))
-    log_path = os.path.join(dirname, '..', log_name)
-    is_hit = False
-    rates = []
-    with open(log_path) as f:
-        log_lines = f.readlines()
-    for line in log_lines:
-        match = re.search(r'Prefix cache hit rate: (GPU: ){0,1}(\d+\.\d{1,})%',
-                          line)
-        if match:
-            rates.append(float(match.group(2)))
-    save_output(["Prefix cache hit rate: GPU: ", rates])
-    if rates:
-        if rates[-1] > 0:
-            is_hit = True
-    else:
-        raise ValueError("未匹配到prefix cache！")
-    return is_hit
 
 
 @pytest.mark.level0

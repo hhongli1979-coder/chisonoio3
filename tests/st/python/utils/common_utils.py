@@ -72,7 +72,7 @@ def setup_function():
         os.environ["ASCEND_RT_VISIBLE_DEVICES"] = device_id
 
         # Used to distinguish multiple online services running simultaneously.
-        os.environ["TEST_SERVE_PORT"] = 8000 + device_id
+        os.environ["TEST_SERVE_PORT"] = f"{8000 + int(device_id)}"
 
         # Randomly specify LCCL and HCCL ports for cases without specified
         # port, mainly in single card concurrent scenarios, to avoid port

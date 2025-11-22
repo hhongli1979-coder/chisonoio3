@@ -22,7 +22,7 @@ import time
 import signal
 import sys
 import random
-import logging
+import regex as re
 import json
 import psutil
 import contextlib
@@ -1251,3 +1251,24 @@ def process_offline_infer(llm,
 
     result = list(set(text_list))
     return result
+
+
+def check_hit(log_name):
+    dirname, _ = os.path.split(os.path.abspath(__file__))
+    log_path = os.path.join(dirname, log_name)
+    is_hit = False
+    rates = []
+    with open(log_path) as f:
+        log_lines = f.readlines()
+    for line in log_lines:
+        match = re.search(r'Prefix cache hit rate: (GPU: ){0,1}(\d+\.\d{1,})%',
+                          line)
+        if match:
+            rates.append(float(match.group(2)))
+    save_output(["Prefix cache hit rate: GPU: ", rates])
+    if rates:
+        if rates[-1] > 0:
+            is_hit = True
+    else:
+        raise ValueError("未匹配到prefix cache！")
+    return is_hit
