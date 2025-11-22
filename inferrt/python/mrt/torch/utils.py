@@ -99,6 +99,8 @@ def from_torch(obj: Any) -> Value:
         return Value(_mrt_torch.from_torch(obj))
     if isinstance(obj, (int, float, bool, str)):
         return Value(obj)
+    if isinstance(obj, torch.dtype):
+        return Value(str(obj).rsplit('.', maxsplit=1)[-1]) # "torch.float32" -> "float32"
     if obj is None:
         return Value()
     raise TypeError(f"Unsupported python type for conversion to mrt.ir.Value: {type(obj)}")
