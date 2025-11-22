@@ -357,4 +357,157 @@ def Mrt_SplitOp : Mrt_Op<"split", [Pure]> {
   }];
 }
 
+
+def Mrt_ContiguousOp : Mrt_Op<"contiguous", [Pure]> {
+  let summary = "contiguous operation";
+  let description = [{
+    convert tensor mem layout to contiguous mem.
+  }];
+
+  let arguments = (ins
+    AnyRankedTensor:$input
+  );
+
+  let results = (outs AnyRankedTensor:$results);
+
+  let assemblyFormat = [{
+    $input `:` functional-type(operands, results)
+  }];
+}
+
+
+def Mrt_BitwiseAndTensorOp : Mrt_Op<"bitwise_and_tensor", [Pure]> {
+  let summary = "bitwise and operation";
+  let description = [{
+    bitwise and operation.
+  }];
+
+  let arguments = (ins
+    AnyRankedTensor:$x,
+    AnyRankedTensor:$y
+  );
+
+  let results = (outs AnyRankedTensor:$results);
+
+  let assemblyFormat = [{
+    $x `,` $y `:` functional-type(operands, results)
+  }];
+
+  let generated = 1;
+}
+
+
+def Mrt_BitwiseNotOp : Mrt_Op<"bitwise_not", [Pure]> {
+  let summary = "bitwise invert operation";
+  let description = [{
+    bitwise invert operation.
+  }];
+
+  let arguments = (ins
+    AnyRankedTensor:$x
+  );
+
+  let results = (outs AnyRankedTensor:$results);
+
+  let assemblyFormat = [{
+    $x `:` functional-type(operands, results)
+  }];
+
+  let generated = 1;
+}
+
+
+def Mrt_AddOp : Mrt_Op<"add", [Pure]> {
+  let summary = "tensor add operation";
+  let description = [{
+    tensor add operation.
+  }];
+
+  let arguments = (ins
+    AnyRankedTensor:$x,
+    AnyRankedTensor:$y
+  );
+
+  let results = (outs AnyRankedTensor:$results);
+
+  let assemblyFormat = [{
+    $x `,` $y `:` functional-type(operands, results)
+  }];
+}
+
+
+def Mrt_SubOp : Mrt_Op<"sub", [Pure]> {
+  let summary = "tensor sub operation";
+  let description = [{
+    tensor sub operation.
+  }];
+
+  let arguments = (ins
+    AnyRankedTensor:$x,
+    AnyRankedTensor:$y
+  );
+
+  let results = (outs AnyRankedTensor:$results);
+
+  let assemblyFormat = [{
+    $x `,` $y `:` functional-type(operands, results)
+  }];
+}
+
+
+def Mrt_RemainderTensorTensorOp : Mrt_Op<"remainder_tensor_tensor", [Pure]> {
+  let summary = "tensor remainder operation";
+  let description = [{
+    bitwise invert operation.
+  }];
+
+  let arguments = (ins
+    AnyRankedTensor:$x,
+    AnyRankedTensor:$y
+  );
+
+  let results = (outs AnyRankedTensor:$results);
+
+  let assemblyFormat = [{
+    $x `,` $y `:` functional-type(operands, results)
+  }];
+}
+
+def Mrt_DivOp : Mrt_Op<"div", [Pure]> {
+  let summary = "tensor truediv operation";
+  let description = [{
+    tensor truediv operation.
+  }];
+
+  let arguments = (ins
+    AnyRankedTensor:$x,
+    AnyRankedTensor:$y
+  );
+
+  let results = (outs AnyRankedTensor:$results);
+
+  let assemblyFormat = [{
+    $x `,` $y `:` functional-type(operands, results)
+  }];
+}
+
+
+def Mrt_FloorDivOp : Mrt_Op<"floor_div", [Pure]> {
+  let summary = "tensor floor_div operation";
+  let description = [{
+    tensor floor_div operation.
+  }];
+
+  let arguments = (ins
+    AnyRankedTensor:$x,
+    AnyRankedTensor:$y
+  );
+
+  let results = (outs AnyRankedTensor:$results);
+
+  let assemblyFormat = [{
+    $x `,` $y `:` functional-type(operands, results)
+  }];
+}
+
 #endif // MRT_DIALECT_MRT_OPS_TD

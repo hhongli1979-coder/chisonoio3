@@ -123,6 +123,10 @@ _OP_MAP = {
     torch.rsqrt: Op.rsqrt,
     torch.relu: Op.relu,
     torch.sigmoid: Op.sigmoid,
+    torch.remainder: Op.remainder_tensor_tensor,
+    torch.bitwise_not: Op.BitwiseNot,
+    torch.bitwise_and: Op.bitwise_and_tensor,
+    torch.floor_divide: Op.floor_div,
     torch.ops._c10d_functional.all_gather_into_tensor: Op.all_gather,
     torch.ops._c10d_functional.all_reduce: Op.all_reduce,
     torch.ops._c10d_functional.reduce_scatter_tensor: Op.reduce_scatter,
@@ -154,6 +158,10 @@ _OP_MAP = {
     operator.ge: Op.ge,
     operator.matmul: Op.matmul,
     operator.neg: Op.neg,
+    operator.and_: Op.bitwise_and_tensor,
+    operator.invert: Op.bitwise_not,
+    operator.mod: Op.remainder_tensor_tensor,
+    operator.floordiv: Op.floor_div,
     # tensor methods (as strings)
     "size": Op.shape,
     "add": Op.add,
@@ -175,6 +183,7 @@ _OP_MAP = {
     "rsqrt": Op.rsqrt,
     "view": Op.reshape,  # view is often used like reshape
     "copy_": Op.copy,
+    "contiguous": Op.contiguous,
 }
 
 
