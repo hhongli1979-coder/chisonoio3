@@ -81,6 +81,25 @@ def Mrt_BatchNormOp : Mrt_Op<"batch_norm", [Pure]> {
   }];
 }
 
+def Mrt_TransposeOp : Mrt_Op<"transpose", [Pure]> {
+  let summary = "Transpose operation";
+  let description = [{
+    Permutes the dimensions of the input tensor according to input permutation.
+  }];
+
+  let arguments = (ins
+    AnyRankedTensor:$input,
+    Mrt_I64ArrayType:$dims
+  );
+
+  let results = (outs AnyRankedTensor:$result);
+
+  let assemblyFormat = [{
+    $input `,` $axis attr-dict `:` functional-type(operands, results)
+  }];
+  let generated = 1;
+}
+
 def Mrt_ConcatOp : Mrt_Op<"concat", [Pure]> {
   let summary = "Concatenation operation";
   let description = [{
