@@ -357,4 +357,56 @@ def Mrt_SplitOp : Mrt_Op<"split", [Pure]> {
   }];
 }
 
+
+def Mrt_MaskedFillOp : Mrt_Op<"masked_fill"> {
+  let summary = "aclnnInplaceMaskedFillScalar";
+  let description = [{
+    Operation for Tensor.masked_fill_() method.
+    Accepts self tensor, mask tensor, and the scalar value to fill in with.
+    Produces the filled tensor.
+  }];
+
+  let arguments = (ins
+    AnyRankedTensor:$self_inplace,
+    AnyRankedTensor:$mask,
+    Mrt_F32Type:$value
+  );
+
+  let results = (outs
+    AnyRankedTensor:$fake_out_tensor,
+  );
+
+  let assemblyFormat = [{
+    $x `,` $gamma `,` $epsilon
+    attr-dict `:` functional-type(operands, results)
+  }];
+}
+
+
+def Mrt_ReduceSumOp : Mrt_Op<"reduce_sum"> {
+  let summary = "aclnnReduceSum";
+  let description = [{
+    Operation for Tensor.sum() method.
+    Accepts self tensor, dim, keepdim, dtype.
+    Produces the reduce_sum tensor.
+  }];
+
+  let arguments = (ins
+    AnyRankedTensor:$self_input,
+    Mrt_I64ArrayType:$dim,
+    Mrt_BooleanType:$keepdim,
+    Mrt_I64Type:dtype
+  );
+
+  let results = (outs
+    AnyRankedTensor:$reduce_sum_tensor
+  );
+
+  let assemblyFormat = [{
+    $self_input `,` $dim `,` $keepdim, `,` $dtype
+    attr-dict `:` functional-type(operands, results)
+  }];
+}
+
+
 #endif // MRT_DIALECT_MRT_OPS_TD
