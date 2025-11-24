@@ -357,4 +357,31 @@ def Mrt_SplitOp : Mrt_Op<"split", [Pure]> {
   }];
 }
 
+
+def Mrt_MoeTokenUnpermuteOp : Mrt_Op<"moe_token_unpermute"> {
+  let summary = "aclnnMoeTokenUnpermute";
+  let description = [{
+    Operation for moe token unpermute computation.
+    Accepts permuted_tokens, sorted_indices and optional probs tensor, optional padded_mode, optional restore_shape.
+    Produces unpermute_tokens as result.
+  }];
+
+  let arguments = (ins
+    AnyRankedTensor:$permuted_tokens,
+    AnyRankedTensor:$sorted_indices,
+    MrtOptTensor:$probs,
+    Mrt_BooleanType:$padded_mode,
+    Mrt_I64ArrayType:$restore_shape
+  );
+
+  let results = (outs
+    AnyRankedTensor:$Out
+  );
+
+  let assemblyFormat = [{
+    $permuted_tokens `,` $sorted_indices (`,` $probs^)? `,` $padded_mode `,` $restore_shape
+    attr-dict `:` functional-type(operands, results)
+  }];
+}
+
 #endif // MRT_DIALECT_MRT_OPS_TD
