@@ -7,10 +7,12 @@ if(ENABLE_ASCEND)
     set(ASCEND_PATH /usr/local/Ascend)
   endif()
 
+  find_package(Torch REQUIRED)
   message("Note compile ascend path: ${ASCEND_PATH}")
   include_directories(${ASCEND_PATH}/latest/include/)
   include_directories(${ASCEND_PATH}/latest/lib64/)
   include_directories(${ASCEND_PATH}/latest/aarch64-linux/include/experiment)
+  include_directories(${TORCH_NPU_INCLUDE})
   find_library(ASCENDCL_LIB ascendcl
       PATHS ${ASCEND_PATH}/latest/lib64
       REQUIRED
@@ -30,12 +32,16 @@ if(ENABLE_ASCEND)
 
   file(GLOB_RECURSE HARDWARE_ASCEND_SRC_FILES RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} "*.cc")
   add_library(hardware_ascend SHARED ${HARDWARE_ASCEND_SRC_FILES})
+  target_link_libraries(hardware_ascend ${TORCH_LIBRARIES})
+  target_include_directories(hardware_ascend PRIVATE ${TORCH_INCLUDE_DIRS})
+  target_link_directories(hardware_ascend PRIVATE ${TORCH_NPU_LIB_PATH})
   target_link_libraries(hardware_ascend
       hardware_abstract mrt_config
       ${ASCENDCL_LIB}
       ${RUNTIME_LIB}
       ${HCCL}
       dl
+      torch_npu
     )
 
   set_target_properties(hardware_ascend PROPERTIES

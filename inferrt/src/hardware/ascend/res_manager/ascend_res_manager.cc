@@ -26,6 +26,7 @@
 #include <numeric>
 #include <set>
 #include <mutex>
+#include <torch/torch.h>
 #include "hardware/hardware_abstract/dlopen_macro.h"
 #include "hardware/ascend/res_manager/mem_manager/ascend_memory_manager.h"
 #include "hardware/ascend/res_manager/mem_manager/ascend_vmm_adapter.h"
@@ -40,6 +41,7 @@
 #include "common/common.h"
 
 #include "hardware/hardware_abstract/collective/collective_manager.h"
+#include <c10/npu/NPUCachingAllocator.h>
 
 namespace mrt {
 namespace device {
@@ -103,9 +105,19 @@ void AscendResManager::Destroy() {
 bool AscendResManager::IsEnableVmm() const { return AscendVmmAdapter::GetInstance().IsEnabled(); }
 
 void *AscendResManager::AllocateMemory(size_t size, uint32_t streamId) const {
+  if (true) {
+    return AllocateViaTorchNPU(size);
+  }
   AscendHalManager::GetInstance().SetContext(deviceId_);
   CHECK_IF_NULL(memManager_);
   return memManager_->MallocMemFromMemPool(size, false, false, streamId);
+}
+
+void *AscendResManager::AllocateViaTorchNPU(size_t size) const {
+  LOG_ERROR << "hlj inferrt get into new allocate";
+  c10::Allocator* allocator = c10_npu::NPUCachingAllocator::get();
+  LOG_ERROR << "hlj inferrt get into new allocate end";
+  return allocator->allocate(size);
 }
 
 void *AscendResManager::AllocateStaticMemory(size_t size, uint32_t streamId) const {
@@ -121,7 +133,21 @@ size_t AscendResManager::GetMaxUsedMemorySize() const {
 void AscendResManager::FreeMemory(void *ptr) const {
   CHECK_IF_NULL(ptr);
   CHECK_IF_NULL(memManager_);
+  if (true) {  // 与分配条件保持一致
+    FreeViaTorchNPU(ptr);
+  }
   memManager_->FreeMemFromMemPool(ptr);
+}
+
+void AscendResManager::FreeViaTorchNPU(void *ptr) const {
+  // PyTorch 会自动管理 tensor 的生命周期
+  // 这里不需要显式释放，因为当 tensor 离开作用域时会自动释放
+  // 但如果你需要立即释放，可以这样做：
+  LOG_OUT << "hlj inferrt Memory freed via PyTorch";
+  c10::Allocator* allocator = c10_npu::NPUCachingAllocator::get();
+  allocator->free(ptr);
+  LOG_OUT << "hlj inferrt Memory freed end via PyTorch";
+  // tensor 析构时会自动释放内存
 }
 
 void AscendResManager::FreePartMemorys(const std::vector<void *> &freeAddrs, const std::vector<void *> &keepAddrs,
