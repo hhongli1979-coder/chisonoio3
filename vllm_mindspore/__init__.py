@@ -343,6 +343,17 @@ RejectionSampler._smallest_positive_value = _smallest_positive_value
 RejectionSampler._smallest_positive_value.__set_name__(
     RejectionSampler, "_smallest_positive_value")
 
+from vllm_mindspore.model_executor.model_loader.utils import (
+    ms_device_loading_context)
+
+vllm.model_executor.model_loader.utils.device_loading_context = (
+    ms_device_loading_context)
+
+from vllm_mindspore.distributed.parallel_state import gc_broadcast_tensor_dict
+
+vllm.distributed.parallel_state.GroupCoordinator.broadcast_tensor_dict = (
+    gc_broadcast_tensor_dict)
+
 ######### for multi-model
 from vllm_mindspore.inputs.registry import call_hf_processor
 from vllm.inputs.registry import InputProcessingContext
@@ -558,6 +569,14 @@ sys.modules["vllm.entrypoints.openai.tool_parsers.deepseekv3_tool_parser"] = (
 from vllm_mindspore.entrypoints.__main__ import (
     patch_server_run_api_server_worker_proc, )
 
+from vllm_mindspore.model_executor.model_loader.utils import (
+    process_weights_after_loading)
+
+vllm.model_executor.model_loader.utils.process_weights_after_loading = (
+    process_weights_after_loading)
+vllm.model_executor.model_loader.base_loader.process_weights_after_loading = (
+    process_weights_after_loading)
+
 patch_server_run_api_server_worker_proc()
 
 from vllm_mindspore.model_executor.models.registry import _normalize_archs
@@ -588,3 +607,8 @@ Processor._validate_sampling_params = v1_process_validate_sampling_params
 Processor._validate_structured_output = v1_process_validate_structured_output
 
 check_ready()
+
+from vllm_mindspore.utils import view
+from mindspore import Tensor
+
+Tensor.view = view

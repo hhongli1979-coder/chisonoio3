@@ -38,7 +38,8 @@ from vllm_mindspore.model_executor.models.interfaces import (
 from vllm_mindspore.model_executor.models.utils import (convert_pin,
                                                         is_use_ringmla)
 from vllm_mindspore.model_executor.utils import set_model_context
-from vllm_mindspore.utils import STR_DTYPE_TO_MS_DTYPE, create_kv_cache
+from vllm_mindspore.utils import (STR_DTYPE_TO_MS_DTYPE, create_kv_cache,
+                                  is_310p)
 from vllm_mindspore.v1.attention.backends.ms_attn import MsAttentionMetadata
 
 
@@ -429,13 +430,13 @@ class NativeModel(MsModelBase):
             dtype=self.model_config.dtype,
             max_model_len=self.model_config.max_model_len)
         self.kv_caches = [
-            AttentionWrapper() for i in range(self.config.num_hidden_layers)
+            AttentionWrapper() for i in range(self.num_layers)
         ]
 
         compilation_config = vllm_config.compilation_config
         if prefix in compilation_config.static_forward_context:
             raise ValueError(f"Duplicate layer name: {prefix}")
-        for i in range(self.config.num_hidden_layers):
+        for i in range(self.num_layers):
             compilation_config.static_forward_context[str(
                 i)] = self.kv_caches[i]
 
@@ -463,16 +464,24 @@ class NativeModel(MsModelBase):
                                           dtype=inputs_embeds.dtype)
 
         if intermediate_tensors is None:
-            dyn_intermediate_tensors = None
+            dyn_intermediate_hidden_states = None
+            dyn_intermediate_residual = None
         else:
-            dyn_intermediate_tensors = ms.Tensor(
-                shape=[None] * intermediate_tensors.ndim,
-                dtype=intermediate_tensors.dtype)
+            dyn_intermediate_hidden_states = ms.Tensor(
+                shape=[None] * intermediate_tensors["hidden_states"].ndim,
+                dtype=intermediate_tensors["hidden_states"].dtype)
+            dyn_intermediate_residual = ms.Tensor(
+                shape=[None] * intermediate_tensors["residual"].ndim,
+                dtype=intermediate_tensors["residual"].dtype)
 
         block_size = self.cache_config.block_size
         num_kv_heads = self.model_config.get_num_kv_heads(self.parallel_config)
         head_size = self.model_config.get_head_size()
-        kv_cache_shape = (None, block_size, num_kv_heads, head_size)
+        # FormatCast op is used to convert kv_cache to nz format for 310p.
+        # The kv shape is flattened to 3 dimensions,
+        # because FormatCast op only support 3d input.
+        kv_cache_shape = (None, block_size, num_kv_heads * head_size) \
+            if is_310p() else (None, block_size, num_kv_heads, head_size)
 
         kv_cache_dtype = (self.model_config.dtype
                           if self.cache_config.cache_dtype == "auto" else
@@ -510,7 +519,8 @@ class NativeModel(MsModelBase):
                 dyn_input_ids, dyn_position_ids, dyn_key_caches,
                 dyn_value_caches, dyn_slot_mapping, dynamic_attention_mask,
                 dyn_batch_valid_length, dyn_q_seq_lens, dyn_block_tables,
-                dyn_intermediate_tensors, dyn_inputs_embeds, dyn_dp_pad_index,
+                dyn_intermediate_hidden_states, dyn_intermediate_residual,
+                dyn_inputs_embeds, dyn_dp_pad_index,
                 dyn_dp_unpad_index, dyn_dp_pad_index_with_offset,
                 dyn_dp_unpad_index_total_with_offset)
         else:
@@ -518,7 +528,8 @@ class NativeModel(MsModelBase):
                 dyn_input_ids, dyn_position_ids, dyn_key_caches,
                 dyn_value_caches, dyn_slot_mapping, dynamic_attention_mask,
                 dyn_batch_valid_length, dyn_q_seq_lens, dyn_block_tables,
-                dyn_intermediate_tensors, dyn_inputs_embeds)
+                dyn_intermediate_hidden_states, dyn_intermediate_residual,
+                dyn_inputs_embeds)
 
         dynamic_hidden_states = Tensor(shape=[None, None],
                                        dtype=self.model_config.dtype)
@@ -592,7 +603,14 @@ class NativeModel(MsModelBase):
         new_model_inputs["key_caches"] = model_inputs["key_cache"]
         new_model_inputs["value_caches"] = model_inputs["value_cache"]
         # for multimodal model
-        new_model_inputs["intermediate_tensors"] = intermediate_tensors
+        #new_model_inputs["intermediate_tensors"] = intermediate_tensors
+        if intermediate_tensors is not None:
+            new_model_inputs["input_ids"] = None
+            new_model_inputs["intermediate_hidden_states"] = intermediate_tensors["hidden_states"]
+            new_model_inputs["intermediate_residual"] = intermediate_tensors["residual"]
+        else:
+            new_model_inputs["intermediate_hidden_states"] = None
+            new_model_inputs["intermediate_residual"] = None
         new_model_inputs["inputs_embeds"] = inputs_embeds
 
         if supports_moe_dp_tp(self):
