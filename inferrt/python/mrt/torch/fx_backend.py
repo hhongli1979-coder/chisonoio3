@@ -153,6 +153,8 @@ _OP_MAP = {
     "rsqrt": Op.rsqrt,
     "view": Op.reshape,  # view is often used like reshape
     "copy_": Op.copy,
+    "masked_fill_": Op.masked_fill,
+    "sum":Op.reduce_sum,
 }
 
 
