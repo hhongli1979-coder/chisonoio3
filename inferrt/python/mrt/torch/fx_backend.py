@@ -118,6 +118,7 @@ _OP_MAP = {
     torch.ops.npu.npu_moe_init_routing_v2: Op.moe_init_routing_v3,
     torch.ops.npu.npu_add_rms_norm: Op.add_rms_norm,
     torch.ops.npu.npu_rms_norm: Op.rms_norm,
+    torch.ops.npu.npu_moe_gating_top_k_softmax: Op.moe_gating_top_k_softmax,
     # operator functions
     operator.getitem: Op.tuple_getitem,
     operator.add: Op.add,
