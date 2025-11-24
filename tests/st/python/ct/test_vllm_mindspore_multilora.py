@@ -24,13 +24,10 @@ import vllm_mindspore
 from vllm import LLM, SamplingParams
 from vllm.lora.request import LoRARequest
 
-from tests.st.python.utils.common_utils import (teardown_function,
-                                                setup_function, MODEL_PATH)
-from tests.st.python.utils.serve_utils import (start_vllm_server,
-                                               get_key_counter_from_log,
-                                               stop_vllm_server, save_output,
-                                               run_service_accuracy,
-                                               process_request, check_hit)
+from tests.st.python.utils.common_utils import (
+    teardown_function, setup_function, MODEL_PATH, check_hit, save_output,
+    get_key_counter_from_log, start_vllm_server, stop_vllm_server,
+    run_combination_accuracy, process_request)
 
 # def env
 env_vars = {
@@ -423,14 +420,15 @@ def test_vllm_ms_server_multilora_007():
         f'--enable-prefix-caching --block_size=16 '
         f'--enable-chunked-prefill --max_num_seqs 16 '
         f'--max-num-batched-tokens 32')
-    test_results = run_service_accuracy("lora1",
-                                        batches=[3],
-                                        seq_lengths=[100],
-                                        formats=["prompt"],
-                                        languages=["chinese"],
-                                        concurrency_levels=[3],
-                                        model_max_token=3276800,
-                                        skip_mixed=True)
+    test_results = run_combination_accuracy(model="lora1",
+                                            is_service=True,
+                                            batches=[3],
+                                            seq_lengths=[100],
+                                            formats=["prompt"],
+                                            languages=["chinese"],
+                                            concurrency_levels=[3],
+                                            model_max_token=3276800,
+                                            skip_mixed=True)
     time.sleep(10)
     stop_vllm_server(process)
     assert test_results.get("failure") == 0

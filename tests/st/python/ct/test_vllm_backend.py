@@ -16,11 +16,11 @@
 
 import pytest
 from tests.st.python.utils.common_utils import (teardown_function,
-                                                setup_function, MODEL_PATH)
-from tests.st.python.utils.serve_utils import (start_vllm_server,
-                                               get_key_counter_from_log,
-                                               stop_vllm_server, save_output,
-                                               send_and_get_request)
+                                                setup_function, MODEL_PATH,
+                                                start_vllm_server,
+                                                get_key_counter_from_log,
+                                                stop_vllm_server, save_output,
+                                                send_and_get_request)
 
 QWEN_7B_MODEL = MODEL_PATH["Qwen2.5-7B-Instruct"]
 """

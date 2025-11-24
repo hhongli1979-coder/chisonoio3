@@ -23,13 +23,10 @@ import vllm_mindspore
 import mindspore as ms
 from vllm import LLM, SamplingParams
 
-from tests.st.python.utils.common_utils import (teardown_function,
-                                                setup_function, MODEL_PATH)
-
-from tests.st.python.utils.serve_utils import (start_vllm_server,
-                                               get_key_counter_from_log,
-                                               stop_vllm_server, save_output,
-                                               run_service_accuracy, check_hit)
+from tests.st.python.utils.common_utils import (
+    teardown_function, setup_function, MODEL_PATH, check_hit, save_output,
+    get_key_counter_from_log, start_vllm_server, stop_vllm_server,
+    run_combination_accuracy)
 
 # def env
 env_vars = {
@@ -151,11 +148,12 @@ def test_vllm_ms_server_apc_003():
         log_name,
         start_mode='serve',
         extra_params='--tensor_parallel_size=4 --block_size=16')
-    test_results = run_service_accuracy(model,
-                                        batches=[3],
-                                        seq_lengths=[1000],
-                                        concurrency_levels=[3],
-                                        model_max_token=3276800)
+    test_results = run_combination_accuracy(model=model,
+                                            is_service=True,
+                                            batches=[3],
+                                            seq_lengths=[1000],
+                                            concurrency_levels=[3],
+                                            model_max_token=3276800)
     time.sleep(10)
     stop_vllm_server(process)
     assert test_results.get("failure") < 3

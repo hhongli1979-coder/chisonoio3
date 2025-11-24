@@ -22,12 +22,10 @@ import vllm_mindspore
 from vllm import LLM, SamplingParams
 from tests.st.python.utils.common_utils import (teardown_function,
                                                 setup_function, MODEL_PATH,
-                                                logger)
-from tests.st.python.utils.serve_utils import (start_vllm_server,
-                                               get_key_counter_from_log,
-                                               stop_vllm_server, save_output,
-                                               run_service_accuracy,
-                                               run_offline_accuracy)
+                                                logger, start_vllm_server,
+                                                get_key_counter_from_log,
+                                                stop_vllm_server, save_output,
+                                                run_combination_accuracy)
 
 # def env
 env_vars = {
@@ -132,14 +130,14 @@ def test_vllm_ms_offline_chunked_prefill_004():
               max_num_seqs=16,
               max_num_batched_tokens=20,
               enable_chunked_prefill=True)
-    test_results = run_offline_accuracy(llm,
-                                        batches=[1, 4],
-                                        concurrency_levels=[1, 5],
-                                        seq_lengths=[5, 50],
-                                        formats=["prompt", "chat"],
-                                        languages=["english", "chinese"],
-                                        ignored_basic_check=False,
-                                        model_max_token=32768)
+    test_results = run_combination_accuracy(llm=llm,
+                                            batches=[1, 4],
+                                            concurrency_levels=[1, 5],
+                                            seq_lengths=[5, 50],
+                                            formats=["prompt", "chat"],
+                                            languages=["english", "chinese"],
+                                            ignored_basic_check=False,
+                                            model_max_token=32768)
     assert test_results.get('failure') == 0
 
 
@@ -148,7 +146,7 @@ def test_vllm_ms_offline_chunked_prefill_004():
 def test_vllm_ms_server_chunked_prefill_001():
     """
     Test Summary:
-        在线native Qwen2.5网络显式启动cp, 4p
+        在线native Qwen2.5网络显式启动cp, 2p
         下发单batch, 不超过max_num_batched_tokens
     Expected Result:
         运行成功，推理结果正常
@@ -160,7 +158,7 @@ def test_vllm_ms_server_chunked_prefill_001():
     process = start_vllm_server(
         QWEN_7B_MODEL,
         log_name,
-        extra_params='--tensor_parallel_size=4 --enable-chunked-prefill '
+        extra_params='--tensor_parallel_size=2 --enable-chunked-prefill '
         '--max_num_seqs 16 --max-num-batched-tokens 32 ')
     serve_port = os.getenv("TEST_SERVE_PORT", None)
     if serve_port:
@@ -254,7 +252,7 @@ def test_vllm_ms_server_chunked_prefill_002():
 def test_vllm_ms_server_chunked_prefill_003():
     """
     Test Summary:
-        在线native Qwen2.5网络使用默认方式启动4p
+        在线native Qwen2.5网络使用默认方式启动2p
         下发单batch, 超过max_num_batched_tokens
         使用默认方式启动
     Expected Result:
@@ -276,7 +274,7 @@ def test_vllm_ms_server_chunked_prefill_003():
         QWEN_7B_MODEL,
         log_name,
         start_mode='serve',
-        extra_params='--tensor_parallel_size=4 --max_num_seqs 16 '
+        extra_params='--tensor_parallel_size=2 --max_num_seqs 16 '
         '--max-num-batched-tokens 32')
     serve_port = os.getenv("TEST_SERVE_PORT", None)
     if serve_port:
@@ -383,7 +381,7 @@ def test_vllm_ms_server_chunked_prefill_004():
 def test_vllm_ms_server_chunked_prefill_005():
     """
     Test Summary:
-        在线native QWen2.5使用默认方式启动4p, 多场景组合精度验证
+        在线native QWen2.5使用默认方式启动2p, 多场景组合精度验证
     Expected Result:
         运行成功，推理结果正常
     Model Info:
@@ -394,15 +392,16 @@ def test_vllm_ms_server_chunked_prefill_005():
         QWEN_7B_MODEL,
         log_name,
         start_mode='serve',
-        extra_params='--tensor_parallel_size=4 --enable-chunked-prefill '
+        extra_params='--tensor_parallel_size=2 --enable-chunked-prefill '
         '--max_num_seqs 16 --max-num-batched-tokens 32')
-    test_results = run_service_accuracy(QWEN_7B_MODEL,
-                                        batches=[1, 4],
-                                        concurrency_levels=[1, 5],
-                                        seq_lengths=[5, 50],
-                                        formats=["prompt", "chat"],
-                                        languages=["english", "chinese"],
-                                        ignored_basic_check=False,
-                                        model_max_token=32768)
+    test_results = run_combination_accuracy(model=QWEN_7B_MODEL,
+                                            is_service=True,
+                                            batches=[1, 4],
+                                            concurrency_levels=[1, 5],
+                                            seq_lengths=[5, 50],
+                                            formats=["prompt", "chat"],
+                                            languages=["english", "chinese"],
+                                            ignored_basic_check=False,
+                                            model_max_token=32768)
     stop_vllm_server(process)
     assert test_results.get('failure') == 0

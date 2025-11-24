@@ -2,15 +2,15 @@
   "registered_910b_tests": [
     {
       "test_node_id": "ct/test_vllm_mindspore_chunked_prefill.py::test_vllm_ms_server_chunked_prefill_001",
-      "card_num": 4
+      "card_num": 2
     },
     {
       "test_node_id": "ct/test_vllm_mindspore_chunked_prefill.py::test_vllm_ms_server_chunked_prefill_003",
-      "card_num": 4
+      "card_num": 2
     },
     {
       "test_node_id": "ct/test_vllm_mindspore_chunked_prefill.py::test_vllm_ms_server_chunked_prefill_005",
-      "card_num": 4
+      "card_num": 2
     },
     {
       "test_node_id": "ct/test_vllm_mindspore_multilora.py::test_vllm_ms_server_multilora_007",

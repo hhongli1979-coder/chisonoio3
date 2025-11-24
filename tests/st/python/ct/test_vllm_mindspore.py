@@ -20,10 +20,10 @@ import json
 import requests
 from unittest.mock import patch
 from tests.st.python.utils.common_utils import (teardown_function,
-                                                setup_function, MODEL_PATH)
-from tests.st.python.utils.serve_utils import (start_vllm_server,
-                                               get_key_counter_from_log,
-                                               stop_vllm_server, save_output)
+                                                setup_function, MODEL_PATH,
+                                                start_vllm_server,
+                                                get_key_counter_from_log,
+                                                stop_vllm_server, save_output)
 
 import vllm_mindspore
 from vllm import LLM, SamplingParams
