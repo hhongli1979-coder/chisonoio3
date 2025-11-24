@@ -349,11 +349,6 @@ from vllm_mindspore.model_executor.model_loader.utils import (
 vllm.model_executor.model_loader.utils.device_loading_context = (
     ms_device_loading_context)
 
-from vllm_mindspore.model_executor.layers.quantization.base_config import (
-    QuantizeMethodBase)
-
-vllm.model_executor.model_loader.utils.QuantizeMethodBase = QuantizeMethodBase
-
 from vllm_mindspore.distributed.parallel_state import gc_broadcast_tensor_dict
 
 vllm.distributed.parallel_state.GroupCoordinator.broadcast_tensor_dict = (

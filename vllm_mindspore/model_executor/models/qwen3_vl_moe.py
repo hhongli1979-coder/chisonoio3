@@ -39,6 +39,7 @@ from vllm.distributed import get_pp_group
 from vllm.logger import init_logger
 from vllm.multimodal import MULTIMODAL_REGISTRY
 from vllm.sequence import IntermediateTensors
+from vllm.model_executor.models import SupportsPP
 
 from vllm_mindspore.model_executor.layers.logits_processor import (
     LogitsProcessor)
@@ -91,14 +92,15 @@ class Qwen3MoeLLMModel(Qwen3MoeModel):
         batch_valid_length: Tensor,
         q_seq_lens: Tensor,
         block_tables: Tensor,
-        intermediate_tensors: Optional[IntermediateTensors] = None,
+        intermediate_hidden_states: Optional[Tensor] = None,
+        intermediate_residual: Optional[Tensor] = None,
         inputs_embeds: Optional[Tensor] = None,
         dp_pad_index: Optional[Tensor] = None,
         dp_unpad_index: Optional[Tensor] = None,
         dp_pad_index_total_with_offset: Optional[Tensor] = None,
         dp_unpad_index_total_with_offset: Optional[Tensor] = None,
         deepstack_input_embeds: Optional[Mapping[str, Tensor]] = None,
-    ) -> Union[Tensor, IntermediateTensors]:
+    ) -> tuple[Tensor, Tensor]:
         if get_pp_group().is_first_rank:
             if inputs_embeds is not None:
                 hidden_states = inputs_embeds
@@ -106,9 +108,8 @@ class Qwen3MoeLLMModel(Qwen3MoeModel):
                 hidden_states = self.get_input_embeddings(input_ids)
             residual = None
         else:
-            assert intermediate_tensors is not None
-            hidden_states = intermediate_tensors["hidden_states"]
-            residual = intermediate_tensors["residual"]
+            hidden_states = intermediate_hidden_states
+            residual = intermediate_residual
         for i in range(self.start_layer, self.end_layer):
             layer = self.layers[i]
             hidden_states, residual = layer(
@@ -121,13 +122,9 @@ class Qwen3MoeLLMModel(Qwen3MoeModel):
             if deepstack_input_embeds is not None and i in range(self.deepstack_layers):
                 hidden_states = mint.add(hidden_states, deepstack_input_embeds[i])
 
-        if not get_pp_group().is_last_rank:
-            return IntermediateTensors({
-                "hidden_states": hidden_states,
-                "residual": residual
-            })
-        hidden_states, _ = self.norm(hidden_states, residual)
-        return hidden_states
+        if get_pp_group().is_last_rank:
+            hidden_states, residual = self.norm(hidden_states, residual)
+        return hidden_states, residual
 
     def load_fused_expert_weights(self, name: str, params_dict: dict,
                                   loaded_weight: Tensor, shard_id: str,
@@ -212,6 +209,8 @@ class Qwen3MoeLLMModel(Qwen3MoeModel):
                     if is_pp_missing_parameter(name_mapped, self):
                         continue
                     if is_fused_expert:
+                        if name_mapped not in params_dict:
+                            continue
                         loaded_weight = convert_loaded_weight(loaded_weight)
                         loaded_weight = loaded_weight.swapaxes(-1, -2)  # no bias
                         if "experts.gate_up_proj" in name:
@@ -271,6 +270,8 @@ class Qwen3MoeLLMModel(Qwen3MoeModel):
                             continue
                         else:
                             name = remapped_kv_scale_name
+                    if name not in params_dict:
+                        continue
                     param = params_dict[name]
                     weight_loader = getattr(param, "weight_loader",
                                             default_weight_loader)
@@ -303,7 +304,7 @@ class Qwen3MoeLLMForCausalLM(Qwen3MoeForCausalLM):
     dummy_inputs=Qwen3VLDummyInputsBuilder,
 )
 class Qwen3VLMoeForConditionalGeneration(Qwen3VLForConditionalGeneration,
-    SupportesMoeDpTp, MixtureOfExperts):
+    SupportesMoeDpTp, MixtureOfExperts, SupportsPP):
 
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
         super(Qwen3VLForConditionalGeneration, self).__init__(vllm_config=vllm_config, prefix=prefix)
