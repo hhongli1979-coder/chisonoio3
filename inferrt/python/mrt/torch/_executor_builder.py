@@ -75,8 +75,12 @@ def _extract_mrt_constant_value(op):
     if not hasattr(op, "attributes") or "value" not in op.attributes:
         raise ValueError(f"mrt.constant operation missing 'value' attribute: {op}")
 
+    op_name = getattr(op, "name", "") or getattr(op, "OPERATION_NAME", "")
     value_attr = op.attributes["value"]
     try:
+        if op_name == "mrt.constant.dtype":
+            # Special handling for mrt.constant.dtype: extract type and convert to string value
+            return Value(str(value_attr.value))
         return _get_value_from_attr(value_attr)
     except Exception as e:
         raise ValueError(f"Unable to extract value from constant operation. "
