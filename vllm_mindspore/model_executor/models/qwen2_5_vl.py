@@ -48,7 +48,7 @@ from transformers.models.qwen2_vl.configuration_qwen2_vl import (Qwen2VLConfig)
 from transformers.models.qwen2_5_vl.configuration_qwen2_5_vl import (
     Qwen2_5_VLConfig, Qwen2_5_VLVisionConfig)
 from transformers.models.qwen2_vl.image_processing_qwen2_vl import smart_resize
-from vllm.config import VllmConfig
+from vllm.config import VllmConfig, get_current_vllm_config
 from vllm.distributed import get_pp_group, \
     get_tensor_model_parallel_world_size, get_tensor_model_parallel_rank
 from vllm.distributed import utils as dist_utils
@@ -687,17 +687,18 @@ class Qwen2_5_VisionAttention(nn.Cell):
             num_heads, self.tp_size)
         self.num_heads = num_heads
         self.head_dim = self.hidden_size_per_attention_head
+        self.dtype = get_current_vllm_config().model_config.dtype
         self.qkv = QKVParallelLinear(embed_dim,
                                      self.head_dim,
                                      self.num_heads,
                                      quant_config=quant_config,
                                      prefix=f"{prefix}.qkv",
-                                     params_dtype=ms.bfloat16)
+                                     params_dtype=self.dtype)
         self.proj = RowParallelLinear(input_size=projection_size,
                                       output_size=embed_dim,
                                       quant_config=quant_config,
                                       prefix=f"{prefix}.proj",
-                                      params_dtype=ms.bfloat16)
+                                      params_dtype=self.dtype)
         self.tensor_model_parallel_all_gather = \
             AllGatherFromModelParallelRegion()
 
