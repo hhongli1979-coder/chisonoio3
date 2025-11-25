@@ -16,6 +16,7 @@
 
 #include "ops/op_base/op_custom_call.h"
 #include "ops/custom_op_register.h"
+#include "ops/op_base/op_aten_op_call.h"
 
 namespace mrt {
 namespace ops {
@@ -24,9 +25,15 @@ constexpr size_t kRealInputIndex = 1;
 void OpCustomCall::Init(const std::vector<const ir::Value *> &inputs, const ir::Value *output) {
   CHECK_IF_NULL(inputs[kInputIOpNameIndex]);
   opName_ = inputs[kInputIOpNameIndex]->ToString();
-  operatorPtr_ = CreateCustomOperator(opName_);
+  size_t pos = opName_.find("::");
+  if (pos == std::string::npos) {
+    LOG_EXCEPTION << "Invalid op name: " << opName_ << ". Op name must be in the format of ns::op_name.";
+  }
+  std::string op_name = opName_.substr(pos + 2);
+  operatorPtr_ = CreateCustomOperator(op_name);
   if (operatorPtr_ == nullptr) {
-    LOG_EXCEPTION << "Create custom operator for: " << opName_ << " failed, please register it.";
+    // If custom op not registered, try to create aten op call.
+    operatorPtr_ = std::make_shared<OpAtenOpCall>(opName_);
   }
   operatorPtr_->Init(inputs, output);
   auto inputSize = inputs.size() - kRealInputIndex;

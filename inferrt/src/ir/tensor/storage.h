@@ -31,6 +31,8 @@ namespace mrt {
 namespace device {
 class DeviceResManager;
 }
+using DeleterFnPtr = void (*)(void*);
+
 class MRT_EXPORT Allocator {
  public:
   Allocator() = delete;
@@ -98,6 +100,23 @@ class MRT_EXPORT Storage : public RefCounted {
     data_ = data;
   }
 
+  void SetAtenData(void *data) {
+    if (data_) {
+      FreeMemory(); // free old memory
+    }
+    ownsData_ = false;
+    data_ = data;
+    fromAten_ = true;
+  }
+  void SetAtenDeleter(DeleterFnPtr deleter) { 
+    deleter_ = deleter;
+    fromAten_ = true;
+  }
+  void SetAtenContext(void *ctx) { 
+    ctx_ = ctx;
+    fromAten_ = true;
+  }
+
   void Resize(size_t sizeBytes);
 
   /**
@@ -137,6 +156,10 @@ class MRT_EXPORT Storage : public RefCounted {
   Allocator alloc_;
   hardware::Device device_;  ///< The device where the memory is allocated.
   bool ownsData_;            ///< Whether the storage can own data.
+
+  bool fromAten_;            ///< Whether the storage is from aten.
+  void *ctx_{nullptr};       ///< Context pointer for external memory management.
+  DeleterFnPtr deleter_ = nullptr;  ///< Deleter function pointer for external memory management.
 };
 
 using StoragePtr = IntrusivePtr<Storage>;
