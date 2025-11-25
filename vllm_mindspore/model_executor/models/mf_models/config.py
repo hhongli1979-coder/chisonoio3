@@ -106,7 +106,7 @@ MF_MODEL_MAPPING = {
 
 MF_MODEL_MAPPING_310P = {
     **MF_MODEL_COMMON_MAPPING,
-    'model.model_config.layernorm_compute_dtype': (None, 'float16'),
+    'model.model_config.layernorm_compute_dtype': (None, 'float32'),
     'model.model_config.rotary_dtype': (None, 'float16'),
     'model.model_config.params_dtype': (None, 'float16'),
     'model.model_config.router_dense_type': (None, 'float16'),
