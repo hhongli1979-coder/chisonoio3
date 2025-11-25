@@ -83,6 +83,14 @@ void MlirCompiler::InitializeDefaultOptions() {
     options_.verbose = false;
   }
 
+  // Read keep intermediate files flag from environment variable
+  const char *keepFilesEnv = std::getenv("INFERRT_MLIR_KEEP_FILES");
+  if (keepFilesEnv != nullptr && (std::string(keepFilesEnv) == "1" || std::string(keepFilesEnv) == "true")) {
+    options_.keepIntermediateFiles = true;
+  } else {
+    options_.keepIntermediateFiles = false;
+  }
+
   // Always enable cache by default
   options_.enableCache = true;
 
@@ -91,6 +99,7 @@ void MlirCompiler::InitializeDefaultOptions() {
   LOG_OUT << "  bishengirCompilePath: " << options_.bishengirCompilePath;
   LOG_OUT << "  verbose: " << (options_.verbose ? "true" : "false");
   LOG_OUT << "  enableCache: " << (options_.enableCache ? "true" : "false");
+  LOG_OUT << "  keepIntermediateFiles: " << (options_.keepIntermediateFiles ? "true" : "false");
 }
 
 void MlirCompiler::SetOptions(const CompileOptions &options) {
@@ -431,9 +440,15 @@ MlirCompiler::CompileResult MlirCompiler::CompileFromText(const std::string &mli
   LOG_OUT << "Entry function: " << result.entryName;
   LOG_OUT << "Tiling prefix: " << result.tilingPrefix;
 
-  // Clean up temporary files (keep .so)
-  unlink(inputFile.c_str());
-  unlink(optOutputFile.c_str());
+  // Clean up temporary files (keep .so and optionally intermediate MLIR files)
+  if (!options_.keepIntermediateFiles) {
+    unlink(inputFile.c_str());
+    unlink(optOutputFile.c_str());
+  } else {
+    LOG_OUT << "Intermediate files kept for debugging:";
+    LOG_OUT << "  Input: " << inputFile;
+    LOG_OUT << "  Optimized: " << optOutputFile;
+  }
 
   // Fill result
   result.success = true;
