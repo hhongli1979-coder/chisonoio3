@@ -329,7 +329,8 @@ def stateless_destroy_socket_process_group(
 #The location of the native vllm:
 #https://github.com/vllm-project/vllm/blob/v0.9.1/vllm/config.py#1447
 #Compared with it, "int8" was added.
-CacheDType = Literal["auto", "fp8", "fp8_e4m3", "fp8_e5m2", "int8"]
+CacheDType = Literal["auto", "bfloat16", "fp8", "fp8_e4m3", "fp8_e5m2",
+                     "fp8_inc", "int8"]
 
 # the vllm.config.get_attr_docs function can only obtain the' docs' of
 # the current class, but not the 'docs' of the member variables of the
