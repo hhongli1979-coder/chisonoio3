@@ -18,19 +18,28 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from typing import Literal, get_args
+
 from vllm.model_executor.layers.quantization.base_config import (
     QuantizationConfig)
 
-from vllm_mindspore.utils import is_native_model_backend
+# isort: off
+from vllm_mindspore.model_executor.layers.quantization.golden_stick.\
+    golden_stick import GoldenStickConfig
+# isort: on
 
-QUANTIZATION_METHODS: list[str] = list()
+QuantizationMethods = Literal[
+    "golden-stick",
+]
+
+QUANTIZATION_METHODS: list[str] = list(get_args(QuantizationMethods))
 
 
 def get_quantization_config(quantization: str) -> type[QuantizationConfig]:
-    if not is_native_model_backend():
-        return
     if quantization not in QUANTIZATION_METHODS:
         raise ValueError(f"Invalid quantization method: {quantization}.")
 
-    method_to_config: dict[str, type[QuantizationConfig]] = {}
+    method_to_config: dict[str, type[QuantizationConfig]] = {
+        "golden-stick": GoldenStickConfig,
+    }
     return method_to_config[quantization]
