@@ -70,6 +70,9 @@ _NATIVE_MODELS = {
     "Qwen3MoeForCausalLM": ("qwen3_moe", "Qwen3MoeForCausalLM"),
     "Qwen3VLForConditionalGeneration":
     ("qwen3_vl", "Qwen3VLForConditionalGeneration"),
+    "Glm4vForConditionalGeneration":
+    ("glm4_1v", "Glm4vForConditionalGeneration"),
+    "Glm4ForCausalLM": ("glm4", "Glm4ForCausalLM"),
 }
 
 _MINDFORMERS_MODELS = {
