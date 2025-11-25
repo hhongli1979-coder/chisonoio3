@@ -48,7 +48,7 @@ from transformers.models.qwen2_vl.configuration_qwen2_vl import (Qwen2VLConfig)
 from transformers.models.qwen2_5_vl.configuration_qwen2_5_vl import (
     Qwen2_5_VLConfig, Qwen2_5_VLVisionConfig)
 from transformers.models.qwen2_vl.image_processing_qwen2_vl import smart_resize
-from vllm.config import VllmConfig
+from vllm.config import VllmConfig, get_current_vllm_config
 from vllm.distributed import get_pp_group, \
     get_tensor_model_parallel_world_size, get_tensor_model_parallel_rank
 from vllm.distributed import utils as dist_utils
@@ -89,6 +89,8 @@ from vllm_mindspore.model_executor.models.model_base import NativeModel, \
     AttentionWrapper
 from vllm_mindspore.model_executor.models.qwen2 import Qwen2Model
 from vllm_mindspore.model_executor.models.utils import PPMissingLayer
+from vllm_mindspore.model_executor.model_loader.weight_utils import \
+    convert_loaded_weight
 from .interfaces import (SupportsMultiModal)
 from .utils import (WeightsMapper, maybe_prefix, merge_multimodal_embeddings)
 
@@ -687,17 +689,18 @@ class Qwen2_5_VisionAttention(nn.Cell):
             num_heads, self.tp_size)
         self.num_heads = num_heads
         self.head_dim = self.hidden_size_per_attention_head
+        self.dtype = get_current_vllm_config().model_config.dtype
         self.qkv = QKVParallelLinear(embed_dim,
                                      self.head_dim,
                                      self.num_heads,
                                      quant_config=quant_config,
                                      prefix=f"{prefix}.qkv",
-                                     params_dtype=ms.bfloat16)
+                                     params_dtype=self.dtype)
         self.proj = RowParallelLinear(input_size=projection_size,
                                       output_size=embed_dim,
                                       quant_config=quant_config,
                                       prefix=f"{prefix}.proj",
-                                      params_dtype=ms.bfloat16)
+                                      params_dtype=self.dtype)
         self.tensor_model_parallel_all_gather = \
             AllGatherFromModelParallelRegion()
 
@@ -1053,7 +1056,7 @@ class Qwen2_5_VisionTransformer(nn.Cell):
         for name, loaded_weight in weights:
             param = params_dict[name]
             if name == "visual.patch_embed.proj.weight":
-                loaded_weight = loaded_weight[:]
+                loaded_weight = convert_loaded_weight(loaded_weight)
                 loaded_weight = loaded_weight.reshape(loaded_weight.shape[0],
                                                       -1)
                 param.set_data(ms.Tensor(loaded_weight, dtype=param.dtype))

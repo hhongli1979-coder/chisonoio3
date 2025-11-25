@@ -41,6 +41,7 @@ else:
 
 import mindspore as ms
 from mindspore import dtype as mstype
+from mindspore._c_expression import typing
 from mindspore.common.initializer import Zero
 from vllm.logger import init_logger
 from vllm.utils import (TORCH_DTYPE_TO_NUMPY_DTYPE, MemoryProfilingResult,
@@ -92,6 +93,24 @@ def create_kv_cache(kv_shape, dtype, is_fa3_quant=False):
         import ms_custom_ops
         return ms_custom_ops.trans_data(zeros_tensor, transdata_type=1)
     return ms.mint.zeros(kv_shape, dtype=dtype)
+
+
+def cast_weight_for_310p(loaded_weight):
+    """
+    Casts weights to float16 for 310p.
+
+    In non-quantized scenarios, the 310P hardware only supports float16 weights.
+    This function converts float32 or bfloat16 weights to float16.
+    """
+    cast_weight = (loaded_weight.astype(np.float16) if
+                   (str(loaded_weight.dtype) == "float32" or str(
+                       loaded_weight.dtype) == "bfloat16") else loaded_weight)
+    return cast_weight
+
+
+def set_weight_format_to_nz(param):
+    cast_weight = ms.ops.auto_generate.format_cast(param, FORMAT_TYPE['nz'])
+    param.set_data(cast_weight)
 
 
 def get_valid_dtype(dtype):
@@ -303,7 +322,7 @@ def get_ascend_soc_version():
             res = subprocess.check_output([sys.executable,
                                            str(temp_file)]).decode()
 
-            return res.splitlines()[0]
+            return res.splitlines()
 
     raise ValueError("The get_ascend_soc_version function is only "
                      "supported on MindSpore 2.6 and above.")
@@ -311,12 +330,12 @@ def get_ascend_soc_version():
 
 def is_310p():
     device = get_ascend_soc_version()
-    return device in ['310p', 'ascend310p']
+    return '310p' in device or 'ascend310p' in device
 
 
 def is_910b():
     device = get_ascend_soc_version()
-    return '910b' in device.lower()
+    return '910b' in device or 'ascend910b' in device
 
 
 def check_ready():
@@ -484,3 +503,33 @@ class LazyDict(Mapping[str, T], Generic[T]):
 
     def __len__(self):
         return len(self._factory)
+
+
+def view(self, *shape_or_dtype):
+    if len(shape_or_dtype) == 1 and isinstance(shape_or_dtype[0], typing.Type):
+        target_dtype = shape_or_dtype[0]
+        ori_shape = self.shape
+        target_shape = (-1, )
+        if len(ori_shape) > 1:
+            target_shape = ori_shape[:-1] + target_shape
+        out = np.frombuffer(
+            self.numpy(),
+            torch.ops.creation._TypeDict.get(target_dtype, np.float32))
+        if not out.flags.aligned:
+            out = np.require(out, requirements=["ALIGNED"])
+        if target_dtype == ms.bfloat16:
+            return ms.Tensor.from_numpy(out.astype(
+                np.float32)).astype(target_dtype).reshape(target_shape)
+        return ms.Tensor.from_numpy(out).reshape(target_shape)
+    result = []
+    if type(shape_or_dtype) is tuple:
+        for items in shape_or_dtype:
+            if not isinstance(items, int):
+                for item in items:
+                    if not isinstance(item, int):
+                        result.append(item.item())
+                    else:
+                        result.append(item)
+            else:
+                result.append(items)
+    return ms.ops.reshape(self, result)
