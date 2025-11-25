@@ -1,8 +1,8 @@
 mindspore:
-  'https://repo.mindspore.cn/mindspore/mindspore/version/202510/20251023/r2.7.1_20251023150800_71340184dc86527cb1ac22c992b9a9b240bcd366_newest/'
+  'https://repo.mindspore.cn/mindspore/mindspore/version/202511/20251125/br_mint_view_20251125153450_4be33b0a343ee33217f16149a308c7780a4db894_newest/'
 
 mindformers:
-  'https://repo.mindspore.cn/mindspore/mindformers/version/202511/20251124/r1.7.0_20251124031508_b4bda6bf982594b2c8b0f814f49cb296d680df9e_newest/'
+  'https://repo.mindspore.cn/mindspore/mindformers/version/202511/20251125/master_20251125160015_0a91666087c46a29f86bf2694e4b0134c595b165_newest/'
 
 msadapter:
   'https://repo.mindspore.cn/mindspore/msadapter/version/202510/20251011/r0.3.0_20251011095813_951a8218d4c29785e48f304e720212b57056573e_newest/'

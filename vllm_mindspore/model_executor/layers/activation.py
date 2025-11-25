@@ -18,7 +18,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from mindspore import mint, nn, ops
+from mindspore import mint, nn
 
 from vllm_mindspore.utils import LazyDict
 
@@ -35,12 +35,11 @@ class SiluAndMul(nn.Cell):
 
     def __init__(self) -> None:
         super().__init__()
-        self.split = ops.auto_generate.SplitWithSize()
 
     def construct(self, x):
         d = x.shape[-1] // 2
         gate, hidden = self.split(x, [d, d], dim=-1)
-        return mint.mul(hidden, mint.nn.functional.silu(gate))
+        return mint.mul(hidden, mint.nn.functional.silu(gate.contiguous()))
 
 
 _ACTIVATION_REGISTRY = LazyDict({
