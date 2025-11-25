@@ -57,7 +57,7 @@ def run_vllm_qwen3_8b(enforce_eager=False):
     # Create an LLM.
     llm = LLM(model=MODEL_PATH["Qwen3-8B"],
               gpu_memory_utilization=0.9,
-              tensor_parallel_size=1,
+              tensor_parallel_size=2,
               enforce_eager=enforce_eager,
               max_model_len=4096)
     # Generate texts from the prompts.
@@ -121,8 +121,6 @@ def test_vllm_qwen3_0_6b():
 
 @patch.dict(os.environ, env_vars)
 @pytest.mark.level0
-@pytest.mark.platform_arm_ascend910b_training
-@pytest.mark.env_onecard
 def test_vllm_qwen3_8b():
     """
     Test Summary:
