@@ -83,6 +83,14 @@ void MlirCompiler::InitializeDefaultOptions() {
     options_.verbose = false;
   }
 
+  // Read keep intermediate files flag from environment variable
+  const char *keepFilesEnv = std::getenv("INFERRT_MLIR_KEEP_FILES");
+  if (keepFilesEnv != nullptr && (std::string(keepFilesEnv) == "1" || std::string(keepFilesEnv) == "true")) {
+    options_.keepIntermediateFiles = true;
+  } else {
+    options_.keepIntermediateFiles = false;
+  }
+
   // Always enable cache by default
   options_.enableCache = true;
 
@@ -91,6 +99,7 @@ void MlirCompiler::InitializeDefaultOptions() {
   LOG_OUT << "  bishengirCompilePath: " << options_.bishengirCompilePath;
   LOG_OUT << "  verbose: " << (options_.verbose ? "true" : "false");
   LOG_OUT << "  enableCache: " << (options_.enableCache ? "true" : "false");
+  LOG_OUT << "  keepIntermediateFiles: " << (options_.keepIntermediateFiles ? "true" : "false");
 }
 
 void MlirCompiler::SetOptions(const CompileOptions &options) {
@@ -263,6 +272,35 @@ bool MlirCompiler::ExecuteCommand(const std::string &command, std::string &outpu
   return true;
 }
 
+bool MlirCompiler::RunBishengirOpt(const std::string &inputFile, const std::string &outputFile) {
+  // Get bishengir-opt path from environment variable or use default
+  const char *bishengirOptEnv = std::getenv("BISHENGIR_OPT");
+  std::string bishengirOptPath = bishengirOptEnv ? bishengirOptEnv : "bishengir-opt";
+
+  // Run bishengir-opt to convert linalg.generic to named operations
+  std::ostringstream cmd;
+  cmd << bishengirOptPath << " " << inputFile
+      << " --hfusion-convert-generic-to-named"
+      << " -o " << outputFile;
+
+  LOG_OUT << "Bishengir opt command: " << cmd.str();
+
+  std::string output;
+  int exitCode;
+  if (!ExecuteCommand(cmd.str(), output, exitCode)) {
+    LOG_ERROR << "Failed to execute bishengir-opt";
+    return false;
+  }
+
+  if (exitCode != 0) {
+    LOG_ERROR << "bishengir-opt failed with exit code " << exitCode << ":\n" << output;
+    return false;
+  }
+
+  LOG_OUT << "bishengir-opt completed: " << outputFile;
+  return true;
+}
+
 bool MlirCompiler::RunBishengirCompile(const std::string &linalgFile, const std::string &outputSo) {
   // Run bishengir-compile to generate .so from Linalg IR
   std::ostringstream cmd;
@@ -368,10 +406,21 @@ MlirCompiler::CompileResult MlirCompiler::CompileFromText(const std::string &mli
     return result;
   }
 
-  // Run bishengir-compile (input is assumed to be Linalg IR)
-  if (!RunBishengirCompile(inputFile, outputSo)) {
+  // Run bishengir-opt to convert linalg.generic to named operations
+  std::string optOutputFile = options_.cacheDir + "/" + hash + "_opt.mlir";
+  if (!RunBishengirOpt(inputFile, optOutputFile)) {
+    result.errorMessage = "bishengir-opt failed";
+    LOG_ERROR << result.errorMessage;
+    unlink(inputFile.c_str());
+    return result;
+  }
+
+  // Run bishengir-compile on the optimized MLIR
+  if (!RunBishengirCompile(optOutputFile, outputSo)) {
     result.errorMessage = "bishengir-compile failed";
     LOG_ERROR << result.errorMessage;
+    unlink(inputFile.c_str());
+    unlink(optOutputFile.c_str());
     return result;
   }
 
@@ -391,8 +440,15 @@ MlirCompiler::CompileResult MlirCompiler::CompileFromText(const std::string &mli
   LOG_OUT << "Entry function: " << result.entryName;
   LOG_OUT << "Tiling prefix: " << result.tilingPrefix;
 
-  // Clean up temporary input file (keep .so)
-  unlink(inputFile.c_str());
+  // Clean up temporary files (keep .so and optionally intermediate MLIR files)
+  if (!options_.keepIntermediateFiles) {
+    unlink(inputFile.c_str());
+    unlink(optOutputFile.c_str());
+  } else {
+    LOG_OUT << "Intermediate files kept for debugging:";
+    LOG_OUT << "  Input: " << inputFile;
+    LOG_OUT << "  Optimized: " << optOutputFile;
+  }
 
   // Fill result
   result.success = true;

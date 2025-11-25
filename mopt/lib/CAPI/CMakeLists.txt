@@ -13,6 +13,7 @@ add_mlir_public_c_api_library(MoptCAPI
   MLIRSupport
   MLIRMrtDialect
   MoptConversionStablehloToMrt
+  MoptConversionStablehloToLinalg
 )
 
 # Add include directories

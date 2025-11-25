@@ -38,6 +38,12 @@ class Pass;
 /// Create a pass to convert StableHLO operations to MRT dialect operations.
 std::unique_ptr<Pass> createConvertStablehloToMRTPass();
 
+/// Create a pass to convert StableHLO operations to Linalg dialect operations.
+std::unique_ptr<Pass> createConvertStablehloToLinalgPass();
+
+/// Create a pass to annotate Linalg functions with hacc attributes.
+std::unique_ptr<Pass> createAnnotateLinalgForHaccPass();
+
 //===----------------------------------------------------------------------===//
 // Registration
 //===----------------------------------------------------------------------===//

@@ -50,6 +50,7 @@ class MlirCompiler {
     std::string bishengirCompilePath = "bishengir-compile";  // Path to bishengir-compile tool
     bool enableCache = true;                                  // Enable compilation cache
     bool verbose = false;                                      // Enable verbose logging
+    bool keepIntermediateFiles = false;                       // Keep intermediate MLIR files for debugging
 
     CompileOptions() = default;
   };
@@ -131,6 +132,7 @@ class MlirCompiler {
    * Reads configuration from:
    * - INFERRT_MLIR_CACHE_DIR: Cache directory (default: <current_dir>/.mrt_lowered_cache)
    * - INFERRT_MLIR_VERBOSE: Enable verbose logging (default: false)
+   * - INFERRT_MLIR_KEEP_FILES: Keep intermediate MLIR files for debugging (default: false)
    * - BISHENGIR_COMPILE: Path to bishengir-compile tool (default: bishengir-compile)
    */
   void InitializeDefaultOptions();
@@ -164,6 +166,14 @@ class MlirCompiler {
    * @return true on success
    */
   bool RunBishengirCompile(const std::string &linalgFile, const std::string &outputSo);
+
+  /**
+   * @brief Run bishengir-opt to convert linalg.generic to named operations
+   * @param inputFile Input MLIR file with linalg.generic ops
+   * @param outputFile Output MLIR file with named ops
+   * @return true on success
+   */
+  bool RunBishengirOpt(const std::string &inputFile, const std::string &outputFile);
 
   /**
    * @brief Extract entry and tiling function names from MLIR text
